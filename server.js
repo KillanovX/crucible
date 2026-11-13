@@ -1,0 +1,920 @@
+// ModelMark — benchmark de modelos/CLIs lado a lado. Sem dependências: `node server.js`
+const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn, execFile, exec } = require('child_process');
+const crypto = require('crypto');
+
+const ROOT = __dirname;
+const RUNS_DIR = path.join(ROOT, 'runs');
+const DATA_DIR = path.join(ROOT, 'data');
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const SKILLS_DIR = path.join(ROOT, 'skills');
+const QUOTA_LOG = path.join(DATA_DIR, 'quota-log.jsonl');
+const PORT = Number(process.env.PORT) || 4317;
+const RULE_FILES = ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md'];
+const HIDDEN_ROOT_DIRS = ['.claude', '.agents', '.codex', '.gemini'];
+const IS_WIN = process.platform === 'win32';
+const MODES = ['pure', 'skills', 'full'];
+const ACTIVE = new Set(['queued', 'running']);
+
+for (const d of [RUNS_DIR, DATA_DIR, SKILLS_DIR]) fs.mkdirSync(d, { recursive: true });
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif', '.webp': 'image/webp', '.ico': 'image/x-icon', '.avif': 'image/avif',
+  '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav',
+  '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8',
+};
+
+const expandHome = (p) => p.replace(/^~(?=[\\/]|$)/, os.homedir());
+const short = (s, n = 160) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
+const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+
+// ---------- providers ----------
+const loadProviders = () => readJson(path.join(ROOT, 'providers.json'));
+const availability = {};
+for (const [key, p] of Object.entries(loadProviders())) {
+  execFile(IS_WIN ? 'where' : 'which', [p.command], { shell: IS_WIN }, (err) => { availability[key] = !err; });
+}
+
+function cliVersion(p) {
+  return new Promise((resolve) => {
+    exec(`${p.command} --version`, { timeout: 15000, windowsHide: true }, (err, stdout, stderr) => {
+      resolve(((stdout || '') + (stderr || '')).split(/\r?\n/).find((l) => /\d+\.\d+/.test(l))?.trim() || (err ? 'desconhecida' : (stdout || '').trim()));
+    });
+  });
+}
+
+function buildArgs(p, inst, prompt, permissions) {
+  const fill = (s) => s.replaceAll('{model}', inst.model || '').replaceAll('{effort}', inst.effort || '').replaceAll('{prompt}', prompt);
+  const out = [];
+  for (const a of p.args) {
+    if (a === '{modelArgs}') { if (inst.model) out.push(...(p.modelArgs || []).map(fill)); }
+    else if (a === '{effortArgs}') { if (inst.effort) out.push(...(p.effortArgs || []).map(fill)); }
+    else if (a === '{permissionArgs}') out.push(...(p.permissionArgs?.[permissions] || []).map(fill));
+    else if (a === '{modeArgs}') out.push(...(p.modeArgs?.[inst.mode] || []).map(fill));
+    else out.push(fill(a));
+  }
+  return out;
+}
+
+function diagnostics() {
+  const out = {};
+  for (const [key, p] of Object.entries(loadProviders())) {
+    out[key] = (p.globalContext || []).map((g) => ({ ...g, exists: fs.existsSync(expandHome(g.path)) }));
+  }
+  return out;
+}
+
+// ---------- preços ----------
+function loadPricing() { try { return readJson(path.join(ROOT, 'pricing.json')); } catch { return { models: {} }; } }
+function priceFor(pricing, modelId, when = new Date()) {
+  if (!modelId) return null;
+  const m = pricing.models || {};
+  const base = modelId.replace(/-(minimal|low|medium|high|xhigh|max)$/, '');
+  const entry = m[modelId] !== undefined ? m[modelId] : m[base] ?? null;
+  if (!entry || !Array.isArray(entry.changes)) return entry;
+  // Preço com vigência: aplica a última mudança cuja data já chegou.
+  const day = new Date(when).toISOString().slice(0, 10);
+  const active = entry.changes.filter((c) => c.from && c.from <= day).sort((a, b) => a.from.localeCompare(b.from)).pop();
+  return active ? { ...entry, ...active } : entry;
+}
+function estimateCost(modelId, u, when) {
+  const pricing = loadPricing();
+  const p = priceFor(pricing, modelId, when || new Date());
+  if (!p || p.input == null || p.output == null) return null;
+  const cr = p.cacheRead ?? p.input * 0.1;
+  const m5 = pricing.cacheWrite5mMultiplier ?? 1.25, m1 = pricing.cacheWrite1hMultiplier ?? 2;
+  return (u.input * p.input + u.cacheRead * cr + u.cacheWrite5m * p.input * m5 + u.cacheWrite1h * p.input * m1 + (u.output + u.thinking) * p.output) / 1e6;
+}
+
+// ---------- cota ----------
+const latestQuota = {}; // provider -> leitura mais recente
+try {
+  for (const line of fs.readFileSync(QUOTA_LOG, 'utf8').split('\n').filter(Boolean)) {
+    const q = JSON.parse(line); latestQuota[q.provider] = q;
+  }
+} catch {}
+function recordQuota(provider, quota, ctx) {
+  const entry = { provider, ...quota, ...ctx };
+  latestQuota[provider] = entry;
+  fs.appendFileSync(QUOTA_LOG, JSON.stringify(entry) + '\n');
+  broadcast({ type: 'quota', provider, quota: entry });
+}
+function parseClaudeRateLimit(info) {
+  const windows = {};
+  for (const [k, w] of Object.entries(info.unifiedWindows || {})) windows[k] = { utilization: w.utilization, resetsAt: w.resetsAt, status: w.status };
+  if (!Object.keys(windows).length && info.rateLimitType) windows[info.rateLimitType] = { utilization: info.utilization, resetsAt: info.resetsAt, status: info.status };
+  return { at: new Date().toISOString(), status: info.status, windows };
+}
+
+// ---------- biblioteca de prompts ----------
+// prompts/*.md: frontmatter (title, category, difficulty) + texto do prompt + "=== CHECKLIST ===" + itens "- ...".
+// O checklist NUNCA é enviado ao modelo: serve só para avaliação.
+const PROMPTS_DIR = path.join(ROOT, 'prompts');
+fs.mkdirSync(PROMPTS_DIR, { recursive: true });
+function loadPrompts() {
+  const out = [];
+  for (const f of fs.readdirSync(PROMPTS_DIR).filter((x) => x.endsWith('.md')).sort()) {
+    const txt = fs.readFileSync(path.join(PROMPTS_DIR, f), 'utf8').replace(/\r\n/g, '\n');
+    const meta = {};
+    let body = txt;
+    const fm = txt.match(/^---\n([\s\S]*?)\n---\n/);
+    if (fm) {
+      for (const line of fm[1].split('\n')) { const m = line.match(/^(\w+):\s*(.*)$/); if (m) meta[m[1]] = m[2].trim(); }
+      body = txt.slice(fm[0].length);
+    }
+    const [promptPart, checkPart = ''] = body.split(/^=== CHECKLIST ===$/m);
+    out.push({
+      id: f.replace(/\.md$/, ''), title: meta.title || f, category: meta.category || '', difficulty: meta.difficulty || '',
+      prompt: promptPart.trim(), checklist: checkPart.split('\n').filter((l) => /^\s*-\s+/.test(l)).map((l) => l.replace(/^\s*-\s+/, '').trim()),
+    });
+  }
+  return out;
+}
+
+// ---------- skills ----------
+function skillSources() {
+  return [
+    { source: 'modelmark', dir: SKILLS_DIR },
+    { source: '~/.agents/skills', dir: path.join(os.homedir(), '.agents', 'skills') },
+    { source: '~/.claude/skills', dir: path.join(os.homedir(), '.claude', 'skills') },
+    { source: '~/.gemini/skills', dir: path.join(os.homedir(), '.gemini', 'skills') },
+  ];
+}
+function listSkills() {
+  const out = [];
+  for (const { source, dir } of skillSources()) {
+    let entries; try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      const skillMd = path.join(dir, e.name, 'SKILL.md');
+      if (!fs.existsSync(skillMd)) continue;
+      const desc = (fs.readFileSync(skillMd, 'utf8').match(/^description:\s*(.+)$/m) || [])[1] || '';
+      out.push({ id: `${source}::${e.name}`, name: e.name, source, description: desc.replace(/^["']|["']$/g, '').slice(0, 200) });
+    }
+  }
+  return out;
+}
+function resolveSkill(id) {
+  const [source, name] = id.split('::');
+  const src = skillSources().find((s) => s.source === source);
+  if (!src || !name || name.includes('..') || /[\\/]/.test(name)) return null;
+  const dir = path.join(src.dir, name);
+  return fs.existsSync(path.join(dir, 'SKILL.md')) ? { name, dir } : null;
+}
+
+// ---------- estado dos benchmarks ----------
+const procs = new Map(); // `${runId}/${instId}` -> child
+const clients = new Set();
+function broadcast(evt) {
+  const data = `data: ${JSON.stringify(evt)}\n\n`;
+  for (const res of clients) res.write(data);
+}
+const runFile = (runId) => path.join(RUNS_DIR, runId, 'run.json');
+function readRun(runId) { try { return readJson(runFile(runId)); } catch { return null; } }
+const runCache = new Map();
+function getRun(runId) {
+  if (!runCache.has(runId)) { const r = readRun(runId); if (!r) return null; runCache.set(runId, r); }
+  return runCache.get(runId);
+}
+// Gravação atômica: escreve num temporário ao lado e renomeia por cima.
+// Se o processo morrer no meio, o arquivo antigo continua inteiro (o rename é atômico no mesmo disco).
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function writeFileAtomic(file, data) {
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, data);
+  for (let attempt = 0; ; attempt++) {
+    try { fs.renameSync(tmp, file); return; } catch (e) {
+      // No Windows, antivírus/indexador podem segurar o arquivo por alguns ms.
+      if (attempt >= 6 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) { fs.rmSync(tmp, { force: true }); throw e; }
+      sleepSync(25 * (attempt + 1));
+    }
+  }
+}
+function saveRun(run) { runCache.set(run.id, run); writeFileAtomic(runFile(run.id), JSON.stringify(run, null, 2)); }
+const allRuns = () => fs.readdirSync(RUNS_DIR).map(getRun).filter(Boolean).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+for (const id of fs.readdirSync(RUNS_DIR)) {
+  // Temporários que sobraram de uma queda anterior.
+  try { for (const f of fs.readdirSync(path.join(RUNS_DIR, id))) if (f.endsWith('.tmp')) fs.rmSync(path.join(RUNS_DIR, id, f), { force: true }); } catch {}
+  const run = readRun(id);
+  if (!run) continue;
+  let changed = false;
+  for (const i of run.instances) if (ACTIVE.has(i.status)) { i.status = 'interrupted'; changed = true; }
+  if (changed) saveRun(run);
+}
+
+const slug = (s, n = 40) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/[^a-z0-9.]+/g, '-').replace(/^-+|-+$/g, '').slice(0, n) || 'x';
+
+const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.cache', ...HIDDEN_ROOT_DIRS]);
+function findEntry(dir) {
+  const htmls = [];
+  const walk = (d, rel, depth) => {
+    if (depth > 4) return;
+    let entries; try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) walk(path.join(d, e.name), rel + e.name + '/', depth + 1); }
+      else if (/\.html?$/i.test(e.name)) htmls.push({ rel: rel + e.name, depth, index: /^index\.html?$/i.test(e.name) });
+    }
+  };
+  walk(dir, '', 0);
+  htmls.sort((a, b) => (b.index - a.index) || (a.depth - b.depth));
+  return htmls[0]?.rel || null;
+}
+function listFiles(dir) {
+  const out = [];
+  const walk = (d, rel) => {
+    let entries; try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name === 'node_modules' || e.name === '.git') continue;
+      if (rel === '' && (RULE_FILES.includes(e.name) || HIDDEN_ROOT_DIRS.includes(e.name))) continue;
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p, rel + e.name + '/');
+      else out.push({ path: rel + e.name, size: fs.statSync(p).size });
+    }
+  };
+  walk(dir, '');
+  return out;
+}
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+async function createRun({ prompt, rules, instances, settings, promptId }) {
+  const lib = promptId ? loadPrompts().find((x) => x.id === promptId) : null;
+  const promptRef = lib ? { id: lib.id, title: lib.title, category: lib.category, checklist: lib.checklist, modified: lib.prompt.trim() !== prompt.trim() } : null;
+  const providers = loadProviders();
+  const now = new Date();
+  const stamp = now.toISOString().slice(0, 16).replace('T', '_').replace(':', '');
+  let id = `${stamp}-${slug(prompt, 30)}`;
+  for (let n = 2; fs.existsSync(path.join(RUNS_DIR, id)); n++) id = `${stamp}-${slug(prompt, 30)}-${n}`;
+  const runDir = path.join(RUNS_DIR, id);
+  fs.mkdirSync(path.join(runDir, 'logs'), { recursive: true });
+  fs.writeFileSync(path.join(runDir, 'prompt.md'), prompt);
+  fs.writeFileSync(path.join(runDir, 'rules.md'), rules);
+
+  const s = {
+    permissions: settings?.permissions === 'edits' ? 'edits' : 'full',
+    timeoutMin: Math.max(1, Math.min(240, Number(settings?.timeoutMin) || 20)),
+    schedule: settings?.schedule === 'sequential' ? 'sequential' : 'parallel',
+    measureQuota: settings?.measureQuota !== false,
+  };
+
+  const versions = {};
+  for (const key of new Set(instances.map((i) => i.provider))) {
+    if (!providers[key]) throw new Error(`Provider desconhecido: ${key}`);
+    versions[key] = await cliVersion(providers[key]);
+  }
+
+  const used = new Set();
+  const built = instances.map((i) => {
+    const p = providers[i.provider];
+    const mode = MODES.includes(i.mode) ? i.mode : 'pure';
+    const skills = mode === 'skills' ? (i.skills || []).filter((x) => resolveSkill(x)) : [];
+    const modeTag = mode === 'skills' ? `skills-${skills.map((x) => x.split('::')[1]).join('+')}` : mode;
+    let iid = slug(`${i.provider}--${i.model || 'default'}--${i.effort || 'default'}--${modeTag}`, 90);
+    const base = iid; for (let n = 2; used.has(iid); n++) iid = `${base}-${n}`;
+    used.add(iid);
+    const modelLabel = p.models?.find((m) => m.id === i.model)?.label || i.model || 'default';
+    return {
+      id: iid, provider: i.provider, providerLabel: p.label, model: i.model || '', modelLabel, effort: i.effort || '',
+      mode, skills, isolation: mode === 'full' ? 'none' : (p.isolation?.[mode] || 'partial'), isolationVerified: false, leaks: [],
+      cliVersion: versions[i.provider], status: 'queued',
+      ...(p.billing ? { billing: p.billing } : {}), // agy: cota de assinatura, não cobrança por token
+    };
+  });
+  shuffle(built).forEach((inst, idx) => { inst.blindLabel = `Modelo ${String.fromCharCode(65 + idx)}`; inst.blindOrder = idx; });
+
+  const run = { id, prompt, rules, settings: s, createdAt: now.toISOString(), instances: built, quota: {}, promptRef };
+  for (const inst of run.instances) {
+    const dir = path.join(runDir, inst.id);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of RULE_FILES) fs.writeFileSync(path.join(dir, f), rules);
+    installSkills(inst, providers[inst.provider], dir);
+  }
+  saveRun(run);
+  scheduleRun(run);
+  return run;
+}
+
+function installSkills(inst, p, dir) {
+  if (inst.mode !== 'skills' || !inst.skills.length) return;
+  const target = path.join(dir, p.skillDir || '.agents/skills');
+  for (const sid of inst.skills) {
+    const sk = resolveSkill(sid);
+    if (sk) fs.cpSync(sk.dir, path.join(target, sk.name), { recursive: true });
+  }
+}
+
+function scheduleRun(run) {
+  const providers = loadProviders();
+  if (run.settings.schedule === 'parallel') {
+    for (const inst of run.instances) startInstance(run, inst, providers[inst.provider]);
+    return;
+  }
+  // Sequencial: na ordem cega (aleatória), para ninguém ter vantagem sistemática de ir primeiro.
+  const queue = [...run.instances].sort((a, b) => a.blindOrder - b.blindOrder);
+  const next = () => {
+    const inst = queue.shift();
+    if (!inst) return;
+    if (inst.status !== 'queued') return next();
+    startInstance(run, inst, providers[inst.provider], next);
+  };
+  next();
+}
+
+function updateInst(run, inst, patch) {
+  Object.assign(inst, patch);
+  saveRun(run);
+  broadcast({ type: 'instance', runId: run.id, instance: inst });
+}
+function updateRun(run, patch) {
+  Object.assign(run, patch);
+  saveRun(run);
+  broadcast({ type: 'run', runId: run.id, quota: run.quota, probe: run.probe });
+}
+
+// Soma o uso de tokens por chamada (id) e publica ao vivo, no máximo 1x por segundo.
+function makeTracker(run, inst) {
+  const calls = new Map();
+  let timer = null;
+  const ZERO = { input: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, output: 0, thinking: 0 };
+  const publish = () => {
+    timer = null;
+    const u = { ...ZERO, calls: 0 };
+    for (const [id, c] of calls) { for (const k of Object.keys(ZERO)) u[k] += c[k] || 0; if (id !== '_total') u.calls++; }
+    if (calls.has('_total')) u.calls = inst.usage?.calls || u.calls;
+    updateInst(run, inst, {
+      usage: u,
+      tokensIn: u.input + u.cacheRead + u.cacheWrite5m + u.cacheWrite1h,
+      tokensOut: u.output + u.thinking,
+      costEstimate: estimateCost(inst.model, u, inst.startedAt),
+    });
+  };
+  return {
+    set(id, part) {
+      const prev = calls.get(id) || {};
+      const merged = { ...prev };
+      for (const [k, v] of Object.entries(part)) merged[k] = Math.max(prev[k] || 0, v || 0);
+      calls.set(id, merged);
+      if (!timer) timer = setTimeout(publish, 1000);
+    },
+    totals(part) { const n = calls.size; calls.clear(); calls.set('_total', { ...ZERO, ...part }); inst.usage = { ...(inst.usage || {}), calls: n }; clearTimeout(timer); publish(); },
+    flush() { if (timer) { clearTimeout(timer); publish(); } },
+  };
+}
+
+function startInstance(run, inst, p, onDone = () => {}) {
+  const dir = path.join(RUNS_DIR, run.id, inst.id);
+  const logPath = path.join(RUNS_DIR, run.id, 'logs', `${inst.id}.log`);
+  const rawPath = path.join(RUNS_DIR, run.id, 'logs', `${inst.id}.raw.log`);
+  const log = fs.createWriteStream(logPath, { flags: 'a' });
+  const raw = fs.createWriteStream(rawPath, { flags: 'a' });
+  const args = buildArgs(p, inst, run.prompt, run.settings.permissions);
+  const writeLog = (line) => {
+    line = String(line).replace(/\s+$/, '');
+    if (!line) return;
+    log.write(line + '\n');
+    broadcast({ type: 'log', runId: run.id, instanceId: inst.id, line });
+  };
+  const shownCmd = `${p.command} ${args.map((a) => (a.includes(run.prompt) ? a.replace(run.prompt, '<prompt>') : a)).join(' ')}`;
+  writeLog(`$ ${shownCmd}${p.promptVia === 'stdin' ? '  < prompt via stdin' : ''}`);
+  writeLog(`· modo: ${inst.mode}${inst.skills.length ? ` (${inst.skills.join(', ')})` : ''} · isolamento: ${inst.isolation} · permissões: ${run.settings.permissions} · CLI ${inst.cliVersion}`);
+
+  let child;
+  try {
+    // shell:true é necessário para .cmd/.ps1 no Windows; nesses casos o prompt vai por stdin, nunca pela linha de comando.
+    const spawnArgs = p.shell ? args.map((a) => (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a)) : args;
+    child = spawn(p.command, spawnArgs, { cwd: dir, shell: !!p.shell, windowsHide: true, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
+  } catch (e) {
+    writeLog(`Falha ao iniciar: ${e.message}`);
+    updateInst(run, inst, { status: 'error', endedAt: new Date().toISOString() });
+    return finish();
+  }
+  procs.set(`${run.id}/${inst.id}`, child);
+  updateInst(run, inst, { status: 'running', startedAt: new Date().toISOString(), pid: child.pid, command: shownCmd });
+
+  const timer = setTimeout(() => {
+    writeLog(`tempo limite de ${run.settings.timeoutMin} min atingido`);
+    killInstance(run, inst, 'timeout');
+  }, run.settings.timeoutMin * 60000);
+
+  if (p.promptVia === 'stdin') child.stdin.end(run.prompt);
+  else child.stdin.end();
+
+  // Contexto compartilhado pelos parsers
+  let lastText = '';
+  let asked = false;
+  const ctx = {
+    run, inst, writeLog, tracker: makeTracker(run, inst),
+    onText: (t) => { if (t && t.trim()) lastText = t.slice(-800); },
+    markAsked: (why) => { if (!asked) { asked = true; writeLog(`pergunta: tentou perguntar ao usuário (${why})`); } },
+  };
+  const parser = { 'claude-stream': claudeStreamParser, 'agy-stream': agyStreamParser, 'codex-json': codexJsonParser }[p.parser];
+  const parse = parser ? parser(ctx) : (line) => { ctx.onText(line); writeLog(line); };
+  const lineSplitter = (onLine) => {
+    let buf = '';
+    return { push(chunk) { buf += chunk; let i; while ((i = buf.indexOf('\n')) >= 0) { onLine(buf.slice(0, i)); buf = buf.slice(i + 1); } }, flush() { if (buf) onLine(buf); buf = ''; } };
+  };
+  const out = lineSplitter((l) => {
+    if (!l.startsWith('{"type":"stream_event"')) raw.write(l + '\n'); // deltas token a token não vão para o raw (ficaria enorme)
+    parse(l);
+  });
+  const err = lineSplitter((l) => { raw.write(`[stderr] ${l}\n`); writeLog(`[stderr] ${l}`); });
+  child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
+  child.stdout.on('data', (c) => out.push(c));
+  child.stderr.on('data', (c) => err.push(c));
+  child.on('error', (e) => writeLog(`Erro: ${e.message}`));
+  child.on('close', (code) => {
+    clearTimeout(timer);
+    out.flush(); err.flush();
+    ctx.tracker.flush();
+    procs.delete(`${run.id}/${inst.id}`);
+    const endedAt = new Date().toISOString();
+    const durationMs = new Date(endedAt) - new Date(inst.startedAt);
+    const status = ['cancelled', 'timeout'].includes(inst.status) ? inst.status : code === 0 ? 'done' : 'error';
+    const endsWithQuestion = /\?["'”)\]*_\s]*$/.test(lastText.trim());
+    if (endsWithQuestion) writeLog('pergunta: a instância terminou com uma pergunta em vez de concluir');
+    writeLog(`— processo terminou (código ${code}) em ${(durationMs / 1000).toFixed(1)}s`);
+    log.end(); raw.end();
+    updateInst(run, inst, { status, exitCode: code, endedAt, durationMs, entry: findEntry(dir), fileCount: listFiles(dir).length, askedQuestion: asked || endsWithQuestion });
+    finish();
+  });
+
+  function finish() {
+    onDone();
+    if (!run.instances.some((i) => ACTIVE.has(i.status))) onRunFinished(run);
+  }
+}
+
+// ---------- parsers de saída ----------
+function claudeUsage(u = {}) {
+  const hasSplit = u.cache_creation && (u.cache_creation.ephemeral_5m_input_tokens != null || u.cache_creation.ephemeral_1h_input_tokens != null);
+  return {
+    input: u.input_tokens || 0,
+    cacheRead: u.cache_read_input_tokens || 0,
+    cacheWrite5m: hasSplit ? u.cache_creation.ephemeral_5m_input_tokens || 0 : u.cache_creation_input_tokens || 0,
+    cacheWrite1h: hasSplit ? u.cache_creation.ephemeral_1h_input_tokens || 0 : 0,
+    output: u.output_tokens || 0,
+    thinking: 0,
+  };
+}
+
+function claudeStreamParser({ run, inst, writeLog, tracker, onText, markAsked }) {
+  const currentMsg = {}; // por agente (principal / subagente) -> id da mensagem em streaming
+  return (line) => {
+    let msg; try { msg = JSON.parse(line); } catch { return writeLog(line); }
+    const agentKey = msg.parent_tool_use_id || 'main';
+    if (msg.type === 'stream_event') {
+      const ev = msg.event || {};
+      if (ev.type === 'message_start' && ev.message) { currentMsg[agentKey] = ev.message.id; tracker.set(ev.message.id, claudeUsage(ev.message.usage)); }
+      else if (ev.type === 'message_delta' && ev.usage && currentMsg[agentKey]) tracker.set(currentMsg[agentKey], claudeUsage(ev.usage));
+      return;
+    }
+    if (msg.type === 'system' && msg.subtype === 'init') {
+      const loaded = { mcp: (msg.mcp_servers || []).map((m) => m.name), skills: msg.skills || [], plugins: (msg.plugins || []).map((x) => x.name || x), tools: (msg.tools || []).length };
+      const allowedSkills = new Set(inst.skills.map((s) => s.split('::')[1]));
+      const leaks = inst.mode === 'full' ? [] : [
+        ...loaded.mcp.map((n) => `MCP ${n}`),
+        ...loaded.plugins.map((n) => `plugin ${n}`),
+        ...loaded.skills.filter((n) => !allowedSkills.has(n)).map((n) => `skill ${n}`),
+      ];
+      const missing = [...allowedSkills].filter((n) => !loaded.skills.includes(n));
+      if (missing.length) writeLog(`aviso: skill pedida não carregou: ${missing.join(', ')}`);
+      updateInst(run, inst, {
+        loadedContext: loaded, leaks, isolation: inst.mode === 'full' ? 'none' : leaks.length ? 'partial' : 'strict', isolationVerified: true,
+        billing: msg.apiKeySource === 'none' ? 'subscription' : 'api',
+      });
+      writeLog(`sessão: sessão iniciada · modelo ${msg.model || '?'} · ${loaded.mcp.length} MCP · ${loaded.skills.length} skills · ${loaded.plugins.length} plugins`);
+      if (leaks.length) writeLog(`aviso: fora do modo "${inst.mode}": ${leaks.join(', ')}`);
+      return;
+    }
+    if (msg.type === 'rate_limit_event' && msg.rate_limit_info) {
+      const q = parseClaudeRateLimit(msg.rate_limit_info);
+      recordQuota('claude', q, { runId: run.id, instanceId: inst.id });
+      const patch = { quotaLatest: q };
+      if (!inst.quotaStart) patch.quotaStart = q;
+      updateInst(run, inst, patch);
+      updateRun(run, { quota: { start: run.quota?.start || q, end: q, endSource: 'instância' } });
+      return;
+    }
+    if (msg.type === 'assistant') {
+      if (msg.message?.id && msg.message.usage) tracker.set(msg.message.id, claudeUsage(msg.message.usage));
+      for (const c of msg.message?.content || []) {
+        if (c.type === 'text' && c.text.trim()) { writeLog(`modelo: ${short(c.text, 300)}`); onText(c.text); }
+        else if (c.type === 'tool_use') {
+          if (c.name === 'AskUserQuestion') markAsked('AskUserQuestion');
+          const inp = c.input || {};
+          writeLog(`ferramenta: ${c.name} ${short(inp.file_path || inp.command || inp.skill || inp.pattern || inp.path || inp.description || JSON.stringify(inp))}`);
+        }
+      }
+      return;
+    }
+    if (msg.type === 'user') {
+      for (const c of msg.message?.content || []) if (c.type === 'tool_result' && c.is_error) writeLog(`aviso: ${short(typeof c.content === 'string' ? c.content : JSON.stringify(c.content))}`);
+      return;
+    }
+    if (msg.type === 'result') {
+      tracker.totals(claudeUsage(msg.usage));
+      updateInst(run, inst, {
+        costUsd: msg.total_cost_usd, turns: msg.num_turns, apiDurationMs: msg.duration_api_ms,
+        permissionDenials: (msg.permission_denials || []).length,
+        modelUsage: msg.modelUsage ? Object.fromEntries(Object.entries(msg.modelUsage).map(([k, v]) => [k, { in: (v.inputTokens || 0) + (v.cacheReadInputTokens || 0) + (v.cacheCreationInputTokens || 0), out: v.outputTokens, cost: v.costUSD }])) : undefined,
+      });
+      for (const d of msg.permission_denials || []) writeLog(`bloqueado: ${d.tool_name} ${short(d.tool_input?.command || d.tool_input?.file_path || '')}`);
+      writeLog(`fim: ${msg.subtype || 'result'} · ${msg.num_turns ?? '?'} turnos · $${(msg.total_cost_usd ?? 0).toFixed(4)}`);
+      if (msg.result) { writeLog(`resposta: ${short(msg.result, 600)}`); onText(msg.result); }
+    }
+  };
+}
+
+function agyUsage(u = {}) {
+  const cacheRead = u.cache_read_tokens || 0;
+  // Convenção Gemini: input_tokens já inclui os tokens lidos do cache.
+  return { input: Math.max(0, (u.input_tokens || 0) - cacheRead), cacheRead, cacheWrite5m: 0, cacheWrite1h: 0, output: u.output_tokens || 0, thinking: u.thinking_tokens || 0 };
+}
+function agyStreamParser({ run, inst, writeLog, tracker, onText, markAsked }) {
+  const stepText = {};
+  return (line) => {
+    let msg; try { msg = JSON.parse(line); } catch { return writeLog(line); }
+    if (/"ask_(question|custom_permission)"/.test(line) && msg.event !== 'init') markAsked('ask_question');
+    if (msg.event === 'init') {
+      updateInst(run, inst, { loadedContext: { tools: (msg.init?.tools || []).length }, isolationVerified: false });
+      return writeLog(`sessão: sessão iniciada · modelo ${msg.init?.model || '?'} · ${(msg.init?.tools || []).length} ferramentas`);
+    }
+    if (msg.event === 'step_update') {
+      const s = msg.step_update || {};
+      const k = s.step_index;
+      if (s.text_delta) stepText[k] = (stepText[k] || '') + s.text_delta;
+      if (s.usage) tracker.set(`step-${k}`, agyUsage(s.usage));
+      if (s.state === 'DONE') {
+        if (s.step_type === 'agent_response') { if (stepText[k]?.trim()) { writeLog(`modelo: ${short(stepText[k], 300)}`); onText(stepText[k]); } }
+        else if (s.step_type !== 'user_input') {
+          const name = s.tool_name || s.tool?.name || s.name || '';
+          const detail = s.file_path || s.command || s.tool?.args?.file_path || s.tool?.args?.command || '';
+          writeLog(`ferramenta: ${s.step_type}${name ? ' ' + name : ''}${detail ? ' ' + short(detail) : ''}`);
+        }
+      }
+      return;
+    }
+    if (msg.event === 'result') {
+      const r = msg.result || {};
+      if (r.usage) tracker.totals(agyUsage(r.usage));
+      updateInst(run, inst, { turns: r.num_turns });
+      writeLog(`fim: ${r.status || 'result'} · ${r.num_turns ?? '?'} turnos`);
+      if (r.response) { writeLog(`resposta: ${short(r.response, 600)}`); onText(r.response); }
+      return;
+    }
+    writeLog(short(line, 400));
+  };
+}
+
+function codexJsonParser({ run, inst, writeLog, tracker, onText }) {
+  let turn = 0;
+  return (line) => {
+    let msg; try { msg = JSON.parse(line); } catch { return writeLog(line); }
+    if (msg.type === 'item.completed' && msg.item) {
+      const it = msg.item;
+      if (it.type === 'agent_message' && it.text) { writeLog(`modelo: ${short(it.text, 300)}`); onText(it.text); }
+      else if (it.type === 'command_execution') writeLog(`ferramenta: shell ${short(it.command)}`);
+      else if (it.type === 'file_change') writeLog(`ferramenta: edit ${short((it.changes || []).map((c) => c.path).join(', '))}`);
+      else if (it.type !== 'reasoning') writeLog(`ferramenta: ${it.type}`);
+      return;
+    }
+    if (msg.type === 'turn.completed' && msg.usage) {
+      const u = msg.usage, cached = u.cached_input_tokens || 0;
+      tracker.set(`turn-${turn++}`, { input: Math.max(0, (u.input_tokens || 0) - cached), cacheRead: cached, output: u.output_tokens || 0, thinking: u.reasoning_output_tokens || 0 });
+      updateInst(run, inst, { turns: turn });
+      return;
+    }
+    if (msg.type === 'turn.failed' || msg.type === 'error') return writeLog(`aviso: ${short(msg.error?.message || msg.message || line, 400)}`);
+    if (!/^(thread|turn)\.started$|^item\.(started|updated)$/.test(msg.type)) writeLog(short(line, 300));
+  };
+}
+
+// ---------- fim do benchmark: leitura final de cota ----------
+const QUOTA_PROBE_ARGS = ['-p', '--model', 'claude-haiku-5-5', '--effort', 'low', '--setting-sources', 'project', '--strict-mcp-config', '--disable-slash-commands', '--output-format', 'stream-json', '--verbose'];
+function onRunFinished(run) {
+  if (run.finishedAt) return;
+  updateRun(run, { finishedAt: new Date().toISOString() });
+  if (!run.settings.measureQuota || !run.instances.some((i) => i.provider === 'claude')) return;
+  // Uma chamada mínima ao Haiku só para ler a cota DEPOIS do benchmark (a leitura das instâncias acontece no início de cada uma).
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'modelmark-probe-'));
+  const child = spawn('claude', QUOTA_PROBE_ARGS, { cwd, shell: true, windowsHide: true });
+  let buf = '', probe = { at: new Date().toISOString() };
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (c) => {
+    buf += c; let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const l = buf.slice(0, i); buf = buf.slice(i + 1);
+      let m; try { m = JSON.parse(l); } catch { continue; }
+      if (m.type === 'rate_limit_event' && m.rate_limit_info) {
+        const q = parseClaudeRateLimit(m.rate_limit_info);
+        recordQuota('claude', q, { runId: run.id, probe: true });
+        updateRun(run, { quota: { start: run.quota?.start || null, end: q, endSource: 'leitura final' } });
+      }
+      if (m.type === 'result') probe.costUsd = m.total_cost_usd;
+    }
+  });
+  child.stdin.end('Reply with OK.');
+  child.on('close', () => { updateRun(run, { probe }); fs.rm(cwd, { recursive: true, force: true }, () => {}); });
+}
+
+function killInstance(run, inst, status) {
+  const child = procs.get(`${run.id}/${inst.id}`);
+  if (!child) {
+    if (inst.status === 'queued') { updateInst(run, inst, { status }); return true; }
+    return false;
+  }
+  updateInst(run, inst, { status });
+  if (IS_WIN) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
+  else child.kill('SIGTERM');
+  return true;
+}
+
+// ---------- histórico ----------
+function historyRows() {
+  const rows = [];
+  for (const r of allRuns()) {
+    for (const i of r.instances) {
+      rows.push({
+        runId: r.id, createdAt: r.createdAt, prompt: r.prompt.slice(0, 160), schedule: r.settings?.schedule, permissions: r.settings?.permissions,
+        id: i.id, provider: i.provider, providerLabel: i.providerLabel, model: i.model, modelLabel: i.modelLabel, effort: i.effort, mode: i.mode,
+        skills: i.skills, status: i.status, durationMs: i.durationMs, turns: i.turns, usage: i.usage, tokensIn: i.tokensIn, tokensOut: i.tokensOut,
+        costUsd: i.costUsd, costEstimate: i.costEstimate, billing: i.billing, quotaStart: i.quotaStart, score: i.score, askedQuestion: i.askedQuestion,
+        promptTitle: r.promptRef?.title, checkScore: i.checkScore, checkTotal: r.promptRef?.checklist?.length,
+        leaks: i.leaks?.length || 0, isolation: i.isolation, cliVersion: i.cliVersion,
+      });
+    }
+  }
+  return {
+    rows,
+    runs: allRuns().map((r) => ({ id: r.id, createdAt: r.createdAt, prompt: r.prompt.slice(0, 160), quota: r.quota, probe: r.probe, schedule: r.settings?.schedule, count: r.instances.length })),
+  };
+}
+
+// ---------- compartilhamento ----------
+// Gera um pacote estático (pasta + .zip) que abre em qualquer navegador, sem servidor.
+// Cego: letras em ordem aleatória, sem nomes, métricas nem logs; o mapeamento letra -> instância fica só no run.json.
+const SHARES_DIR = path.join(ROOT, 'shares');
+const VIEWER_DIR = path.join(ROOT, 'share-viewer');
+fs.mkdirSync(SHARES_DIR, { recursive: true });
+const MODE_PT = { pure: 'Só o modelo', skills: 'Com skills', full: 'Livre' };
+function runDisplayName(run) {
+  if (run.promptRef?.title) return run.promptRef.title.replace(/^[^·]+·\s*/, '');
+  const w = run.prompt.trim().split(/\s+/);
+  return w.slice(0, 6).join(' ') + (w.length > 6 ? '…' : '');
+}
+function copyResult(src, dst) {
+  const skipTop = new Set([...RULE_FILES, ...HIDDEN_ROOT_DIRS]);
+  fs.cpSync(src, dst, {
+    recursive: true,
+    filter: (s) => {
+      const rel = path.relative(src, s);
+      if (!rel) return true;
+      const parts = rel.split(path.sep);
+      return !skipTop.has(parts[0]) && !parts.includes('node_modules') && !parts.includes('.git');
+    },
+  });
+}
+function zipDir(dir, zipPath) {
+  return new Promise((resolve) => {
+    // tar do Windows 10+ (bsdtar) cria .zip com -a; em outros sistemas usa zip.
+    const [cmd, args] = IS_WIN ? ['tar', ['-a', '-c', '-f', zipPath, '-C', dir, '.']] : ['zip', ['-qr', zipPath, '.']];
+    execFile(cmd, args, { cwd: dir, windowsHide: true }, (err) => resolve(!err && fs.existsSync(zipPath)));
+  });
+}
+const cloud = require('./cloudflare-publish');
+const shareInactive = (s) => !!s.revoked || (!!s.expiresAt && Date.now() > Date.parse(s.expiresAt));
+// Remove do site os arquivos de links vencidos ou revogados (o bloqueio em si é feito pela Cloudflare).
+function pruneSite(extraRun) {
+  const dead = new Set();
+  for (const r of [...allRuns(), extraRun]) for (const s of r?.shares || []) if (s.url && shareInactive(s)) dead.add(s.id);
+  for (const id of dead) fs.rmSync(path.join(cloud.SITE_DIR, 's', id), { recursive: true, force: true });
+}
+async function revokeShare(run, shareId) {
+  const s = (run.shares || []).find((x) => x.id === shareId && x.url);
+  if (!s) throw Object.assign(new Error('Link não encontrado.'), { status: 404 });
+  await cloud.setMeta(shareId, { revoked: true });   // bloqueio imediato
+  s.revoked = true; s.revokedAt = new Date().toISOString();
+  saveRun(run);
+  try { pruneSite(run); await cloud.deploy(); } catch {}  // apaga os arquivos do site; o bloqueio já vale mesmo se isto falhar
+  return s;
+}
+async function createShare(run, { blind, includeLogs, publish, days }) {
+  const shareId = crypto.randomBytes(4).toString('hex');
+  const folder = `${run.id}--${blind ? 'cego' : 'identificado'}--${shareId}`;
+  const dir = path.join(SHARES_DIR, folder);
+  fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+  const order = blind ? shuffle(run.instances) : run.instances;
+  const mapping = {};
+  const items = order.map((inst, k) => {
+    const key = blind ? `modelo-${String.fromCharCode(97 + k)}` : inst.id;
+    mapping[key] = inst.id;
+    const src = path.join(RUNS_DIR, run.id, inst.id);
+    const dst = path.join(dir, 'resultados', key);
+    if (fs.existsSync(src)) copyResult(src, dst); else fs.mkdirSync(dst, { recursive: true });
+    const item = { key, label: blind ? `Modelo ${String.fromCharCode(65 + k)}` : `${inst.modelLabel}${inst.effort ? ' · ' + inst.effort : ''}`, entry: inst.entry || null, ok: inst.status === 'done' };
+    if (blind) return item;
+    let hasLog = false;
+    if (includeLogs) {
+      const lf = path.join(RUNS_DIR, run.id, 'logs', `${inst.id}.log`);
+      if (fs.existsSync(lf)) { fs.mkdirSync(path.join(dir, 'logs'), { recursive: true }); fs.copyFileSync(lf, path.join(dir, 'logs', `${key}.txt`)); hasLog = true; }
+    }
+    return {
+      ...item, hasLog, sub: `${inst.providerLabel} · ${MODE_PT[inst.mode] || inst.mode}`, status: inst.status,
+      metrics: { durationMs: inst.durationMs, tokensIn: inst.tokensIn, tokensOut: inst.tokensOut, costUsd: inst.costUsd, costEstimate: inst.costEstimate, billing: inst.billing, turns: inst.turns, fileCount: inst.fileCount },
+    };
+  });
+  const data = {
+    format: 'modelmark-share', version: 1, shareId, runId: run.id, blind, name: runDisplayName(run),
+    createdAt: run.createdAt, sharedAt: new Date().toISOString(), prompt: run.prompt, items,
+  };
+  fs.writeFileSync(path.join(dir, 'data.js'), `window.MM_SHARE = ${JSON.stringify(data, null, 2)};\n`);
+  fs.copyFileSync(path.join(VIEWER_DIR, 'index.html'), path.join(dir, 'index.html'));
+  fs.copyFileSync(path.join(VIEWER_DIR, 'viewer.js'), path.join(dir, 'assets', 'viewer.js'));
+  fs.copyFileSync(path.join(VIEWER_DIR, 'viewer.css'), path.join(dir, 'assets', 'viewer.css'));
+  fs.copyFileSync(path.join(PUBLIC_DIR, 'styles.css'), path.join(dir, 'assets', 'styles.css'));
+  fs.copyFileSync(path.join(PUBLIC_DIR, 'favicon.svg'), path.join(dir, 'assets', 'favicon.svg'));
+  fs.copyFileSync(path.join(PUBLIC_DIR, 'ui.js'), path.join(dir, 'assets', 'ui.js'));
+  fs.writeFileSync(path.join(dir, 'LEIA-ME.txt'), [
+    `ModelMark · ${data.name}`, '',
+    '1. Descompacte esta pasta.',
+    '2. Abra o arquivo index.html no Chrome, Edge ou Firefox.',
+    blind ? '\nOs resultados estão identificados só por letra, em ordem aleatória.' : '',
+  ].join('\r\n'));
+  let url = null, file = null, expiresAt = null;
+  if (publish) {
+    // Cada pacote vira /s/<id>/ no site; a pasta site acumula todos e é publicada inteira.
+    const siteDir = path.join(cloud.SITE_DIR, 's', shareId);
+    fs.mkdirSync(siteDir, { recursive: true });
+    fs.cpSync(dir, siteDir, { recursive: true, filter: (s) => !s.endsWith('LEIA-ME.txt') });
+    pruneSite(run);
+    const { url: base } = await cloud.deploy();
+    expiresAt = days > 0 ? new Date(Date.now() + days * 86400000).toISOString() : null;
+    await cloud.setMeta(shareId, { expiresAt, revoked: false });
+    url = `${base}/s/${shareId}/`;
+  } else {
+    const zipName = `${folder}.zip`;
+    file = (await zipDir(dir, path.join(SHARES_DIR, zipName))) ? zipName : null;
+  }
+  const share = { id: shareId, blind, includeLogs: !blind && !!includeLogs, createdAt: data.sharedAt, folder, file, url, expiresAt, mapping };
+  run.shares = [...(run.shares || []), share];
+  saveRun(run);
+  return share;
+}
+// ---------- http ----------
+function send(res, code, body, type = 'application/json; charset=utf-8') {
+  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch (e) { reject(e); } });
+  });
+}
+function serveStatic(res, baseDir, rel) {
+  const file = path.normalize(path.join(baseDir, rel));
+  if (!file.startsWith(baseDir)) return send(res, 403, 'forbidden', 'text/plain');
+  fs.stat(file, (err, st) => {
+    if (err) return send(res, 404, 'not found', 'text/plain');
+    if (st.isDirectory()) return serveStatic(res, baseDir, path.join(rel, 'index.html'));
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const p = decodeURIComponent(url.pathname);
+  try {
+    if (p === '/api/events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+      res.write(': ok\n\n');
+      clients.add(res);
+      req.on('close', () => clients.delete(res));
+      return;
+    }
+    if (p === '/api/config' && req.method === 'GET') {
+      return send(res, 200, {
+        providers: loadProviders(), availability, diagnostics: diagnostics(), skills: listSkills(), pricing: loadPricing(),
+        quota: latestQuota, rules: fs.readFileSync(path.join(ROOT, 'rules.default.md'), 'utf8'),
+      });
+    }
+    if (p === '/api/quota') return send(res, 200, latestQuota);
+    if (p === '/api/prompts') return send(res, 200, loadPrompts());
+    if (p === '/api/cloud/status') return send(res, 200, await cloud.status());
+    if (p === '/api/cloud/setup' && req.method === 'POST') {
+      try { return send(res, 200, await cloud.setup()); } catch (e) { return send(res, 500, { error: e.message }); }
+    }
+    const rv = p.match(/^\/api\/runs\/([^/]+)\/shares\/([a-f0-9]{8})\/revoke$/);
+    if (rv && req.method === 'POST') {
+      const run = getRun(rv[1]);
+      if (!run) return send(res, 404, { error: 'Benchmark não encontrado' });
+      try { return send(res, 200, await revokeShare(run, rv[2])); } catch (e) { return send(res, e.status || 500, { error: e.message }); }
+    }
+    const sm = p.match(/^\/api\/runs\/([^/]+)\/share$/);
+    if (sm && req.method === 'POST') {
+      const run = getRun(sm[1]);
+      if (!run) return send(res, 404, { error: 'Benchmark não encontrado' });
+      const body = await readBody(req);
+      if (run.instances.some((i) => ACTIVE.has(i.status))) return send(res, 409, { error: 'Espere o benchmark terminar para compartilhar.' });
+      try {
+        const share = await createShare(run, { blind: body.blind !== false, includeLogs: !!body.includeLogs, publish: body.publish === true, days: Math.max(0, Math.min(365, Number(body.days ?? 7) || 0)) });
+        return send(res, 200, share);
+      } catch (e) { return send(res, 500, { error: `Falha ao publicar: ${e.message}` }); }
+    }
+    if (p === '/api/shares/open' && req.method === 'POST') {
+      const body = await readBody(req);
+      const target = path.normalize(path.join(SHARES_DIR, String(body.name || '')));
+      if (!target.startsWith(SHARES_DIR + path.sep) || !fs.existsSync(target)) return send(res, 404, { error: 'Pacote não encontrado' });
+      if (IS_WIN) execFile('explorer.exe', [`/select,${target}`], () => {}); else execFile('xdg-open', [SHARES_DIR], () => {});
+      return send(res, 200, { ok: true });
+    }
+    if (p === '/api/history') return send(res, 200, historyRows());
+    if (p === '/api/runs' && req.method === 'GET') {
+      return send(res, 200, allRuns().map((r) => ({ id: r.id, title: r.promptRef?.title, prompt: r.prompt.slice(0, 200), createdAt: r.createdAt, instances: r.instances.map((i) => ({ id: i.id, status: i.status })) })));
+    }
+    if (p === '/api/runs' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (!body.prompt?.trim()) return send(res, 400, { error: 'Prompt vazio' });
+      if (!Array.isArray(body.instances) || !body.instances.length) return send(res, 400, { error: 'Adicione ao menos uma instância' });
+      const run = await createRun({
+        prompt: body.prompt, settings: body.settings, instances: body.instances, promptId: body.promptId,
+        rules: body.rules || fs.readFileSync(path.join(ROOT, 'rules.default.md'), 'utf8'),
+      });
+      return send(res, 200, run);
+    }
+    let m;
+    if ((m = p.match(/^\/api\/runs\/([^/]+)$/))) {
+      const run = getRun(m[1]);
+      if (!run) return send(res, 404, { error: 'not found' });
+      if (req.method === 'DELETE') {
+        run.instances.forEach((i) => killInstance(run, i, 'cancelled'));
+        runCache.delete(run.id);
+        setTimeout(() => fs.rm(path.join(RUNS_DIR, run.id), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }, () => {}), 800);
+        return send(res, 200, { ok: true });
+      }
+      return send(res, 200, run);
+    }
+    if ((m = p.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/(log|files|cancel|open|rerun|rate)$/))) {
+      const [, runId, instId, action] = m;
+      const run = getRun(runId);
+      const inst = run?.instances.find((i) => i.id === instId);
+      if (!inst) return send(res, 404, { error: 'not found' });
+      const dir = path.join(RUNS_DIR, runId, instId);
+      if (action === 'log') {
+        const f = path.join(RUNS_DIR, runId, 'logs', `${instId}.log`);
+        return send(res, 200, fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '', 'text/plain; charset=utf-8');
+      }
+      if (action === 'files') return send(res, 200, listFiles(dir));
+      if (action === 'cancel') return send(res, 200, { ok: killInstance(run, inst, 'cancelled') });
+      if (action === 'open') { execFile(IS_WIN ? 'explorer.exe' : 'xdg-open', [dir], () => {}); return send(res, 200, { ok: true }); }
+      if (action === 'rate') {
+        const body = await readBody(req);
+        const patch = {};
+        if ('score' in body) patch.score = body.score == null ? null : Math.max(0, Math.min(10, Number(body.score)));
+        if ('notes' in body) patch.notes = String(body.notes ?? '').slice(0, 4000);
+        if (Array.isArray(body.checks) && run.promptRef?.checklist) {
+          patch.checks = run.promptRef.checklist.map((_, k) => body.checks[k] === true);
+          patch.checkScore = patch.checks.filter(Boolean).length;
+        }
+        updateInst(run, inst, patch);
+        return send(res, 200, { ok: true });
+      }
+      if (action === 'rerun') {
+        if (procs.has(`${runId}/${instId}`)) return send(res, 409, { error: 'Ainda está rodando' });
+        fs.rmSync(dir, { recursive: true, force: true });
+        fs.mkdirSync(dir, { recursive: true });
+        const providers = loadProviders();
+        for (const f of RULE_FILES) fs.writeFileSync(path.join(dir, f), run.rules);
+        installSkills(inst, providers[inst.provider], dir);
+        for (const f of ['log', 'raw.log']) fs.rmSync(path.join(RUNS_DIR, runId, 'logs', `${instId}.${f}`), { force: true });
+        for (const k of ['costUsd', 'costEstimate', 'usage', 'turns', 'apiDurationMs', 'tokensIn', 'tokensOut', 'entry', 'exitCode', 'endedAt', 'durationMs', 'fileCount',
+          'loadedContext', 'leaks', 'isolationVerified', 'askedQuestion', 'permissionDenials', 'quotaStart', 'quotaLatest', 'modelUsage']) delete inst[k];
+        inst.isolation = inst.mode === 'full' ? 'none' : (providers[inst.provider].isolation?.[inst.mode] || 'partial');
+        inst.cliVersion = await cliVersion(providers[inst.provider]);
+        delete run.finishedAt;
+        startInstance(run, inst, providers[inst.provider]);
+        return send(res, 200, { ok: true });
+      }
+    }
+    if (p.startsWith('/runs/')) return serveStatic(res, RUNS_DIR, p.slice('/runs/'.length));
+    return serveStatic(res, PUBLIC_DIR, p === '/' ? 'index.html' : p.slice(1));
+  } catch (e) {
+    console.error(e);
+    return send(res, 500, { error: e.message });
+  }
+});
+
+server.listen(PORT, '127.0.0.1', () => console.log(`ModelMark rodando em http://localhost:${PORT}`));

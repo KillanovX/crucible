@@ -1,0 +1,841 @@
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const api = async (url, opts = {}) => {
+  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const ct = r.headers.get('content-type') || '';
+  const data = ct.includes('json') ? await r.json() : await r.text();
+  if (!r.ok) throw new Error(data.error || data || r.statusText);
+  return data;
+};
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const { enhanceSelect, enhanceCombobox } = window.MMUI;
+
+const MODE_LABEL = { pure: 'Só o modelo', skills: 'Com skills', full: 'Livre' };
+const ISO_LABEL = { strict: 'Garantido', partial: 'Parcial', none: 'Sem isolamento' };
+const STATUS_LABEL = { queued: 'Na fila', running: 'Rodando', done: 'Concluído', error: 'Erro', cancelled: 'Cancelado', timeout: 'Tempo esgotado', interrupted: 'Interrompido' };
+const STATUS_CLASS = { queued: 'run', running: 'run', done: '', cancelled: '', error: 'err', timeout: 'err', interrupted: 'err' };
+const WINDOW_LABEL = { five_hour: '5 horas', seven_day: '7 dias', seven_day_opus: '7 dias (Opus)', seven_day_sonnet: '7 dias (Sonnet)' };
+const ICON_EXT = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 3h4v4M13 3L7.5 8.5M12 9.5V13H3V4h3.5"/></svg>';
+
+let config = null;
+let currentRun = null;
+const logTails = {};
+let previewIdx = 0;
+let openLog = null;
+
+// ---------------- FORMATAÇÃO ----------------
+const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const fmtDate = (iso) => { const d = new Date(iso); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
+const fmtDateTime = (iso) => { const d = new Date(iso); return `${fmtDate(iso)}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const fmtDur = (ms) => (ms == null ? '—' : ms < 60000 ? `${(ms / 1000).toFixed(0)}s` : `${Math.floor(ms / 60000)}m${String(Math.round((ms % 60000) / 1000)).padStart(2, '0')}s`);
+// Decimal com vírgula, como no DNA: 1,24M · $2,91
+const dec = (s) => String(s).replace('.', ',');
+const fmtTok = (n) => (n == null ? '—' : n >= 1e6 ? `${dec((n / 1e6).toFixed(2))}M` : n >= 1000 ? `${dec((n / 1000).toFixed(1))}k` : String(Math.round(n)));
+const fmtUsd = (v) => (v == null ? '—' : `$${dec(v < 0.01 ? v.toFixed(4) : v.toFixed(v < 1 ? 3 : 2))}`);
+const costOf = (i) => (i.costUsd != null ? { v: i.costUsd, exact: true } : i.costEstimate != null ? { v: i.costEstimate, exact: false } : null);
+function fmtCost(i) {
+  const c = costOf(i);
+  if (!c) return i.tokensOut ? '<span title="Modelo sem preço em pricing.json">sem preço</span>' : '—';
+  const models = config?.pricing?.models || {};
+  const entry = models[i.model] ?? models[(i.model || '').replace(/-(minimal|low|medium|high|xhigh|max)$/, '')];
+  const unofficial = !c.exact && /não oficial/.test(entry?._fonte || '');
+  const title = (c.exact ? 'Valor informado pelo CLI' : 'Estimativa pela tabela pricing.json') + (unofficial ? ', com preço não oficial' : '') +
+    (i.billing === 'subscription' ? '. Assinatura: equivalente em API, não cobrado' : '');
+  return `<span title="${esc(title)}">${c.exact ? '' : '~'}${fmtUsd(c.v)}</span>`;
+}
+const pctN = (u) => (u == null ? '—' : String(Math.round(u * 100)));
+const pct = (u) => (u == null ? '—' : `${Math.round(u * 100)}%`);
+const fromTo = (a, b) => (a == null ? pct(b) : b == null ? pct(a) : `${pctN(a)} > ${pct(b)}`);
+const fmtReset = (ts) => {
+  if (!ts) return '';
+  const diff = new Date(ts * 1000) - Date.now();
+  if (diff <= 0) return 'Janela reiniciada';
+  const h = Math.floor(diff / 3600000), m = Math.round((diff % 3600000) / 60000);
+  return `Reinicia em ${h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${h}h${String(m).padStart(2, '0')}`}`;
+};
+const deltaPP = (a, b) => (a == null || b == null ? null : Math.round((b - a) * 100));
+const fmtDelta = (d, resetBetween) => (d == null ? '—' : resetBetween ? '<span title="A janela reiniciou no meio">reiniciou</span>' : `${d > 0 ? '+' : ''}${d} pp`);
+const statusHtml = (s) => `<span class="st ${STATUS_CLASS[s] ?? ''}">${STATUS_LABEL[s] || esc(s)}</span>`;
+function metricHtml(label, value, ctx) {
+  return `<div class="metric"><span class="label">${label}</span><span class="value">${value}</span>${ctx ? `<span class="ctx">${ctx}</span>` : ''}</div>`;
+}
+
+// ---------------- TEMA ----------------
+function renderThemeBtn() {
+  const dark = MMUI.theme.effective() === 'dark';
+  $('#themeBtn').innerHTML = dark
+    ? '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg>Usar modo claro'
+    : '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A5.5 5.5 0 1 1 6.5 2.5a4.5 4.5 0 0 0 7 7z"/></svg>Usar modo escuro';
+}
+
+// ---------------- COTA (lateral) ----------------
+function renderQuotaBox() {
+  const q = config.quota?.claude;
+  if (!q) { $('#quotaBox').innerHTML = '<div class="quota-row"><span class="c3">Cota Claude</span><span class="c3">sem leitura</span></div>'; return; }
+  const ago = Math.round((Date.now() - new Date(q.at)) / 60000);
+  const when = ago < 1 ? 'agora' : `há ${ago < 60 ? ago + ' min' : Math.round(ago / 60) + ' h'}`;
+  $('#quotaBox').innerHTML = Object.entries(q.windows || {}).map(([k, w]) => {
+    const u = w.utilization ?? 0;
+    return `<div class="stack-sm" title="${esc(fmtReset(w.resetsAt))}">
+      <div class="quota-row"><span class="c3">Cota ${esc(WINDOW_LABEL[k] || k)}</span><span class="num">${pct(w.utilization)}</span></div>
+      <div class="meter"><i class="${u > 0.8 ? 'over' : ''}" style="width:${Math.min(100, u * 100)}%"></i></div></div>`;
+  }).join('') + `<div class="quota-row"><span class="c3">${esc(fmtReset(q.windows?.five_hour?.resetsAt))}</span><span class="c3">${when}</span></div>`;
+}
+
+// ---------------- NOVO BENCHMARK ----------------
+function providerOptions(sel) {
+  return Object.entries(config.providers).map(([k, p]) =>
+    `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(p.label)}${config.availability[k] === false ? ' (não instalado)' : ''}</option>`).join('');
+}
+
+function addInstanceRow(inst = {}) {
+  const node = $('#instRowTpl').content.firstElementChild.cloneNode(true);
+  const prov = $('.f-provider', node), model = $('.f-model', node), effort = $('.f-effort', node), mode = $('.f-mode', node);
+  prov.innerHTML = providerOptions(inst.provider || Object.keys(config.providers)[0]);
+  node.dataset.skills = JSON.stringify(inst.skills || []);
+  $('#instances').appendChild(node);
+  [prov, effort, mode].forEach(enhanceSelect);
+  enhanceCombobox(model, () => (config.providers[prov.value].models || []).map((m) => ({ value: m.id, label: m.label })));
+
+  const refresh = () => {
+    const p = config.providers[prov.value];
+    model.value = p.models?.[0]?.id || '';
+    effort.innerHTML = p.efforts?.length
+      ? `<option value="">Padrão</option>` + p.efforts.map((e) => `<option>${e}</option>`).join('')
+      : `<option value="">No modelo</option>`;
+    effort.disabled = !p.efforts?.length;
+    refreshMode();
+  };
+  const refreshMode = () => {
+    const p = config.providers[prov.value];
+    const iso = mode.value === 'full' ? 'none' : (p.isolation?.[mode.value] || 'partial');
+    const isoEl = $('.iso', node);
+    isoEl.className = `iso ${iso}`;
+    isoEl.textContent = iso === 'strict' ? 'Verificável' : iso === 'partial' ? 'Parcial' : 'Livre';
+    isoEl.title = iso === 'strict' ? 'Flags de isolamento aplicadas; o app confere na sessão o que de fato carregou' : iso === 'partial' ? 'Esta ferramenta não tem flags para bloquear contexto global' : 'Usa tudo que o usuário tem instalado';
+    $('.skills-pick', node).classList.toggle('hidden', mode.value !== 'skills');
+    if (mode.value === 'skills') renderSkillPick(node);
+    const notes = [];
+    if (config.availability[prov.value] === false) notes.push(`"${p.command}" não foi encontrado no PATH.`);
+    if (p.note) notes.push(p.note);
+    $('.inst-note', node).textContent = notes.join(' ');
+    renderNeutrality();
+  };
+  prov.onchange = refresh;
+  mode.onchange = refreshMode;
+  model.oninput = renderNeutrality;
+  $('.f-remove', node).onclick = () => { node.remove(); renderNeutrality(); };
+
+  refresh();
+  if (inst.model != null) model.value = inst.model;
+  if (inst.effort != null) effort.value = inst.effort;
+  if (inst.mode) mode.value = inst.mode;
+  refreshMode();
+}
+
+function renderSkillPick(node) {
+  const pick = $('.skills-pick', node);
+  const chosen = new Set(JSON.parse(node.dataset.skills || '[]'));
+  if (!config.skills.length) { pick.innerHTML = '<span class="hint">Nenhuma skill encontrada. Coloque pastas com SKILL.md em ModelMark/skills.</span>'; return; }
+  pick.innerHTML = config.skills.map((s) => `<label class="check" title="${esc(s.description)}"><input type="checkbox" data-id="${esc(s.id)}" ${chosen.has(s.id) ? 'checked' : ''}>${esc(s.name)} <small>${esc(s.source)}</small></label>`).join('');
+  pick.onchange = (e) => {
+    if (!e.target.matches('input[data-id]')) return;
+    e.target.checked ? chosen.add(e.target.dataset.id) : chosen.delete(e.target.dataset.id);
+    node.dataset.skills = JSON.stringify([...chosen]);
+  };
+}
+
+// ---------------- REORDENAR INSTÂNCIAS ----------------
+// A ordem das linhas é a ordem enviada ao servidor, e portanto a ordem dos cards e da tabela.
+(function initReorder() {
+  const list = $('#instances');
+  let dragging = null;
+  const rows = () => $$('.inst-row', list);
+  const clear = () => rows().forEach((r) => r.classList.remove('drop-before', 'drop-after', 'is-dragging'));
+  // Só a alça liga o arrasto: assim selecionar texto nos campos continua normal.
+  list.addEventListener('mousedown', (e) => { const h = e.target.closest('.drag-handle'); if (h) h.closest('.inst-row').draggable = true; });
+  document.addEventListener('mouseup', () => rows().forEach((r) => { if (!dragging) r.draggable = false; }));
+  list.addEventListener('dragstart', (e) => {
+    const row = e.target.closest('.inst-row');
+    if (!row || !row.draggable) return;
+    dragging = row;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', 'instancia');
+    row.classList.add('is-dragging');
+  });
+  const target = (y) => {
+    const others = rows().filter((r) => r !== dragging);
+    for (const r of others) { const b = r.getBoundingClientRect(); if (y < b.top + b.height / 2) return { row: r, before: true }; }
+    return others.length ? { row: others.at(-1), before: false } : null;
+  };
+  list.addEventListener('dragover', (e) => {
+    if (!dragging) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const t = target(e.clientY);
+    rows().forEach((r) => r.classList.remove('drop-before', 'drop-after'));
+    if (t) t.row.classList.add(t.before ? 'drop-before' : 'drop-after');
+  });
+  list.addEventListener('drop', (e) => {
+    if (!dragging) return;
+    e.preventDefault();
+    const t = target(e.clientY);
+    if (t) t.before ? t.row.before(dragging) : t.row.after(dragging);
+  });
+  list.addEventListener('dragend', () => { if (dragging) dragging.draggable = false; dragging = null; clear(); });
+  // Teclado: foco na alça + seta para cima/baixo move a linha.
+  list.addEventListener('keydown', (e) => {
+    const h = e.target.closest('.drag-handle');
+    if (!h || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const row = h.closest('.inst-row');
+    const sib = e.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+    if (!sib) return;
+    e.key === 'ArrowUp' ? sib.before(row) : sib.after(row);
+    $('.drag-handle', row).focus();
+  });
+})();
+
+function readInstances() {
+  return $$('#instances .inst-row').map((n) => ({
+    provider: $('.f-provider', n).value, model: $('.f-model', n).value.trim(), effort: $('.f-effort', n).value,
+    mode: $('.f-mode', n).value, skills: JSON.parse(n.dataset.skills || '[]'),
+  }));
+}
+
+function renderNeutrality() {
+  if (!config) return;
+  const insts = readInstances();
+  const box = $('#neutrality');
+  if (!insts.length) { box.innerHTML = '<span class="hint">Adicione uma instância para ver o diagnóstico.</span>'; $('#neutralSummary').textContent = ''; return; }
+  const byProv = {};
+  insts.forEach((i) => { (byProv[i.provider] ||= new Set()).add(i.mode); });
+  const parts = Object.entries(byProv).map(([prov, modes]) => {
+    const p = config.providers[prov];
+    const items = (config.diagnostics[prov] || []).filter((g) => g.exists).map((g) => {
+      const leaks = [...modes].filter((m) => m !== 'full' && !g.blockedIn.includes(m));
+      return `<li class="${leaks.length ? 'leak' : ''}"><span class="num">${esc(g.path)}</span> (${esc(g.kind)}): ${leaks.length ? `vaza em ${leaks.map((m) => MODE_LABEL[m].toLowerCase()).join(', ')}` : 'bloqueado'}</li>`;
+    });
+    return `<div><div class="n-prov">${esc(p.label)}</div><div class="c3">${[...modes].map((m) => MODE_LABEL[m]).join(', ')}</div>${items.length ? `<ul>${items.join('')}</ul>` : '<div class="c3">Nenhum contexto global detectado.</div>'}</div>`;
+  });
+  const controlled = insts.filter((i) => i.mode !== 'full');
+  const mixed = new Set(controlled.map((i) => config.providers[i.provider].isolation?.[i.mode] || 'partial'));
+  const verdict = mixed.size > 1
+    ? '<p class="text-warning">Níveis de isolamento diferentes entre instâncias controladas. Quem tem isolamento parcial ainda pode receber instruções, skills ou MCP globais.</p>'
+    : '<p class="c2">Mesmo prompt, regras, permissões e tempo limite para todas as instâncias.</p>';
+  box.innerHTML = verdict + parts.join('');
+  $('#neutralSummary').textContent = mixed.size > 1 ? 'Atenção' : 'Equilibrado';
+  $('#neutralSummary').className = mixed.size > 1 ? 't-small text-warning' : 't-small c3';
+}
+
+// ---------------- BIBLIOTECA DE PROMPTS ----------------
+function renderPromptLib() {
+  const groups = {};
+  for (const p of config.prompts) (groups[p.category || 'Outros'] ||= []).push(p);
+  $('#promptLib').innerHTML = '<option value="">Prompt livre</option>' + Object.entries(groups).map(([g, ps]) =>
+    `<optgroup label="${esc(g)}">${ps.map((p) => `<option value="${esc(p.id)}">${esc(p.title)}${p.difficulty ? ` (${esc(p.difficulty)})` : ''}</option>`).join('')}</optgroup>`).join('');
+}
+function updatePromptLibInfo() {
+  const p = config.prompts.find((x) => x.id === $('#promptLib').value);
+  if (!p) { $('#promptLibInfo').textContent = ''; return; }
+  const modified = p.prompt.trim() !== $('#prompt').value.trim();
+  $('#promptLibInfo').innerHTML = `Checklist de ${p.checklist.length} itens, não enviado ao modelo.${modified ? ' <span class="text-warning">Texto modificado.</span>' : ''}`;
+}
+function selectLibPrompt(id) {
+  $('#promptLib').value = id || '';
+  const p = config.prompts.find((x) => x.id === id);
+  if (p) $('#prompt').value = p.prompt;
+  updatePromptLibInfo();
+}
+
+async function submitRun() {
+  $('#formError').textContent = '';
+  const body = {
+    promptId: $('#promptLib').value || undefined,
+    prompt: $('#prompt').value,
+    rules: $('#rules').value,
+    instances: readInstances(),
+    settings: { permissions: $('#permissions').value, timeoutMin: Number($('#timeoutMin').value), schedule: $('#schedule').value, measureQuota: $('#measureQuota').checked },
+  };
+  if (!body.prompt.trim()) return ($('#formError').textContent = 'Escreva um prompt.');
+  if (!body.instances.length) return ($('#formError').textContent = 'Adicione ao menos uma instância.');
+  if (body.instances.find((i) => i.mode === 'skills' && !i.skills.length)) return ($('#formError').textContent = 'Selecione ao menos uma skill nas instâncias com skills.');
+  store.set('mm.lastForm', { instances: body.instances, settings: body.settings });
+  $('#runBtn').disabled = true; $('#runBtn').textContent = 'Iniciando…';
+  try {
+    const run = await api('/api/runs', { method: 'POST', body });
+    await loadHistory();
+    location.hash = `#/run/${run.id}`;
+  } catch (e) { $('#formError').textContent = e.message; }
+  finally { $('#runBtn').disabled = false; $('#runBtn').textContent = 'Rodar benchmark'; }
+}
+
+function showView(name) {
+  $('#newView').classList.toggle('hidden', name !== 'new');
+  $('#runView').classList.toggle('hidden', name !== 'run');
+  $('#historyView').classList.toggle('hidden', name !== 'history');
+  $('#navNew').classList.toggle('active', name === 'new');
+  $('#navHistory').classList.toggle('active', name === 'history');
+  $('#main').scrollTop = 0;
+}
+
+function showNew(prefill) {
+  showView('new');
+  currentRun = null; markHistory();
+  const last = prefill || store.get('mm.lastForm', null);
+  if (prefill?.prompt != null) { $('#prompt').value = prefill.prompt; $('#promptLib').value = prefill.promptId || ''; updatePromptLibInfo(); }
+  if (prefill?.rules) $('#rules').value = prefill.rules;
+  if (last?.settings) {
+    $('#permissions').value = last.settings.permissions || 'full';
+    $('#timeoutMin').value = last.settings.timeoutMin || 20;
+    $('#schedule').value = last.settings.schedule || 'parallel';
+    $('#measureQuota').checked = last.settings.measureQuota !== false;
+  }
+  if (prefill || !$('#instances').children.length) {
+    $('#instances').innerHTML = '';
+    (last?.instances?.length ? last.instances : [{ provider: 'claude', model: 'claude-opus-5-5', effort: 'medium', mode: 'pure' }]).forEach(addInstanceRow);
+  }
+}
+
+// ---------------- LISTA LATERAL ----------------
+async function loadHistory() {
+  const runs = await api('/api/runs');
+  $('#history').innerHTML = runs.map((r) => {
+    const running = r.instances.some((i) => i.status === 'running' || i.status === 'queued');
+    return `<a href="#/run/${r.id}" data-id="${r.id}" title="${esc(r.prompt.slice(0, 200))}"><div class="h-prompt">${esc(runName(r, 5))}</div>
+      <div class="h-meta">${running ? '<span class="st run">Rodando</span>' : `${fmtDateTime(r.createdAt)} · ${r.instances.length} instâncias`}</div></a>`;
+  }).join('') || '<span class="hint" style="padding: 0 var(--s2)">Nenhum benchmark ainda.</span>';
+  markHistory();
+}
+function markHistory() { $$('#history a').forEach((a) => { const on = a.dataset.id === currentRun?.id; a.classList.toggle('active', on); a.toggleAttribute('aria-current', on); }); }
+
+// ---------------- EXECUÇÃO ----------------
+// Título de página: no máximo 6 palavras (DNA 1.9)
+const shortTitle = (t, n = 6) => { const w = t.trim().split(/\s+/); return w.slice(0, n).join(' ') + (w.length > n ? '…' : ''); };
+// Nome curto do benchmark: título do prompt da biblioteca (sem a categoria) ou as primeiras palavras do prompt livre.
+function runName(r, words = 6) {
+  const lib = r.promptRef?.title || r.title ||
+    config?.prompts?.find((p) => p.prompt.trim().slice(0, 150) === (r.prompt || '').trim().slice(0, 150))?.title;
+  return lib ? lib.replace(/^[^·]+·\s*/, '') : shortTitle(r.prompt || '', words);
+}
+// Às cegas é opcional e começa desligado (chave nova: ignora o padrão antigo, que ligava sozinho).
+const isBlind = () => currentRun && store.get(`mm.blindOn.${currentRun.id}`, false);
+const instTitle = (i) => (isBlind() ? i.blindLabel : `${i.modelLabel}${i.effort ? ' · ' + i.effort : ''}`);
+const instSub = (i) => (isBlind() ? MODE_LABEL[i.mode] : `${i.providerLabel} · ${MODE_LABEL[i.mode]}${i.skills?.length ? ' (' + i.skills.map((s) => s.split('::')[1]).join(', ') + ')' : ''}`);
+const orderedInstances = () => [...currentRun.instances].sort((a, b) => (isBlind() ? a.blindOrder - b.blindOrder : 0));
+const previewUrl = (i) => `/runs/${encodeURIComponent(currentRun.id)}/${encodeURIComponent(i.id)}/${i.entry.split('/').map(encodeURIComponent).join('/')}`;
+
+// Cota consumida por instância: só em execução sequencial (leitura no início da próxima menos a desta).
+function quotaDeltas(run) {
+  const out = {};
+  if (run.settings?.schedule !== 'sequential') return out;
+  const seq = run.instances.filter((i) => i.provider === 'claude' && i.quotaStart).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+  seq.forEach((inst, k) => {
+    const next = seq[k + 1]?.quotaStart || (run.quota?.endSource === 'leitura final' ? run.quota.end : null);
+    if (!next) return;
+    const a = inst.quotaStart.windows?.five_hour, b = next.windows?.five_hour;
+    if (!a || !b) return;
+    out[inst.id] = { d: deltaPP(a.utilization, b.utilization), reset: a.resetsAt !== b.resetsAt };
+  });
+  return out;
+}
+
+async function showRun(id) {
+  showView('run');
+  try { currentRun = await api(`/api/runs/${id}`); } catch { location.hash = '#/'; return; }
+  markHistory();
+  $('#runTitle').textContent = runName(currentRun);
+  $('#runDate').textContent = fmtDate(currentRun.createdAt);
+  $('#runPromptText').textContent = currentRun.prompt;
+  const s = currentRun.settings || {};
+  const pr = currentRun.promptRef;
+  $('#runConfig').innerHTML = [
+    ['Prompt', pr ? `${esc(pr.title)}${pr.modified ? ' <span class="text-warning">(modificado)</span>' : ''}` : 'Prompt livre'],
+    ['Instâncias', String(currentRun.instances.length)],
+    ['Execução', s.schedule === 'sequential' ? 'Sequencial, em ordem aleatória' : 'Paralela'],
+    ['Permissões', s.permissions === 'edits' ? 'Só editar arquivos' : 'Total'],
+    ['Tempo limite', `${s.timeoutMin} min`],
+    ['Iniciado em', esc(fmtDateTime(currentRun.createdAt))],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  $('#blindToggle').checked = isBlind();
+  await Promise.all(currentRun.instances.filter((i) => !i.entry).map(async (i) => {
+    const txt = await api(`/api/runs/${id}/${i.id}/log`).catch(() => '');
+    logTails[i.id] = txt.trim().split('\n').slice(-8);
+  }));
+  renderCards();
+}
+
+function renderRunTotals() {
+  const insts = currentRun.instances;
+  const running = insts.some((i) => i.status === 'running' || i.status === 'queued');
+  const sum = (f) => insts.reduce((a, i) => a + (f(i) || 0), 0);
+  const costs = insts.map(costOf).filter(Boolean);
+  const anyEst = costs.some((c) => !c.exact);
+  const unpriced = insts.filter((i) => i.tokensOut && !costOf(i)).length;
+  const q = currentRun.quota || {};
+  const w5a = q.start?.windows?.five_hour, w5b = q.end?.windows?.five_hour;
+  const w7a = q.start?.windows?.seven_day, w7b = q.end?.windows?.seven_day;
+  let quotaCtx = '';
+  if (w5a || w5b) {
+    const reset = w5a && w5b && w5a.resetsAt !== w5b.resetsAt;
+    const d = deltaPP(w5a?.utilization, w5b?.utilization);
+    quotaCtx = reset ? 'Janela reiniciou no meio' : d != null ? `${d > 0 ? '+' : ''}${d} pp neste benchmark` : running ? 'Aguardando leitura final' : '';
+    if (w7a || w7b) quotaCtx += `${quotaCtx ? ' · ' : ''}7 dias: ${fromTo(w7a?.utilization, w7b?.utilization)}`;
+  }
+  $('#runTotals').innerHTML =
+    metricHtml(running ? 'Tokens de entrada, ao vivo' : 'Tokens de entrada', fmtTok(sum((i) => i.tokensIn)), `${fmtTok(sum((i) => i.usage?.cacheRead))} lidos do cache`) +
+    metricHtml('Tokens de saída', fmtTok(sum((i) => i.tokensOut)), `${sum((i) => i.usage?.calls)} chamadas`) +
+    metricHtml('Custo', costs.length ? (anyEst ? '~' : '') + fmtUsd(costs.reduce((a, c) => a + c.v, 0)) : '—',
+      unpriced ? `${unpriced} sem preço em pricing.json` : anyEst ? 'Parte estimada' : currentRun.probe?.costUsd ? `Inclui leitura de cota de ${fmtUsd(currentRun.probe.costUsd)}` : 'Informado pelos CLIs') +
+    metricHtml('Cota 5 horas', w5a || w5b ? fromTo(w5a?.utilization, w5b?.utilization) : '—', quotaCtx || (insts.some((i) => i.provider === 'claude') ? 'Sem leitura ainda' : 'Só o Claude Code informa'));
+}
+
+function cardHtml(i, deltas) {
+  const thumb = i.entry
+    ? `<iframe loading="lazy" src="${previewUrl(i)}" tabindex="-1" title="Miniatura"></iframe>`
+    : `<div class="tail">${esc((logTails[i.id] || []).join('\n') || (i.status === 'done' ? 'Nenhum HTML gerado. Veja os arquivos.' : 'Aguardando…'))}</div>`;
+  const running = i.status === 'running' || i.status === 'queued';
+  const dq = deltas[i.id];
+  const ck = currentRun.promptRef?.checklist?.length;
+  const flags = [
+    i.permissionDenials ? `<div class="text-warning">${i.permissionDenials} ${i.permissionDenials > 1 ? 'ações bloqueadas' : 'ação bloqueada'} por permissão</div>` : '',
+    i.askedQuestion ? '<div class="text-warning">Perguntou em vez de concluir</div>' : '',
+    i.leaks?.length ? `<div class="text-warning" title="${esc(i.leaks.join(', '))}">Carregou fora do modo: ${esc(i.leaks.slice(0, 3).join(', '))}${i.leaks.length > 3 ? ` e mais ${i.leaks.length - 3}` : ''}</div>` : '',
+  ].join('');
+  return `<article class="panel icard" data-id="${i.id}">
+    <div class="icard-head">
+      <div><div class="icard-title">${esc(instTitle(i))}</div><div class="icard-sub">${esc(instSub(i))}</div></div>
+      ${statusHtml(i.status)}
+    </div>
+    <div class="thumb" data-act="preview" role="button" aria-label="Abrir preview" tabindex="${i.entry ? 0 : -1}">${thumb}</div>
+    <div class="stats">
+      <div><span class="k">Tempo</span><span class="v" data-timer>${fmtDur(i.durationMs ?? (i.startedAt ? Date.now() - new Date(i.startedAt) : null))}</span></div>
+      <div title="Inclui cache: ${fmtTok(i.usage?.cacheRead)} lidos, ${fmtTok((i.usage?.cacheWrite5m || 0) + (i.usage?.cacheWrite1h || 0))} gravados"><span class="k">Entrada</span><span class="v">${fmtTok(i.tokensIn)}</span></div>
+      <div><span class="k">Saída</span><span class="v">${fmtTok(i.tokensOut)}</span></div>
+      <div><span class="k">Custo</span><span class="v">${fmtCost(i)}</span></div>
+      <div><span class="k">Turnos</span><span class="v">${i.turns ?? '—'}</span></div>
+      <div><span class="k">Arquivos</span><span class="v">${i.fileCount ?? '—'}</span></div>
+      ${dq ? `<div><span class="k">Cota 5h</span><span class="v">${fmtDelta(dq.d, dq.reset)}</span></div>` : ''}
+      ${ck ? `<div><span class="k">Checklist</span><span class="v">${i.checkScore ?? 0}/${ck}</span></div>` : ''}
+    </div>
+    ${flags ? `<div class="flags">${flags}</div>` : ''}
+    <div class="icard-actions">
+      ${i.entry ? `<a class="btn btn-text" href="${previewUrl(i)}" target="_blank" rel="noopener">${ICON_EXT}Abrir aba</a>` : ''}
+      ${ck ? '<button type="button" class="btn btn-text" data-act="checklist">Avaliar</button>' : ''}
+      <button type="button" class="btn btn-text" data-act="log">Ver log</button>
+      <button type="button" class="btn btn-text" data-act="files">Ver arquivos</button>
+      <button type="button" class="btn btn-text" data-act="open">Abrir pasta</button>
+      ${running ? '<button type="button" class="btn btn-text danger push" data-act="cancel">Cancelar</button>' : '<button type="button" class="btn btn-text push" data-act="rerun">Rodar de novo</button>'}
+    </div>
+    <div class="rating">
+      <input type="number" min="0" max="10" step="0.5" placeholder="Nota" aria-label="Nota de 0 a 10" value="${i.score ?? ''}" data-score>
+      <input type="text" placeholder="Observações" aria-label="Observações" value="${esc(i.notes || '')}" data-notes>
+    </div>
+  </article>`;
+}
+
+function renderCards() {
+  const deltas = quotaDeltas(currentRun);
+  $('#cards').innerHTML = orderedInstances().map((i) => cardHtml(i, deltas)).join('');
+  scaleThumbs();
+  renderCompare();
+  renderRunTotals();
+}
+function updateCard(inst) {
+  const el = $(`.icard[data-id="${CSS.escape(inst.id)}"]`);
+  if (!el) return renderCards();
+  const active = document.activeElement;
+  if (!(active && el.contains(active))) {
+    // Só recria o iframe quando o entry muda (evita piscar a miniatura a cada atualização de tokens).
+    const oldFrame = $('.thumb iframe', el);
+    const tmp = document.createElement('div');
+    tmp.innerHTML = cardHtml(inst, quotaDeltas(currentRun));
+    const fresh = tmp.firstElementChild;
+    if (oldFrame && inst.entry && oldFrame.getAttribute('src') === previewUrl(inst)) $('.thumb', fresh).replaceWith($('.thumb', el));
+    el.replaceWith(fresh);
+    scaleThumbs();
+  }
+  renderCompare();
+  renderRunTotals();
+}
+function scaleThumbs() {
+  $$('.thumb iframe').forEach((f) => { const w = f.parentElement.clientWidth; f.style.transform = `scale(${w / 1280})`; });
+}
+
+function alertsText(i) {
+  const a = [];
+  if (i.askedQuestion) a.push('perguntou');
+  if (i.permissionDenials) a.push(`${i.permissionDenials} bloqueio${i.permissionDenials > 1 ? 's' : ''}`);
+  if (i.leaks?.length) a.push(`${i.leaks.length} fora do modo`);
+  return a.length ? `<span class="text-warning">${a.join(', ')}</span>` : '<span class="c3">—</span>';
+}
+
+function renderCompare() {
+  const rows = orderedInstances();
+  const blind = isBlind();
+  const deltas = quotaDeltas(currentRun);
+  const hasDelta = Object.keys(deltas).length > 0;
+  const ckTotal = currentRun.promptRef?.checklist?.length;
+  $('#compare').innerHTML = `<thead><tr>
+      <th>Modelo</th>${blind ? '' : '<th>Ferramenta</th>'}<th>Modo</th><th>Status</th><th>Alertas</th>
+      ${ckTotal ? '<th class="r">Checklist</th>' : ''}<th class="r">Tempo</th><th class="r">Entrada</th><th class="r">Cache lido</th><th class="r">Saída</th><th class="r">Custo</th>${hasDelta ? '<th class="r">Cota 5h</th>' : ''}
+      <th class="r">Turnos</th><th class="r">Arquivos</th><th class="r">Nota</th><th>Isolamento</th>${blind ? '' : '<th>CLI</th>'}
+    </tr></thead><tbody>${rows.map((i) => `<tr>
+      <td class="strong">${esc(instTitle(i))}</td>
+      ${blind ? '' : `<td>${esc(i.providerLabel)}</td>`}
+      <td class="c2">${MODE_LABEL[i.mode]}</td><td>${statusHtml(i.status)}</td><td>${alertsText(i)}</td>
+      ${ckTotal ? `<td class="r">${i.checkScore != null ? `${i.checkScore}/${ckTotal}` : '—'}</td>` : ''}
+      <td class="r">${fmtDur(i.durationMs)}</td><td class="r">${fmtTok(i.tokensIn)}</td><td class="r">${fmtTok(i.usage?.cacheRead)}</td>
+      <td class="r">${fmtTok(i.tokensOut)}</td><td class="r">${fmtCost(i)}</td>${hasDelta ? `<td class="r">${deltas[i.id] ? fmtDelta(deltas[i.id].d, deltas[i.id].reset) : '—'}</td>` : ''}
+      <td class="r">${i.turns ?? '—'}</td><td class="r">${i.fileCount ?? '—'}</td><td class="r">${i.score ?? '—'}</td>
+      <td class="c2" title="${esc(i.leaks?.join(', ') || '')}">${ISO_LABEL[i.isolation] || esc(i.isolation)}${i.mode === 'full' ? '' : i.isolationVerified ? ', verificado' : ', não verificável'}</td>
+      ${blind ? '' : `<td class="c3">${esc(i.cliVersion || '')}</td>`}
+    </tr>`).join('')}</tbody>`;
+}
+
+$('#cards').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn || btn.disabled) return;
+  const id = btn.closest('.icard').dataset.id;
+  const inst = currentRun.instances.find((i) => i.id === id);
+  const base = `/api/runs/${currentRun.id}/${id}`;
+  switch (btn.dataset.act) {
+    case 'preview': if (inst.entry) openPreview(orderedInstances().filter((i) => i.entry).indexOf(inst)); break;
+    case 'checklist': openChecklist(orderedInstances().indexOf(inst)); break;
+    case 'log': openText(`Log · ${instTitle(inst)}`, await api(`${base}/log`), { runId: currentRun.id, instId: id }); break;
+    case 'files': {
+      const files = await api(`${base}/files`);
+      openText(`Arquivos · ${instTitle(inst)}`, files.map((f) => `${f.path}  ${dec((f.size / 1024).toFixed(1))} KB`).join('\n') || 'Nenhum arquivo.');
+      break;
+    }
+    case 'open': api(`${base}/open`, { method: 'POST' }); break;
+    case 'cancel': api(`${base}/cancel`, { method: 'POST' }); break;
+    case 'rerun': if (confirm('Apagar os arquivos desta instância e rodar de novo?')) { logTails[id] = []; await api(`${base}/rerun`, { method: 'POST' }); } break;
+  }
+});
+$('#cards').addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.thumb[data-act]')) { e.preventDefault(); e.target.click(); }
+});
+let rateTimer;
+$('#cards').addEventListener('input', (e) => {
+  if (!e.target.matches('[data-score],[data-notes]')) return;
+  const card = e.target.closest('.icard');
+  clearTimeout(rateTimer);
+  rateTimer = setTimeout(() => {
+    const v = $('[data-score]', card).value;
+    api(`/api/runs/${currentRun.id}/${card.dataset.id}/rate`, { method: 'POST', body: { score: v === '' ? null : Number(v), notes: $('[data-notes]', card).value } });
+  }, 400);
+});
+$('#blindToggle').onchange = (e) => { store.set(`mm.blindOn.${currentRun.id}`, e.target.checked); renderCards(); };
+$('#deleteRunBtn').onclick = async () => {
+  if (!confirm('Excluir este benchmark e todos os arquivos gerados?')) return;
+  await api(`/api/runs/${currentRun.id}`, { method: 'DELETE' });
+  location.hash = '#/'; loadHistory();
+};
+$('#reuseBtn').onclick = () => {
+  const r = currentRun;
+  location.hash = '#/';
+  showNew({ prompt: r.prompt, promptId: r.promptRef?.id, rules: r.rules, settings: r.settings, instances: r.instances.map((i) => ({ provider: i.provider, model: i.model, effort: i.effort, mode: i.mode, skills: i.skills })) });
+};
+
+// ---------------- HISTÓRICO E USO ----------------
+let historyData = null;
+async function showHistory() {
+  showView('history');
+  currentRun = null; markHistory();
+  historyData = await api('/api/history');
+  const provs = [...new Set(historyData.rows.map((r) => r.provider))];
+  const sel = $('#hProvider'), cur = sel.value;
+  sel.innerHTML = '<option value="">Todas as ferramentas</option>' + provs.map((p) => `<option value="${p}" ${p === cur ? 'selected' : ''}>${esc(config.providers[p]?.label || p)}</option>`).join('');
+  const ps = [...new Set(historyData.rows.map((r) => r.promptTitle || 'Prompt livre'))];
+  const pSel = $('#hPrompt'), pCur = pSel.value;
+  pSel.innerHTML = '<option value="">Todos os prompts</option>' + ps.map((t) => `<option ${t === pCur ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  renderHistory();
+}
+function filteredRows() {
+  const q = $('#hSearch').value.trim().toLowerCase(), prov = $('#hProvider').value, days = Number($('#hPeriod').value), pt = $('#hPrompt').value;
+  const since = days ? Date.now() - days * 86400000 : 0;
+  return historyData.rows.filter((r) => (!prov || r.provider === prov) && (!since || new Date(r.createdAt) >= since) &&
+    (!pt || (r.promptTitle || 'Prompt livre') === pt) &&
+    (!q || `${r.prompt} ${r.modelLabel} ${r.model} ${r.providerLabel}`.toLowerCase().includes(q)));
+}
+function renderHistory() {
+  if (!historyData) return;
+  const rows = filteredRows();
+  const runIds = new Set(rows.map((r) => r.runId));
+  const sum = (f) => rows.reduce((a, r) => a + (f(r) || 0), 0);
+  const costs = rows.map(costOf).filter(Boolean);
+  const anyEst = costs.some((c) => !c.exact);
+  const probeCost = historyData.runs.filter((r) => runIds.has(r.id)).reduce((a, r) => a + (r.probe?.costUsd || 0), 0);
+  const q = config.quota?.claude;
+  const w5 = q?.windows?.five_hour, w7 = q?.windows?.seven_day;
+  $('#hTiles').innerHTML =
+    metricHtml('Benchmarks', String(runIds.size), `${rows.length} instâncias`) +
+    metricHtml('Tokens de entrada', fmtTok(sum((r) => r.tokensIn)), `${fmtTok(sum((r) => r.tokensOut))} de saída`) +
+    metricHtml('Custo', costs.length ? (anyEst ? '~' : '') + fmtUsd(costs.reduce((a, c) => a + c.v, 0) + probeCost) : '—', anyEst ? 'Inclui estimativas' : 'Informado pelos CLIs') +
+    metricHtml('Cota 5 horas agora', w5 ? pct(w5.utilization) : '—', w5 ? `${w7 ? `7 dias: ${pct(w7.utilization)} · ` : ''}${fmtReset(w5.resetsAt)}` : 'Sem leitura ainda');
+
+  const groups = {};
+  for (const r of rows) (groups[`${r.provider}|${r.model}|${r.effort}|${r.mode}`] ||= []).push(r);
+  const avg = (arr, f) => { const v = arr.map(f).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const byModel = Object.values(groups).sort((a, b) => b.length - a.length);
+  $('#hByModel').innerHTML = `<thead><tr><th>Ferramenta</th><th>Modelo</th><th>Esforço</th><th>Modo</th><th class="r">Execuções</th><th class="r">Sucesso</th>
+    <th class="r">Tempo médio</th><th class="r">Entrada média</th><th class="r">Saída média</th><th class="r">Custo médio</th><th class="r">Custo total</th><th class="r">Checklist médio</th><th class="r">Nota média</th><th class="r">Perguntou</th></tr></thead><tbody>` +
+    (byModel.map((g) => {
+      const r0 = g[0];
+      const c = g.map(costOf).filter(Boolean);
+      const est = c.some((x) => !x.exact) ? '~' : '';
+      const score = avg(g, (r) => r.score);
+      const ckPct = avg(g, (r) => (r.checkScore != null && r.checkTotal ? r.checkScore / r.checkTotal : null));
+      return `<tr><td>${esc(r0.providerLabel)}</td><td class="strong">${esc(r0.modelLabel)}</td><td class="c2">${esc(r0.effort || '—')}</td><td class="c2">${MODE_LABEL[r0.mode]}</td>
+        <td class="r">${g.length}</td><td class="r">${g.filter((r) => r.status === 'done').length}/${g.length}</td>
+        <td class="r">${fmtDur(avg(g, (r) => r.durationMs))}</td><td class="r">${fmtTok(avg(g, (r) => r.tokensIn))}</td><td class="r">${fmtTok(avg(g, (r) => r.tokensOut))}</td>
+        <td class="r">${c.length ? est + fmtUsd(c.reduce((a, x) => a + x.v, 0) / c.length) : '—'}</td><td class="r">${c.length ? est + fmtUsd(c.reduce((a, x) => a + x.v, 0)) : '—'}</td>
+        <td class="r">${ckPct != null ? Math.round(ckPct * 100) + '%' : '—'}</td><td class="r">${score != null ? dec(score.toFixed(1)) : '—'}</td><td class="r">${g.filter((r) => r.askedQuestion).length || '—'}</td></tr>`;
+    }).join('') || '<tr class="empty-row"><td colspan="14">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
+
+  const qRuns = historyData.runs.filter((r) => runIds.has(r.id) && (r.quota?.start || r.quota?.end));
+  $('#hQuota').innerHTML = `<thead><tr><th>Data</th><th>Prompt</th><th>Execução</th><th class="r">5 horas</th><th class="r">Variação</th><th class="r">7 dias</th><th class="r">Variação</th><th>Fim lido</th></tr></thead><tbody>` +
+    (qRuns.map((r) => {
+      const w = (k, s) => r.quota?.[s]?.windows?.[k];
+      const cell = (k) => {
+        const a = w(k, 'start'), b = w(k, 'end');
+        return `<td class="r">${fromTo(a?.utilization, b?.utilization)}</td><td class="r">${fmtDelta(deltaPP(a?.utilization, b?.utilization), a && b && a.resetsAt !== b.resetsAt)}</td>`;
+      };
+      return `<tr><td class="c2">${esc(fmtDateTime(r.createdAt))}</td><td><a href="#/run/${r.id}">${esc(runName(r))}</a></td><td class="c2">${r.schedule === 'sequential' ? 'Sequencial' : 'Paralela'}</td>${cell('five_hour')}${cell('seven_day')}<td class="c2">${esc(r.quota?.endSource || '—')}</td></tr>`;
+    }).join('') || '<tr class="empty-row"><td colspan="8">Nenhuma leitura de cota ainda.</td></tr>') + '</tbody>';
+
+  $('#hRows').innerHTML = `<thead><tr><th>Data</th><th>Prompt</th><th>Ferramenta</th><th>Modelo</th><th>Esforço</th><th>Modo</th><th>Status</th><th>Alertas</th>
+    <th class="r">Tempo</th><th class="r">Entrada</th><th class="r">Cache lido</th><th class="r">Saída</th><th class="r">Custo</th><th class="r">Cota 5h no início</th><th class="r">Checklist</th><th class="r">Nota</th></tr></thead><tbody>` +
+    (rows.map((r) => `<tr><td class="c2">${esc(fmtDateTime(r.createdAt))}</td><td><a href="#/run/${r.runId}">${esc(runName({ title: r.promptTitle, prompt: r.prompt }))}</a></td>
+      <td>${esc(r.providerLabel)}</td><td class="strong">${esc(r.modelLabel)}</td><td class="c2">${esc(r.effort || '—')}</td><td class="c2">${MODE_LABEL[r.mode]}</td>
+      <td>${statusHtml(r.status)}</td><td>${r.askedQuestion ? '<span class="text-warning">perguntou</span>' : '<span class="c3">—</span>'}</td>
+      <td class="r">${fmtDur(r.durationMs)}</td><td class="r">${fmtTok(r.tokensIn)}</td><td class="r">${fmtTok(r.usage?.cacheRead)}</td><td class="r">${fmtTok(r.tokensOut)}</td>
+      <td class="r">${fmtCost(r)}</td><td class="r">${pct(r.quotaStart?.windows?.five_hour?.utilization)}</td>
+      <td class="r">${r.checkScore != null ? `${r.checkScore}/${r.checkTotal}` : '—'}</td><td class="r">${r.score ?? '—'}</td></tr>`).join('') ||
+      '<tr class="empty-row"><td colspan="16">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
+}
+['hSearch', 'hProvider', 'hPeriod', 'hPrompt'].forEach((id) => $('#' + id).addEventListener('input', renderHistory));
+$('#csvBtn').onclick = () => {
+  if (!historyData) return;
+  const cols = ['createdAt', 'runId', 'promptTitle', 'checkScore', 'checkTotal', 'prompt', 'provider', 'model', 'effort', 'mode', 'status', 'durationMs', 'turns', 'tokensIn', 'cacheRead', 'tokensOut', 'costUsd', 'costEstimate', 'billing', 'quota5hStart', 'quota7dStart', 'score', 'askedQuestion', 'cliVersion'];
+  const val = (r, c) => c === 'cacheRead' ? r.usage?.cacheRead : c === 'quota5hStart' ? r.quotaStart?.windows?.five_hour?.utilization : c === 'quota7dStart' ? r.quotaStart?.windows?.seven_day?.utilization : r[c];
+  const csv = [cols.join(','), ...filteredRows().map((r) => cols.map((c) => { const v = val(r, c); return v == null ? '' : `"${String(v).replace(/"/g, '""')}"`; }).join(','))].join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `modelmark-historico-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+};
+
+// ---------------- CHECKLIST ----------------
+let checkIdx = 0;
+function openChecklist(idx) {
+  const list = orderedInstances();
+  const ck = currentRun.promptRef?.checklist || [];
+  if (!list.length || !ck.length) return;
+  checkIdx = (idx + list.length) % list.length;
+  const inst = list[checkIdx];
+  $('#checkTitle').textContent = `${instTitle(inst)} · ${instSub(inst)} · ${checkIdx + 1} de ${list.length}`;
+  const src = inst.entry ? previewUrl(inst) : 'about:blank';
+  if ($('#checkFrame').getAttribute('src') !== src) $('#checkFrame').src = src;
+  const checks = inst.checks || [];
+  $('#checkList').innerHTML = '<p class="hint" style="padding: var(--s2)">Marque o que o resultado cumpre. Redimensione a janela e interaja com o preview ao lado.</p>' +
+    ck.map((item, k) => `<label class="check-item ${checks[k] ? 'on' : ''}"><input type="checkbox" data-k="${k}" ${checks[k] ? 'checked' : ''}><span>${esc(item)}</span></label>`).join('');
+  $('#checkScore').textContent = `${checks.filter(Boolean).length}/${ck.length}`;
+  $('#checkModal').classList.remove('hidden');
+}
+$('#checkList').addEventListener('change', async (e) => {
+  if (!e.target.matches('input[data-k]')) return;
+  const inst = orderedInstances()[checkIdx];
+  const checks = $$('#checkList input[data-k]').map((x) => x.checked);
+  e.target.closest('.check-item').classList.toggle('on', e.target.checked);
+  $('#checkScore').textContent = `${checks.filter(Boolean).length}/${checks.length}`;
+  await api(`/api/runs/${currentRun.id}/${inst.id}/rate`, { method: 'POST', body: { checks } });
+});
+$('#checkPrev').onclick = () => openChecklist(checkIdx - 1);
+$('#checkNext').onclick = () => openChecklist(checkIdx + 1);
+
+// ---------------- MODAIS ----------------
+function openPreview(idx) {
+  const list = orderedInstances().filter((i) => i.entry);
+  if (!list.length) return;
+  previewIdx = (idx + list.length) % list.length;
+  const i = list[previewIdx];
+  $('#previewTitle').textContent = `${instTitle(i)} · ${instSub(i)} · ${previewIdx + 1} de ${list.length}`;
+  $('#previewFrame').src = previewUrl(i);
+  $('#previewNewTab').href = previewUrl(i);
+  $('#previewModal').classList.remove('hidden');
+}
+$('#prevBtn').onclick = () => openPreview(previewIdx - 1);
+$('#nextBtn').onclick = () => openPreview(previewIdx + 1);
+$$('#deviceSeg button').forEach((b) => b.onclick = () => {
+  $$('#deviceSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  $('#previewFrame').style.width = b.dataset.w;
+});
+function openText(title, body, logRef = null) {
+  $('#textTitle').textContent = title;
+  $('#textBody').textContent = body;
+  openLog = logRef;
+  $('#textModal').classList.remove('hidden');
+  $('#textBody').scrollTop = 1e9;
+}
+function closeModals() {
+  $$('.modal').forEach((m) => m.classList.add('hidden'));
+  $('#previewFrame').src = 'about:blank'; $('#checkFrame').src = 'about:blank';
+  openLog = null;
+}
+$$('[data-close]').forEach((b) => b.onclick = closeModals);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !e.defaultPrevented && !e.target.closest('.select, .combo')) closeModals();
+  const tag = e.target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  if (!$('#previewModal').classList.contains('hidden')) {
+    if (e.key === 'ArrowRight') openPreview(previewIdx + 1);
+    if (e.key === 'ArrowLeft') openPreview(previewIdx - 1);
+  }
+});
+
+// ---------------- EVENTOS AO VIVO ----------------
+function connectEvents() {
+  const es = new EventSource('/api/events');
+  es.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === 'instance') {
+      if (currentRun?.id === msg.runId) {
+        const idx = currentRun.instances.findIndex((i) => i.id === msg.instance.id);
+        if (idx >= 0) { currentRun.instances[idx] = msg.instance; updateCard(msg.instance); }
+      }
+      if (['done', 'error', 'cancelled', 'timeout'].includes(msg.instance.status)) loadHistory();
+    } else if (msg.type === 'run') {
+      if (currentRun?.id === msg.runId) { currentRun.quota = msg.quota; currentRun.probe = msg.probe; renderCards(); }
+    } else if (msg.type === 'quota') {
+      config.quota[msg.provider] = msg.quota; renderQuotaBox();
+    } else if (msg.type === 'log') {
+      (logTails[msg.instanceId] ||= []).push(msg.line);
+      if (logTails[msg.instanceId].length > 8) logTails[msg.instanceId].shift();
+      if (currentRun?.id === msg.runId) {
+        const tail = $(`.icard[data-id="${CSS.escape(msg.instanceId)}"] .tail`);
+        if (tail) tail.textContent = logTails[msg.instanceId].join('\n');
+      }
+      if (openLog && openLog.runId === msg.runId && openLog.instId === msg.instanceId) {
+        const b = $('#textBody'); const atEnd = b.scrollTop + b.clientHeight >= b.scrollHeight - 20;
+        b.textContent += '\n' + msg.line; if (atEnd) b.scrollTop = 1e9;
+      }
+    }
+  };
+  es.onerror = () => { es.close(); setTimeout(connectEvents, 2000); };
+}
+setInterval(() => {
+  if (currentRun) for (const i of currentRun.instances) if (i.status === 'running' && i.startedAt) {
+    const t = $(`.icard[data-id="${CSS.escape(i.id)}"] [data-timer]`);
+    if (t) t.textContent = fmtDur(Date.now() - new Date(i.startedAt));
+  }
+}, 1000);
+setInterval(() => config && renderQuotaBox(), 60000);
+window.addEventListener('resize', scaleThumbs);
+
+// ---------------- COMPARTILHAR ----------------
+function renderShareList() {
+  const shares = currentRun?.shares || [];
+  $('#shareList').innerHTML = shares.length ? [...shares].reverse().map((s) => {
+    const left = s.expiresAt ? new Date(s.expiresAt) - Date.now() : null;
+    const state = s.revoked ? 'Revogado' : left != null && left <= 0 ? 'Expirado' : left == null ? 'Sem validade' : `Expira em ${left >= 86400000 ? Math.ceil(left / 86400000) + ' d' : Math.max(1, Math.ceil(left / 3600000)) + ' h'}`;
+    const live = s.url && !s.revoked && !(left != null && left <= 0);
+    const act = s.url
+      ? `<span class="row">${live ? `<button type="button" class="btn btn-text" data-copy="${esc(s.url)}">Copiar link</button><a class="btn btn-text" href="${esc(s.url)}" target="_blank" rel="noopener">Abrir</a><button type="button" class="btn btn-text danger" data-revoke="${s.id}">Revogar</button>` : ''}</span>`
+      : `<button type="button" class="btn btn-text" data-open="${esc(s.file || s.folder)}">Mostrar na pasta</button>`;
+    return `<li><span>${esc(fmtDateTime(s.createdAt))} · ${s.blind ? 'Cego' : 'Identificado'} · ${s.url ? 'Link' : 'Zip'}${s.url ? ` · <span class="${live ? '' : 'c3'}">${state}</span>` : ''}</span>${act}</li>`;
+  }).join('') : '<li class="c3">Nenhum pacote gerado ainda.</li>';
+}
+async function refreshRun() { currentRun = await api(`/api/runs/${currentRun.id}`); renderCards(); renderShareList(); }
+
+let cloudOk = false;
+const via = () => $('input[name="shareVia"]:checked').value;
+enhanceSelect($('#shareDays'));
+$('#shareList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-revoke]');
+  if (!b || !confirm('Revogar este link? Quem tiver o endereço deixa de conseguir abri-lo.')) return;
+  b.disabled = true; b.textContent = 'Revogando…';
+  try { await api(`/api/runs/${currentRun.id}/shares/${b.dataset.revoke}/revoke`, { method: 'POST' }); $('#shareResult').textContent = 'Link revogado.'; await refreshRun(); }
+  catch (err) { $('#shareResult').innerHTML = `<span class="text-danger">${esc(err.message)}</span>`; b.disabled = false; b.textContent = 'Revogar'; }
+});
+function syncShareUi() {
+  $('#daysField').classList.toggle('hidden', via() !== 'link');
+  $('#cloudSetup').classList.toggle('hidden', !(via() === 'link' && !cloudOk));
+  $('#shareGo').disabled = via() === 'link' && !cloudOk;
+}
+$('#shareBtn').onclick = async () => {
+  $('#shareResult').textContent = ''; renderShareList(); $('#shareModal').classList.remove('hidden');
+  try { cloudOk = (await api('/api/cloud/status')).configured; } catch { cloudOk = false; }
+  syncShareUi();
+};
+$$('input[name="shareVia"]').forEach((r) => r.onchange = syncShareUi);
+$('#cloudSetupBtn').onclick = async () => {
+  const b = $('#cloudSetupBtn'); b.disabled = true; b.textContent = 'Configurando…';
+  try {
+    const st = await api('/api/cloud/status');
+    if (!st.loggedIn) { $('#shareResult').innerHTML = 'Faça o login antes: no terminal do Claude Code, rode <span class="num">! npx wrangler login</span> e tente de novo.'; return; }
+    await api('/api/cloud/setup', { method: 'POST' });
+    cloudOk = true; $('#shareResult').textContent = 'Cloudflare configurada.';
+  } catch (e) { $('#shareResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`; }
+  finally { b.disabled = false; b.textContent = 'Configurar Cloudflare'; syncShareUi(); }
+};
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) { navigator.clipboard?.writeText(b.dataset.copy); b.textContent = 'Copiado'; setTimeout(() => (b.textContent = 'Copiar link'), 1500); } });
+$$('[data-dialog-close]').forEach((b) => b.onclick = () => $('#shareModal').classList.add('hidden'));
+$$('input[name="shareType"]').forEach((r) => r.onchange = () => { const open = $('input[name="shareType"]:checked').value === 'open'; $('#shareLogs').disabled = !open; if (!open) $('#shareLogs').checked = false; });
+$('#shareGo').onclick = async () => {
+  const btn = $('#shareGo'); btn.disabled = true; btn.textContent = 'Gerando…';
+  try {
+    const s = await api(`/api/runs/${currentRun.id}/share`, { method: 'POST', body: { blind: $('input[name="shareType"]:checked').value === 'blind', includeLogs: $('#shareLogs').checked, publish: via() === 'link', days: Number($('#shareDays').value) } });
+    await refreshRun();
+    if (s.url) { $('#shareResult').innerHTML = `Link: <a href="${esc(s.url)}" target="_blank" rel="noopener" class="num">${esc(s.url)}</a>`; navigator.clipboard?.writeText(s.url); }
+    else { $('#shareResult').innerHTML = `Pacote criado: <span class="num">${esc(s.file || s.folder)}</span>`; api('/api/shares/open', { method: 'POST', body: { name: s.file || s.folder } }); }
+  } catch (e) { $('#shareResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`; }
+  finally { btn.disabled = false; btn.textContent = 'Gerar pacote'; }
+};
+$('#shareList').addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) api('/api/shares/open', { method: 'POST', body: { name: b.dataset.open } }); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#shareModal').classList.add('hidden'); });
+
+// ---------------- ROTEAMENTO ----------------
+function route() {
+  closeModals();
+  const m = location.hash.match(/^#\/run\/(.+)$/);
+  if (m) showRun(decodeURIComponent(m[1]));
+  else if (location.hash === '#/history') showHistory();
+  else showNew();
+}
+
+(async function init() {
+  renderThemeBtn();
+  $('#themeBtn').onclick = () => MMUI.theme.toggle();
+  document.addEventListener('mm-theme', renderThemeBtn);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderThemeBtn);
+
+  config = await api('/api/config');
+  config.quota ||= {};
+  config.prompts = await api('/api/prompts');
+  ['promptLib', 'permissions', 'schedule', 'hProvider', 'hPrompt', 'hPeriod'].forEach((id) => enhanceSelect($('#' + id)));
+  renderPromptLib();
+  $('#promptLib').onchange = (e) => selectLibPrompt(e.target.value);
+  $('#prompt').addEventListener('input', updatePromptLibInfo);
+  renderQuotaBox();
+  $('#rules').value = config.rules;
+  $('#resetRules').onclick = () => { $('#rules').value = config.rules; };
+  $('#addInstBtn').onclick = () => { const last = readInstances().at(-1); addInstanceRow(last ? { ...last } : {}); };
+  $('#tripleBtn').onclick = () => {
+    const last = readInstances().at(-1);
+    if (!last) return;
+    $$('#instances .inst-row').at(-1).remove();
+    ['pure', 'skills', 'full'].forEach((mode) => addInstanceRow({ ...last, mode }));
+  };
+  $('#runBtn').onclick = submitRun;
+  ['permissions', 'timeoutMin', 'schedule'].forEach((id) => $('#' + id).addEventListener('change', renderNeutrality));
+  connectEvents();
+  await loadHistory();
+  window.addEventListener('hashchange', route);
+  route();
+})();

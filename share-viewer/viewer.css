@@ -1,0 +1,5 @@
+/* Ajustes da página compartilhada sobre o styles.css do app (sem sidebar). */
+body.viewer { display: block; }
+body.viewer main { height: auto; min-height: 100vh; overflow: visible; }
+body.viewer .view { margin: 0 auto; }
+.prompt-open { max-height: none; }

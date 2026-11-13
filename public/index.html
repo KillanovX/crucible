@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ModelMark</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/ui.js"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 26V7l11 12L27 7v19"/></svg>ModelMark</div>
+    <nav class="nav" aria-label="Principal">
+      <a href="#/" id="navNew"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>Novo benchmark</a>
+      <a href="#/history" id="navHistory"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13V3M6 13V7M9.5 13V5M13 13V9"/></svg>Histórico e uso</a>
+    </nav>
+    <div class="side-section" style="flex: 1; min-height: 0">
+      <div class="side-label">Benchmarks</div>
+      <nav id="history" class="history" aria-label="Benchmarks"></nav>
+    </div>
+    <div class="side-foot">
+      <div class="quota" id="quotaBox"></div>
+      <nav class="nav"><button type="button" id="themeBtn"></button></nav>
+    </div>
+  </aside>
+
+  <main id="main">
+    <!-- NOVO BENCHMARK -->
+    <section id="newView" class="view">
+      <header class="page-head"><h1>Novo benchmark</h1></header>
+
+      <div class="stack">
+        <div class="lib-row">
+          <div class="field"><label for="promptLib">Biblioteca</label>
+            <select id="promptLib"><option value="">Prompt livre</option></select></div>
+          <span id="promptLibInfo" class="hint"></span>
+        </div>
+        <div class="field">
+          <label for="prompt">Prompt</label>
+          <textarea id="prompt" rows="6" placeholder="Construa uma landing page para uma cafeteria artesanal chamada Grão Norte."></textarea>
+          <span class="hint">Enviado sem alteração para todas as instâncias.</span>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="section-head">
+          <h2>Instâncias</h2>
+          <div class="row">
+            <button type="button" class="btn btn-text" id="tripleBtn" title="Duplica a última instância nos modos só o modelo, com skills e livre">Variar modos</button>
+            <button type="button" class="btn btn-secondary" id="addInstBtn">Adicionar instância</button>
+          </div>
+        </div>
+        <div class="inst-head" aria-hidden="true"><span></span><span>Ferramenta</span><span>Modelo</span><span>Esforço</span><span>Modo</span><span>Isolamento</span><span></span></div>
+        <div id="instances" class="inst-list"></div>
+      </div>
+
+      <div class="grid2">
+        <section class="panel">
+          <div class="panel-head"><h2>Padronização</h2></div>
+          <div class="settings">
+            <label class="label" for="permissions">Permissões</label>
+            <select id="permissions">
+              <option value="full">Total, sem bloqueios (recomendado)</option>
+              <option value="edits">Só editar arquivos (mais seguro, menos justo)</option>
+            </select>
+            <label class="label" for="timeoutMin">Tempo limite (min)</label>
+            <input id="timeoutMin" type="number" min="1" max="240" value="20">
+            <label class="label" for="schedule">Execução</label>
+            <select id="schedule">
+              <option value="parallel">Paralela, todas juntas</option>
+              <option value="sequential">Sequencial, em ordem aleatória</option>
+            </select>
+            <span></span>
+            <label class="check"><input type="checkbox" id="measureQuota" checked> Ler a cota do Claude ao final</label>
+          </div>
+          <details style="margin-top: var(--s6)">
+            <summary>Regras do workspace</summary>
+            <div class="stack-sm">
+              <span class="hint">O mesmo texto vira CLAUDE.md, AGENTS.md e GEMINI.md em cada pasta.</span>
+              <textarea id="rules" class="code" rows="12" aria-label="Regras do workspace"></textarea>
+              <div><button type="button" class="btn btn-text" id="resetRules">Restaurar padrão</button></div>
+            </div>
+          </details>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Neutralidade</h2><span id="neutralSummary" class="t-small c3"></span></div>
+          <div id="neutrality" class="neutrality"></div>
+        </section>
+      </div>
+
+      <div class="form-foot">
+        <span id="formError" class="error" role="alert"></span>
+        <button type="button" class="btn btn-primary" id="runBtn">Rodar benchmark</button>
+      </div>
+    </section>
+
+    <!-- EXECUÇÃO -->
+    <section id="runView" class="view hidden">
+      <header class="page-head">
+        <div>
+          <h1 id="runTitle"></h1>
+          <p class="sub" id="runDate"></p>
+        </div>
+        <div class="row">
+          <label class="check"><input type="checkbox" id="blindToggle"> Avaliação às cegas</label>
+          <button type="button" class="btn btn-text danger" id="deleteRunBtn">Excluir</button>
+          <button type="button" class="btn btn-secondary" id="reuseBtn">Reusar configuração</button>
+          <button type="button" class="btn btn-secondary" id="shareBtn">Compartilhar</button>
+        </div>
+      </header>
+      <section class="metrics" id="runTotals" aria-label="Totais"></section>
+      <section class="panel">
+        <div class="panel-head"><h2>Prompt enviado</h2></div>
+        <pre class="prompt-text prompt-open" id="runPromptText"></pre>
+      </section>
+      <div id="cards" class="cards"></div>
+      <section class="panel">
+        <div class="panel-head"><h2>Comparativo</h2></div>
+        <div class="table-wrap"><table id="compare"></table></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Configuração</h2></div>
+        <dl class="config-list" id="runConfig"></dl>
+      </section>
+    </section>
+
+    <!-- HISTÓRICO E USO -->
+    <section id="historyView" class="view hidden">
+      <header class="page-head">
+        <h1>Histórico e uso</h1>
+        <button type="button" class="btn btn-secondary" id="csvBtn">Exportar CSV</button>
+      </header>
+      <div class="row" role="search">
+        <input id="hSearch" type="search" placeholder="Buscar prompt ou modelo" aria-label="Buscar" style="width: 240px">
+        <select id="hProvider" aria-label="Ferramenta" style="width: 200px"><option value="">Todas as ferramentas</option></select>
+        <select id="hPrompt" aria-label="Prompt" style="width: 260px"><option value="">Todos os prompts</option></select>
+        <select id="hPeriod" aria-label="Período" style="width: 160px">
+          <option value="">Todo o período</option><option value="1">Hoje</option><option value="7">7 dias</option><option value="30">30 dias</option>
+        </select>
+      </div>
+      <section class="metrics" id="hTiles" aria-label="Totais"></section>
+      <section class="panel"><div class="panel-head"><h2>Por modelo</h2></div><div class="table-wrap"><table id="hByModel"></table></div></section>
+      <section class="panel"><div class="panel-head"><h2>Cota do Claude por benchmark</h2></div><div class="table-wrap"><table id="hQuota"></table></div></section>
+      <section class="panel"><div class="panel-head"><h2>Todas as instâncias</h2></div><div class="table-wrap"><table id="hRows"></table></div></section>
+      <p class="footnote">Custo informado pelo Claude Code é exato; "~" indica estimativa pela tabela pricing.json. Em assinatura, o valor é o equivalente em API, não uma cobrança. Só o Claude Code informa cota (janelas de 5 horas e 7 dias, precisão de 1%).</p>
+    </section>
+  </main>
+
+  <!-- PREVIEW -->
+  <div id="previewModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
+    <div class="modal-bar">
+      <button type="button" class="btn btn-text btn-icon" id="prevBtn" aria-label="Anterior"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 4L6 8l4 4"/></svg></button>
+      <button type="button" class="btn btn-text btn-icon" id="nextBtn" aria-label="Próximo"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+      <span class="title" id="previewTitle"></span>
+      <span class="spacer"></span>
+      <div class="seg" id="deviceSeg" role="group" aria-label="Largura">
+        <button type="button" data-w="100%" aria-pressed="true">Desktop</button>
+        <button type="button" data-w="820px" aria-pressed="false">Tablet</button>
+        <button type="button" data-w="390px" aria-pressed="false">Mobile</button>
+      </div>
+      <a class="btn btn-text" id="previewNewTab" target="_blank" rel="noopener"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 3h4v4M13 3L7.5 8.5M12 9.5V13H3V4h3.5"/></svg>Abrir aba</a>
+      <button type="button" class="btn btn-secondary" data-close>Fechar</button>
+    </div>
+    <div class="preview-stage"><iframe id="previewFrame" title="Preview"></iframe></div>
+  </div>
+
+  <!-- LOG / ARQUIVOS -->
+  <div id="textModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="textTitle">
+    <div class="modal-bar">
+      <span class="title" id="textTitle"></span>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-secondary" data-close>Fechar</button>
+    </div>
+    <pre id="textBody" class="text-body"></pre>
+  </div>
+
+  <!-- CHECKLIST -->
+  <div id="checkModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="checkTitle">
+    <div class="modal-bar">
+      <button type="button" class="btn btn-text btn-icon" id="checkPrev" aria-label="Anterior"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 4L6 8l4 4"/></svg></button>
+      <button type="button" class="btn btn-text btn-icon" id="checkNext" aria-label="Próximo"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+      <span class="title" id="checkTitle"></span>
+      <span class="spacer"></span>
+      <span class="num c2" id="checkScore"></span>
+      <button type="button" class="btn btn-secondary" data-close>Fechar</button>
+    </div>
+    <div class="check-layout">
+      <iframe id="checkFrame" title="Resultado avaliado"></iframe>
+      <div class="check-list" id="checkList"></div>
+    </div>
+  </div>
+
+  <!-- COMPARTILHAR -->
+  <div id="shareModal" class="dialog-backdrop hidden">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="shareTitle">
+      <div class="panel-head"><h2 id="shareTitle">Compartilhar benchmark</h2></div>
+      <div class="stack">
+        <fieldset class="choice">
+          <legend class="label">Tipo de pacote</legend>
+          <label class="check"><input type="radio" name="shareType" value="blind" checked>
+            <span><span class="strong-text">Cego</span><br><span class="c3">Os modelos viram letras em ordem aleatória. Sem nomes, métricas nem logs.</span></span></label>
+          <label class="check"><input type="radio" name="shareType" value="open">
+            <span><span class="strong-text">Identificado</span><br><span class="c3">Mostra modelo, esforço, ferramenta, tempo, tokens e custo.</span></span></label>
+        </fieldset>
+        <fieldset class="choice">
+          <legend class="label">Entrega</legend>
+          <label class="check"><input type="radio" name="shareVia" value="link" checked>
+            <span><span class="strong-text">Link</span><br><span class="c3" id="cloudInfo">Publica na Cloudflare. O colega só abre o link, sem instalar nada.</span></span></label>
+          <label class="check"><input type="radio" name="shareVia" value="zip">
+            <span><span class="strong-text">Arquivo zip</span><br><span class="c3">Para abrir offline, sem internet.</span></span></label>
+        </fieldset>
+        <div class="field" id="daysField">
+          <label for="shareDays">Validade do link</label>
+          <select id="shareDays">
+            <option value="1">1 dia</option>
+            <option value="7" selected>7 dias</option>
+            <option value="30">30 dias</option>
+            <option value="90">90 dias</option>
+            <option value="0">Sem validade</option>
+          </select>
+          <span class="hint">Depois do prazo o link para de abrir. Você pode revogá-lo antes, na lista abaixo.</span>
+        </div>
+        <div id="cloudSetup" class="hidden stack-sm">
+          <p class="t-small text-warning">A Cloudflare ainda não está configurada neste computador.</p>
+          <div><button type="button" class="btn btn-secondary" id="cloudSetupBtn">Configurar Cloudflare</button></div>
+        </div>
+        <label class="check"><input type="checkbox" id="shareLogs" disabled> Incluir logs</label>
+        <p class="hint">A página compartilhada é só para visualização. No pacote cego, os arquivos gerados podem ter pistas do modelo, como comentários no código.</p>
+        <p class="t-small" id="shareResult" role="status"></p>
+      </div>
+      <div class="form-foot" style="margin-top: var(--s6)">
+        <button type="button" class="btn btn-text" data-dialog-close>Fechar</button>
+        <button type="button" class="btn btn-primary" id="shareGo">Gerar pacote</button>
+      </div>
+      <div class="stack" style="margin-top: var(--s8)">
+        <h3>Pacotes gerados</h3>
+        <ul id="shareList" class="share-list"></ul>
+      </div>
+    </div>
+  </div>
+
+  <template id="instRowTpl">
+    <div class="inst-row">
+      <button type="button" class="drag-handle" aria-label="Reordenar instância. Arraste ou use as setas para cima e para baixo" title="Arraste para reordenar"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4h6M5 8h6M5 12h6"/></svg></button>
+      <select class="f-provider" aria-label="Ferramenta"></select>
+      <input class="f-model" type="text" placeholder="Modelo" aria-label="Modelo">
+      <select class="f-effort" aria-label="Esforço"></select>
+      <select class="f-mode" aria-label="Modo">
+        <option value="pure">Só o modelo</option>
+        <option value="skills">Com skills</option>
+        <option value="full">Livre</option>
+      </select>
+      <span class="iso"></span>
+      <button type="button" class="btn btn-text btn-icon f-remove" aria-label="Remover instância"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      <div class="skills-pick hidden"></div>
+      <div class="inst-note"></div>
+    </div>
+  </template>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,216 @@
+/* ModelMark UI — componentes que o DNA exige e o navegador não entrega estilizados.
+   - enhanceSelect(select): troca o popup nativo por um listbox estilizado. O <select> continua no DOM
+     como fonte da verdade: o resto do código lê/escreve .value e recebe 'change' normalmente.
+   - enhanceCombobox(input, getOptions): campo de texto livre com lista de sugestões (substitui <datalist>).
+   - Tema claro/escuro com preferência salva. */
+(() => {
+  const ICON = {
+    chev: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>',
+    check: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>',
+  };
+  let seq = 0;
+  const open = new Set();
+  const closeAll = (except) => { for (const c of [...open]) if (c !== except) c.close(false); };
+  document.addEventListener('mousedown', (e) => { if (!e.target.closest('.select, .combo')) closeAll(null); });
+  window.addEventListener('resize', () => closeAll(null));
+
+  function placeMenu(anchor, menu) {
+    menu.classList.remove('up');
+    const r = anchor.getBoundingClientRect();
+    const h = Math.min(menu.scrollHeight, 280);
+    if (r.bottom + h + 8 > window.innerHeight && r.top > h + 8) menu.classList.add('up');
+  }
+
+  // Lista navegável compartilhada pelo select e pelo combobox.
+  function makeList(menu, { onChoose, getItems }) {
+    let active = -1;
+    const items = () => getItems();
+    const setActive = (i) => {
+      const it = items();
+      if (!it.length) { active = -1; return; }
+      active = (i + it.length) % it.length;
+      it.forEach((o, k) => o.classList.toggle('is-active', k === active));
+      menu.setAttribute('aria-activedescendant', it[active].id);
+      it[active].scrollIntoView({ block: 'nearest' });
+    };
+    const keys = (e) => {
+      const it = items();
+      if (e.key === 'ArrowDown') { e.preventDefault(); setActive(active + 1); return true; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setActive(active - 1); return true; }
+      if (e.key === 'Home') { e.preventDefault(); setActive(0); return true; }
+      if (e.key === 'End') { e.preventDefault(); setActive(it.length - 1); return true; }
+      if ((e.key === 'Enter' || e.key === ' ') && active >= 0 && it[active]) { e.preventDefault(); onChoose(it[active]); return true; }
+      return false;
+    };
+    menu.addEventListener('mousemove', (e) => { const o = e.target.closest('[role=option]'); if (o) { const k = items().indexOf(o); if (k !== active) setActive(k); } });
+    menu.addEventListener('mousedown', (e) => e.preventDefault()); // mantém o foco onde está
+    menu.addEventListener('click', (e) => { const o = e.target.closest('[role=option]'); if (o) onChoose(o); });
+    return { setActive, keys, reset: () => { active = -1; items().forEach((o) => o.classList.remove('is-active')); menu.removeAttribute('aria-activedescendant'); }, get active() { return active; } };
+  }
+
+  function enhanceSelect(select) {
+    if (select._mm) return select._mm;
+    const id = select.id || `mmsel-${++seq}`;
+    const wrap = document.createElement('div');
+    wrap.className = 'select';
+    if (select.getAttribute('style')) wrap.setAttribute('style', select.getAttribute('style'));
+    wrap.innerHTML = `<button type="button" class="input select-trigger" id="${id}-trigger" aria-haspopup="listbox" aria-expanded="false"><span class="select-value"></span>${ICON.chev}</button>
+      <ul class="menu" role="listbox" tabindex="-1" id="${id}-list" hidden></ul>`;
+    select.parentNode.insertBefore(wrap, select);
+    wrap.appendChild(select);
+    select.hidden = true; select.tabIndex = -1; select.setAttribute('aria-hidden', 'true');
+    const trigger = wrap.querySelector('.select-trigger');
+    const menu = wrap.querySelector('.menu');
+
+    // Rótulo: <label for> passa a apontar para o gatilho; <label> que envolve continua funcionando.
+    const forLabel = select.id && document.querySelector(`label[for="${CSS.escape(select.id)}"]`);
+    const label = forLabel || select.closest('label');
+    if (forLabel) forLabel.htmlFor = trigger.id;
+    if (label) { label.id ||= `${id}-label`; trigger.setAttribute('aria-labelledby', `${label.id} ${trigger.id}`); menu.setAttribute('aria-labelledby', label.id); }
+    else if (select.getAttribute('aria-label')) { trigger.setAttribute('aria-label', select.getAttribute('aria-label')); menu.setAttribute('aria-label', select.getAttribute('aria-label')); }
+
+    const optEls = () => [...menu.querySelectorAll('[role=option]')];
+    const render = () => {
+      let html = '', k = 0;
+      const optHtml = (o) => `<li role="option" id="${id}-o${k++}" data-index="${o.index}" aria-selected="${o.selected}"${o.disabled ? ' aria-disabled="true"' : ''}><span>${o.textContent.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</span>${ICON.check}</li>`;
+      for (const child of select.children) {
+        if (child.tagName === 'OPTGROUP') {
+          html += `<li role="presentation" class="menu-group">${child.label.replace(/[&<>]/g, '')}</li>`;
+          for (const o of child.children) html += optHtml(o);
+        } else if (child.tagName === 'OPTION') html += optHtml(child);
+      }
+      menu.innerHTML = html;
+      sync();
+    };
+    const sync = () => {
+      const o = select.options[select.selectedIndex];
+      wrap.querySelector('.select-value').textContent = o ? o.textContent : '';
+      trigger.disabled = select.disabled;
+      optEls().forEach((li) => li.setAttribute('aria-selected', String(Number(li.dataset.index) === select.selectedIndex)));
+    };
+    const list = makeList(menu, {
+      getItems: () => optEls().filter((o) => o.getAttribute('aria-disabled') !== 'true'),
+      onChoose: (li) => {
+        const changed = select.selectedIndex !== Number(li.dataset.index);
+        select.selectedIndex = Number(li.dataset.index);
+        api.close(true);
+        if (changed) { select.dispatchEvent(new Event('input', { bubbles: true })); select.dispatchEvent(new Event('change', { bubbles: true })); }
+      },
+    });
+    const api = {
+      open() {
+        if (select.disabled) return;
+        closeAll(api); open.add(api);
+        menu.hidden = false; trigger.setAttribute('aria-expanded', 'true');
+        placeMenu(trigger, menu);
+        const items = list ? optEls().filter((o) => o.getAttribute('aria-disabled') !== 'true') : [];
+        const sel = items.findIndex((o) => Number(o.dataset.index) === select.selectedIndex);
+        list.setActive(sel >= 0 ? sel : 0);
+        menu.focus();
+      },
+      close(refocus = true) {
+        if (menu.hidden) return;
+        open.delete(api);
+        menu.hidden = true; trigger.setAttribute('aria-expanded', 'false'); list.reset();
+        if (refocus) trigger.focus();
+      },
+      render, sync,
+    };
+    trigger.addEventListener('click', () => (menu.hidden ? api.open() : api.close()));
+    trigger.addEventListener('keydown', (e) => { if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); api.open(); } });
+    menu.addEventListener('keydown', (e) => {
+      if (list.keys(e)) return;
+      if (e.key === 'Escape') { e.preventDefault(); api.close(); }
+      else if (e.key === 'Tab') api.close(false);
+      else if (e.key.length === 1) {
+        const items = optEls().filter((o) => o.getAttribute('aria-disabled') !== 'true');
+        const c = e.key.toLowerCase();
+        const order = items.map((_, k) => (list.active + 1 + k) % items.length);
+        const hit = order.find((k) => items[k].textContent.trim().toLowerCase().startsWith(c));
+        if (hit != null) list.setActive(hit);
+      }
+    });
+
+    // Mudanças feitas pelo código: opções novas (innerHTML), disabled, e .value/.selectedIndex atribuídos.
+    new MutationObserver(render).observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'label', 'selected'] });
+    for (const prop of ['value', 'selectedIndex']) {
+      const d = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, prop);
+      Object.defineProperty(select, prop, { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, v); sync(); } });
+    }
+    select.addEventListener('change', sync);
+    render();
+    select._mm = api;
+    return api;
+  }
+
+  function enhanceCombobox(input, getOptions) {
+    if (input._mm) return input._mm;
+    const id = input.id || `mmcombo-${++seq}`;
+    const wrap = document.createElement('div');
+    wrap.className = 'combo';
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    const menu = document.createElement('ul');
+    menu.className = 'menu'; menu.setAttribute('role', 'listbox'); menu.id = `${id}-list`; menu.hidden = true;
+    wrap.appendChild(menu);
+    input.removeAttribute('list');
+    input.setAttribute('role', 'combobox'); input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-expanded', 'false'); input.setAttribute('aria-controls', menu.id); input.autocomplete = 'off';
+
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const optEls = () => [...menu.querySelectorAll('[role=option]')];
+    const render = () => {
+      const all = getOptions() || [];
+      const q = input.value.trim().toLowerCase();
+      const exact = all.some((o) => o.value.toLowerCase() === q);
+      const shown = !q || exact ? all : all.filter((o) => `${o.value} ${o.label || ''}`.toLowerCase().includes(q));
+      menu.innerHTML = shown.map((o, k) => `<li role="option" id="${id}-o${k}" data-value="${esc(o.value)}" aria-selected="${o.value === input.value}"><span class="num">${esc(o.value)}</span><span class="menu-hint">${esc(o.label || '')}</span></li>`).join('');
+      return shown.length;
+    };
+    const list = makeList(menu, {
+      getItems: optEls,
+      onChoose: (li) => {
+        input.value = li.dataset.value;
+        api.close();
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      },
+    });
+    const api = {
+      open() {
+        if (!render()) { api.close(); return; }
+        closeAll(api); open.add(api);
+        menu.hidden = false; input.setAttribute('aria-expanded', 'true'); placeMenu(input, menu);
+      },
+      close() { if (menu.hidden) return; open.delete(api); menu.hidden = true; input.setAttribute('aria-expanded', 'false'); list.reset(); },
+    };
+    input.addEventListener('focus', () => api.open());
+    input.addEventListener('click', () => { if (menu.hidden) api.open(); });
+    input.addEventListener('input', (e) => { if (e.isTrusted) { api.open(); list.reset(); } });
+    input.addEventListener('blur', () => setTimeout(() => api.close(), 0));
+    input.addEventListener('keydown', (e) => {
+      if (menu.hidden && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); api.open(); list.setActive(0); return; }
+      if (menu.hidden) return;
+      if (e.key === ' ' ) return; // espaço digita no campo
+      if (e.key === 'Enter' && list.active < 0) { api.close(); return; }
+      if (list.keys(e)) return;
+      if (e.key === 'Escape') { e.preventDefault(); api.close(); }
+      else if (e.key === 'Tab') api.close();
+    });
+    input._mm = api;
+    return api;
+  }
+
+  // ---------- tema ----------
+  const THEME_KEY = 'mm.theme';
+  const stored = () => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } };
+  const effective = () => document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  function applyTheme(t) {
+    if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+    try { t ? localStorage.setItem(THEME_KEY, t) : localStorage.removeItem(THEME_KEY); } catch {}
+    document.dispatchEvent(new CustomEvent('mm-theme', { detail: effective() }));
+  }
+  if (stored()) document.documentElement.dataset.theme = stored();
+
+  window.MMUI = { enhanceSelect, enhanceCombobox, closeAll, theme: { effective, toggle: () => applyTheme(effective() === 'dark' ? 'light' : 'dark') } };
+})();

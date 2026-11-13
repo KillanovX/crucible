@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ModelMark — Monocromo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Geist:wght@400;500;600&family=Hanken+Grotesk:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* =====================================================================
+   CHROME DESTA PÁGINA (neutro, não faz parte de nenhuma direção)
+   ===================================================================== */
+:root { --c-bg: #E9E9E9; --c-panel: #FFFFFF; --c-text: #161616; --c-muted: #5C5C5C; --c-line: #D0D0D0; --c-on: #161616; --c-on-text: #FFFFFF; }
+body.mode-dark { --c-bg: #050505; --c-panel: #141414; --c-text: #EDEDED; --c-muted: #A0A0A0; --c-line: #2C2C2C; --c-on: #EDEDED; --c-on-text: #111111; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--c-bg); color: var(--c-text); font: 14px/20px system-ui, -apple-system, "Segoe UI", sans-serif; }
+.chrome { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 24px; background: var(--c-panel); border-bottom: 1px solid var(--c-line); }
+.chrome b { margin-right: 12px; }
+.chrome .spacer { flex: 1; }
+.chrome button { font: inherit; color: var(--c-text); background: transparent; border: 1px solid var(--c-line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+.chrome button[aria-selected="true"] { background: var(--c-on); color: var(--c-on-text); border-color: var(--c-on); }
+.chrome button:focus-visible { outline: 2px solid var(--c-text); outline-offset: 2px; }
+.stage { padding: 24px; display: flex; flex-direction: column; gap: 24px; }
+.dir { display: none; }
+.dir.active { display: flex; flex-direction: column; gap: 24px; }
+.dir-intro { background: var(--c-panel); border: 1px solid var(--c-line); border-radius: 8px; padding: 20px 24px; }
+.dir-intro h2 { margin: 0 0 4px; font-size: 20px; line-height: 28px; }
+.dir-intro p { margin: 0; color: var(--c-muted); max-width: 820px; }
+.frame-label { font-size: 12px; line-height: 16px; color: var(--c-muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 8px; }
+
+/* =====================================================================
+   COMPONENTES — usam SOMENTE variáveis (geradas a partir de DIRS no JS)
+   ===================================================================== */
+.ds { font-family: var(--font-sans); color: var(--text); -webkit-font-smoothing: antialiased; }
+.ds * { margin: 0; }
+.t-display { font-size: var(--display-size); line-height: var(--display-lh); font-weight: var(--display-w); letter-spacing: var(--display-ls); }
+.t-h1 { font-size: var(--h1-size); line-height: var(--h1-lh); font-weight: var(--h1-w); letter-spacing: var(--h1-ls); }
+.t-h2 { font-size: var(--h2-size); line-height: var(--h2-lh); font-weight: var(--h2-w); letter-spacing: var(--h2-ls); }
+.t-h3 { font-size: var(--h3-size); line-height: var(--h3-lh); font-weight: var(--h3-w); letter-spacing: var(--h3-ls); }
+.t-body { font-size: var(--body-size); line-height: var(--body-lh); font-weight: var(--body-w); letter-spacing: var(--body-ls); }
+.t-small { font-size: var(--small-size); line-height: var(--small-lh); font-weight: var(--small-w); letter-spacing: var(--small-ls); }
+.t-caption { font-family: var(--font-caption); font-size: var(--caption-size); line-height: var(--caption-lh); font-weight: var(--caption-w); letter-spacing: var(--caption-ls); text-transform: var(--caption-transform); }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.c2 { color: var(--text-secondary); }
+.c3 { color: var(--text-muted); }
+
+/* Tela */
+.screen { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); background: var(--bg); border: 1px solid var(--c-line); border-radius: 8px; overflow: hidden; min-height: 860px; }
+.side { background: var(--side-bg); border-right: var(--bw) solid var(--border); padding: var(--content-pad) var(--s4); display: flex; flex-direction: column; gap: var(--s6); }
+.brand { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2); }
+.brand-mark { width: 16px; height: 16px; border: 2px solid var(--text); border-radius: var(--r-sm); position: relative; }
+.brand-mark::after { content: ""; position: absolute; inset: 3px; background: var(--primary); border-radius: calc(var(--r-sm) / 2); }
+.nav { display: flex; flex-direction: column; gap: var(--s1); }
+.ico { width: 16px; height: 16px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.nav a { display: flex; align-items: center; gap: var(--s3); height: var(--nav-h); padding: 0 var(--s2); color: var(--text-secondary); text-decoration: none; border-radius: var(--r-sm); border-left: 2px solid transparent; }
+.nav a:hover { color: var(--text); background: var(--elevated); }
+.nav a.active { color: var(--nav-active-color); background: var(--nav-active-bg); border-left-color: var(--nav-active-bar); font-weight: var(--nav-active-w); }
+.nav a:focus-visible { outline: none; box-shadow: var(--ring); }
+.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: var(--s2); padding: 0 var(--s2); }
+.meter { height: 4px; background: var(--border); border-radius: var(--r-sm); overflow: hidden; }
+.meter > i { display: block; height: 100%; background: var(--text); }
+.meter-row { display: flex; justify-content: space-between; }
+
+.main { padding: var(--content-pad); display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s4); flex-wrap: wrap; }
+.page-head .meta { margin-top: var(--s1); }
+.row { display: flex; gap: var(--s2); align-items: center; }
+
+/* Botões */
+.btn { font: inherit; font-size: var(--small-size); line-height: var(--small-lh); font-weight: 500; height: var(--control-h); padding: 0 var(--s4); border-radius: var(--r-sm); border: var(--bw) solid transparent; cursor: pointer; display: inline-flex; align-items: center; gap: var(--s2); white-space: nowrap; transition: background-color 120ms, border-color 120ms, color 120ms; }
+.btn-primary { background: var(--primary); color: var(--on-primary); }
+.btn-primary:hover, .btn-primary.is-hover { background: var(--primary-hover); }
+.btn-primary:active, .btn-primary.is-active { background: var(--primary-active); }
+.btn-secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
+.btn-secondary:hover, .btn-secondary.is-hover { background: var(--elevated); }
+.btn-secondary:active, .btn-secondary.is-active { background: var(--border); }
+.btn:focus-visible, .btn.is-focus { outline: none; box-shadow: var(--ring); }
+.btn:disabled, .btn.is-disabled { background: var(--elevated); color: var(--text-muted); border-color: var(--border); cursor: not-allowed; }
+
+/* Painéis */
+.panel { background: var(--panel-bg); border: var(--panel-border); border-radius: var(--r-md); box-shadow: var(--shadow-sm); padding: var(--card-pad); }
+.panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); margin-bottom: var(--s4); }
+
+/* Métricas */
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--metrics-gap); }
+.metric { padding: var(--s1) 0; display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
+.metric .value { font-size: var(--metric-size); line-height: var(--metric-lh); font-weight: var(--metric-w); letter-spacing: var(--metric-ls); margin-top: var(--s1); }
+
+/* Tabela */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; color: var(--text-muted); padding: 0 var(--cell-x) var(--s2); border-bottom: var(--bw) solid var(--border-strong-table); white-space: nowrap; }
+td { height: var(--row-h); padding: 0 var(--cell-x); border-bottom: var(--bw) solid var(--border); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: var(--elevated); }
+th.r, td.r { text-align: right; }
+/* Status: só texto. Sem ponto, pílula ou ícone. Cor apenas quando muda a decisão do usuário (erro). */
+.st { color: var(--text-secondary); }
+.st.run { color: var(--text); font-weight: 500; }
+.st.err { color: var(--danger); font-weight: 500; }
+
+/* Layout inferior */
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: var(--gap); align-items: start; }
+
+/* Formulário */
+.form { display: flex; flex-direction: column; gap: var(--s4); }
+.field { display: flex; flex-direction: column; gap: var(--s1); }
+.field label, .field .label { font-size: var(--small-size); line-height: var(--small-lh); font-weight: 500; color: var(--text); }
+.input { font: inherit; font-size: var(--body-size); line-height: var(--body-lh); color: var(--text); background: var(--surface); border: var(--bw) solid var(--border-strong); border-radius: var(--r-sm); height: var(--control-h); padding: 0 var(--s3); width: 100%; transition: border-color 120ms, box-shadow 120ms; }
+textarea.input { height: auto; padding: var(--s2) var(--s3); resize: vertical; }
+/* Select próprio: o popup nativo não aceita estilo, então a lista é um listbox com os tokens do app */
+.select { position: relative; }
+.select-trigger { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); text-align: left; cursor: pointer; }
+.select-trigger .ico { color: var(--text-muted); }
+.select-trigger[aria-expanded="true"] { border-color: var(--focus); box-shadow: var(--ring); }
+.select-menu { position: absolute; z-index: 30; top: calc(100% + var(--s1)); left: 0; min-width: 100%; list-style: none; padding: var(--s1); background: var(--surface); border: var(--bw) solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-md); max-height: 240px; overflow-y: auto; }
+.select-menu[hidden] { display: none; }
+.select-menu.is-static { position: static; margin-top: var(--s1); }
+.select-menu:focus { outline: none; }
+.select-option { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); height: 32px; padding: 0 var(--s2); border-radius: var(--r-sm); color: var(--text-secondary); font-size: var(--small-size); line-height: var(--small-lh); cursor: pointer; white-space: nowrap; transition: background-color 120ms, color 120ms; }
+.select-option .ico { visibility: hidden; color: var(--text); }
+.select-option[aria-selected="true"] { color: var(--text); font-weight: 500; }
+.select-option[aria-selected="true"] .ico { visibility: visible; }
+.select-option:hover, .select-option.is-active { background: var(--elevated); color: var(--text); }
+.input::placeholder { color: var(--text-muted); }
+.input:hover, .input.is-hover { border-color: var(--text-muted); }
+.input:focus, .input.is-focus { outline: none; border-color: var(--focus); box-shadow: var(--ring); }
+.input.is-error { border-color: var(--danger); }
+.input.is-error:focus { box-shadow: var(--ring-danger); }
+.input:disabled, .input.is-disabled { background: var(--elevated); color: var(--text-muted); border-color: var(--border); cursor: not-allowed; }
+.hint { font-size: var(--small-size); line-height: var(--small-lh); color: var(--text-muted); }
+.hint.err { color: var(--danger); }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); }
+.check { display: flex; align-items: center; gap: var(--s2); font-size: var(--small-size); line-height: var(--small-lh); color: var(--text-secondary); }
+.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+.form-actions { display: flex; justify-content: flex-end; gap: var(--s2); padding-top: var(--s2); }
+
+/* Estados */
+.states { display: grid; grid-template-columns: 80px repeat(5, minmax(0, 1fr)); gap: var(--s2); align-items: center; }
+.states .lbl { color: var(--text-muted); }
+.states .btn { justify-content: center; padding: 0 var(--s2); min-width: 0; }
+.states .head { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* =====================================================================
+   TOKENS (painel de documentação de cada direção)
+   ===================================================================== */
+.tokens { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.tok { background: var(--c-panel); border: 1px solid var(--c-line); border-radius: 8px; padding: 20px; min-width: 0; }
+.tok h3 { margin: 0 0 12px; font-size: 14px; line-height: 20px; }
+.tok table { font-size: 12px; line-height: 16px; }
+.tok th { color: var(--c-muted); font-weight: 500; padding: 0 8px 8px 0; border-bottom: 1px solid var(--c-line); }
+.tok td { height: auto; padding: 8px 8px 8px 0; border-bottom: 1px solid var(--c-line); white-space: normal; vertical-align: middle; color: var(--c-text); }
+.tok tbody tr:hover td { background: transparent; }
+.tok code, .tok pre { font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 16px; }
+.tok pre { margin: 0; white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; background: var(--c-bg); padding: 12px; border-radius: 6px; }
+.sw { display: inline-block; width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--c-line); vertical-align: middle; margin-right: 6px; }
+.pass { color: #127A3A; font-weight: 600; } .fail { color: #C0262D; font-weight: 600; }
+body.mode-dark .pass { color: #4ADE80; } body.mode-dark .fail { color: #F87171; }
+.specimen { font-family: var(--font-sans); color: var(--c-text); }
+.tok.wide { grid-column: 1 / -1; }
+
+@media (max-width: 1100px) {
+  .split, .tokens { grid-template-columns: 1fr; }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .stage { padding: 16px; }
+  .screen { grid-template-columns: 1fr; }
+  .side { display: none; }
+  .metrics, .grid3 { grid-template-columns: 1fr; }
+  .states { grid-template-columns: 1fr 1fr; }
+}
+</style>
+<style id="token-css"></style>
+</head>
+<body>
+<div class="chrome" role="tablist" id="tabs"><b>ModelMark · Monocromo · versão aprovada</b></div>
+<div class="stage" id="stage"></div>
+
+<script>
+/* =====================================================================
+   TOKENS — fonte única de verdade. Tudo na tela vem daqui.
+   Grid de 4px: espaçamentos, line-heights e alturas são múltiplos de 4.
+   ===================================================================== */
+/*DIRS-START*/
+const SPACE = { s1: 4, s2: 8, s3: 12, s4: 16, s5: 20, s6: 24, s8: 32, s10: 40, s12: 48, s16: 64 };
+const DIRS = [
+  {
+    id: 'd4', name: 'Monocromo',
+    concept: 'Sem cor de marca: preto, branco e cinzas, com peso médio e espaçamento negativo dando a personalidade. A cor só aparece quando carrega significado (sucesso, alerta, erro), então ela nunca compete com o conteúdo.',
+    fonts: { sans: "'Geist', system-ui, sans-serif", mono: "'Geist Mono', ui-monospace, monospace", num: 'mono', caption: 'sans' },
+    google: 'Geist (400/500/600) + Geist Mono (400/500)',
+    type: {
+      display: [44, 48, 500, '-0.035em'], h1: [24, 32, 500, '-0.02em'], h2: [16, 24, 500, '-0.01em'], h3: [14, 20, 600, '0'],
+      body: [14, 20, 400, '0'], small: [13, 20, 400, '0'], caption: [12, 16, 500, '0', 'none'],
+    },
+    metric: 'h1',
+    density: { sidebarW: 216, contentPad: 32, gap: 24, cardPad: 20, rowH: 40, controlH: 36, cellX: 12, navH: 32, metricsGap: 32 },
+    radius: { sm: 4, md: 8, lg: 12 },
+    border: '1px', rule: '1px',
+    shadow: {
+      light: { sm: 'none', md: '0 8px 24px rgba(0, 0, 0, 0.08)' },
+      dark: { sm: 'none', md: '0 8px 24px rgba(0, 0, 0, 0.5)' },
+    },
+    light: {
+      bg: '#FFFFFF', surface: '#FFFFFF', elevated: '#F7F7F7', border: '#E6E6E6', borderStrong: '#8C8C8C',
+      text: '#111111', text2: '#474747', muted: '#6B6B6B',
+      primary: '#111111', primaryHover: '#333333', primaryActive: '#4D4D4D', onPrimary: '#FFFFFF', primarySubtle: '#F2F2F2',
+      success: '#17784C', warning: '#8C5E00', danger: '#CA2A30', focus: '#111111',
+    },
+    dark: {
+      bg: '#0A0A0A', surface: '#0F0F0F', elevated: '#171717', border: '#262626', borderStrong: '#666666',
+      text: '#EDEDED', text2: '#A3A3A3', muted: '#858585',
+      primary: '#EDEDED', primaryHover: '#CFCFCF', primaryActive: '#B3B3B3', onPrimary: '#0A0A0A', primarySubtle: '#1C1C1C',
+      success: '#3DD68C', warning: '#E8B931', danger: '#FF6369', focus: '#EDEDED',
+    },
+  },
+];
+/* Personalidade por direção: como os componentes usam os tokens */
+const PERSONA = {
+  d4: { sideBg: 'bg', panelBg: 'surface', panelBorder: 'full', navActiveBg: 'transparent', navActiveColor: 'text', navActiveBar: 'text', navActiveW: 500, tableRule: 'borderStrong' },
+};
+/*DIRS-END*/
+
+/* ---------- contraste WCAG ---------- */
+function lum(hex) {
+  const c = hex.replace('#', '').match(/.{2}/g).map((x) => parseInt(x, 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); }
+
+/* ---------- tokens → variáveis CSS ---------- */
+const PAL_VAR = { bg: 'bg', surface: 'surface', elevated: 'elevated', border: 'border', borderStrong: 'border-strong', text: 'text', text2: 'text-secondary', muted: 'text-muted',
+  primary: 'primary', primaryHover: 'primary-hover', primaryActive: 'primary-active', onPrimary: 'on-primary', primarySubtle: 'primary-subtle', success: 'success', warning: 'warning', danger: 'danger', focus: 'focus' };
+const ref = (k) => (k === 'transparent' ? 'transparent' : `var(--${PAL_VAR[k]})`);
+
+function cssFor(d) {
+  const p = PERSONA[d.id];
+  const lines = [];
+  lines.push(`--font-sans: ${d.fonts.sans};`, `--font-mono: ${d.fonts.mono};`, `--font-num: var(--font-${d.fonts.num});`, `--font-caption: var(--font-${d.fonts.caption});`);
+  for (const [k, [s, lh, w, ls, tr]] of Object.entries(d.type)) {
+    lines.push(`--${k}-size: ${s}px;`, `--${k}-lh: ${lh}px;`, `--${k}-w: ${w};`, `--${k}-ls: ${ls};`);
+    if (k === 'caption') lines.push(`--caption-transform: ${tr};`);
+  }
+  lines.push(`--metric-size: var(--${d.metric}-size);`, `--metric-lh: var(--${d.metric}-lh);`, `--metric-w: var(--${d.metric}-w);`, `--metric-ls: var(--${d.metric}-ls);`);
+  for (const [k, v] of Object.entries(SPACE)) lines.push(`--${k}: ${v}px;`);
+  const dn = d.density;
+  lines.push(`--sidebar-w: ${dn.sidebarW}px;`, `--content-pad: ${dn.contentPad}px;`, `--gap: ${dn.gap}px;`, `--card-pad: ${dn.cardPad}px;`, `--row-h: ${dn.rowH}px;`,
+    `--control-h: ${dn.controlH}px;`, `--cell-x: ${dn.cellX}px;`, `--nav-h: ${dn.navH}px;`, `--metrics-gap: ${dn.metricsGap}px;`);
+  lines.push(`--r-sm: ${d.radius.sm}px;`, `--r-md: ${d.radius.md}px;`, `--r-lg: ${d.radius.lg}px;`, `--bw: ${d.border};`, `--rule: ${d.rule};`);
+  lines.push(`--ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus);`, `--ring-danger: 0 0 0 2px var(--surface), 0 0 0 4px var(--danger);`);
+  lines.push(`--side-bg: ${ref(p.sideBg)};`, `--panel-bg: ${ref(p.panelBg)};`,
+    `--panel-border: ${p.panelBorder === 'full' ? 'var(--bw) solid var(--border)' : 'none'};`,
+    `--nav-active-bg: ${ref(p.navActiveBg)};`, `--nav-active-color: ${ref(p.navActiveColor)};`, `--nav-active-bar: ${ref(p.navActiveBar)};`, `--nav-active-w: ${p.navActiveW};`,
+    `--border-strong-table: ${ref(p.tableRule)};`);
+  const pal = (m) => Object.entries(d[m]).map(([k, v]) => `--${PAL_VAR[k]}: ${v};`).concat([`--shadow-sm: ${d.shadow[m].sm};`, `--shadow-md: ${d.shadow[m].md};`]);
+  let css = `.dir-${d.id} .ds {\n  ${lines.join('\n  ')}\n  ${pal('light').join('\n  ')}\n}\n`;
+  css += `body.mode-dark .dir-${d.id} .ds {\n  ${pal('dark').join('\n  ')}\n}\n`;
+  return css;
+}
+
+/* ---------- tela (mesma marcação para todas as direções) ---------- */
+const ICON = {
+  bench: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13V3M6 13V7M9.5 13V5M13 13V9"/></svg>',
+  lib: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h6l3 3v8h-9z"/><path d="M6 8.5h4M6 11h4"/></svg>',
+  hist: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>',
+  cfg: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h10"/><circle cx="6" cy="4" r="1.25"/><circle cx="10" cy="8" r="1.25"/><circle cx="5" cy="12" r="1.25"/></svg>',
+  chev: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>',
+  check: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>',
+};
+function selectHtml(id, label, options, sel, o = {}) {
+  return `<div class="field"><span class="label" id="${id}-lbl">${label}</span><div class="select" data-select>
+    <button type="button" class="input select-trigger" id="${id}" aria-haspopup="listbox" aria-expanded="${!!o.open}" aria-labelledby="${id}-lbl ${id}"${o.disabled ? ' disabled' : ''}><span class="select-value">${options[sel]}</span>${ICON.chev}</button>
+    <ul class="select-menu${o.open ? ' is-static' : ''}" role="listbox" tabindex="-1" aria-labelledby="${id}-lbl"${o.open ? '' : ' hidden'}>${options.map((x, k) => `<li role="option" id="${id}-o${k}" data-label="${x}" aria-selected="${k === sel}" class="select-option${o.open && k === sel + 1 ? ' is-active' : ''}">${x}${ICON.check}</li>`).join('')}</ul>
+  </div></div>`;
+}
+const ROWS = [
+  ['Opus 5.5', 'high', 'ok', 'Concluído', '4m12s', '21,3k', '$1,94', '14/15'],
+  ['Sonnet 5.5', 'high', 'ok', 'Concluído', '3m05s', '18,9k', '$0,71', '13/15'],
+  ['Haiku 5.5', 'medium', 'ok', 'Concluído', '1m48s', '12,1k', '$0,04', '10/15'],
+  ['Gemini 4 Hydrogen', 'high', 'run', 'Rodando', '2m31s', '9,8k', '~$0,22', '—'],
+  ['GPT-5 Codex', 'high', 'err', 'Erro', '0m40s', '1,2k', '—', '—'],
+];
+function screenHtml() {
+  return `<div class="ds screen">
+  <aside class="side">
+    <div class="brand"><span class="brand-mark"></span><span class="t-h3">ModelMark</span></div>
+    <nav class="nav t-small">
+      <a href="#" class="active">${ICON.bench}Benchmarks</a>
+      <a href="#">${ICON.lib}Biblioteca</a>
+      <a href="#">${ICON.hist}Histórico</a>
+      <a href="#">${ICON.cfg}Configurações</a>
+    </nav>
+    <div class="side-foot">
+      <div class="meter-row"><span class="t-caption c3">Cota 5h</span><span class="t-small num">41%</span></div>
+      <div class="meter"><i style="width:41%"></i></div>
+      <span class="t-small c3">Reinicia em 2h18</span>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="page-head">
+      <div>
+        <h1 class="t-h1">Landing page SaaS</h1>
+        <p class="t-small c3 meta">13 nov 2026</p>
+      </div>
+      <div class="row"><button class="btn btn-secondary">Reusar configuração</button><button class="btn btn-primary">Novo benchmark</button></div>
+    </header>
+    <section class="metrics">
+      <div class="metric"><span class="t-caption c3">Tokens de entrada</span><span class="value num">1,24M</span><span class="t-small c2">1,02M lidos do cache</span></div>
+      <div class="metric"><span class="t-caption c3">Tokens de saída</span><span class="value num">63,3k</span><span class="t-small c2">142 chamadas</span></div>
+      <div class="metric"><span class="t-caption c3">Custo</span><span class="value num">$2,91</span><span class="t-small c2">1 instância estimada</span></div>
+      <div class="metric"><span class="t-caption c3">Cota 5h</span><span class="value num">34 &gt; 41%</span><span class="t-small c2">+7 pp neste benchmark</span></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2 class="t-h2">Instâncias</h2></div>
+      <div class="table-wrap"><table class="t-small">
+        <thead><tr class="t-caption"><th>Modelo</th><th>Esforço</th><th>Status</th><th class="r">Tempo</th><th class="r">Saída</th><th class="r">Custo</th><th class="r">Checklist</th></tr></thead>
+        <tbody>${ROWS.map((r) => `<tr><td class="t-body">${r[0]}</td><td class="c2">${r[1]}</td><td><span class="st ${r[2]}">${r[3]}</span></td><td class="r num">${r[4]}</td><td class="r num">${r[5]}</td><td class="r num">${r[6]}</td><td class="r num">${r[7]}</td></tr>`).join('')}</tbody>
+      </table></div>
+    </section>
+    <div class="split">
+      <section class="panel">
+        <div class="panel-head"><h2 class="t-h2">Novo benchmark</h2></div>
+        <form class="form" onsubmit="return false">
+          <div class="field"><label for="p-{id}">Prompt</label>
+            <textarea id="p-{id}" class="input" rows="4">Build a single pricing card, pixel-perfect, following this specification exactly.</textarea>
+            <span class="hint">Enviado sem alteração para todas as instâncias.</span></div>
+          <div class="grid3">
+            ${selectHtml('f-{id}', 'Ferramenta', ['Claude Code', 'Antigravity', 'Codex CLI'], 0)}
+            ${selectHtml('m-{id}', 'Modelo', ['Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5', 'Fable 5.1'], 0)}
+            ${selectHtml('e-{id}', 'Esforço', ['low', 'medium', 'high', 'xhigh', 'max'], 2)}
+          </div>
+          <label class="check"><input type="checkbox" checked> Avaliação às cegas</label>
+          <div class="form-actions"><button type="button" class="btn btn-secondary">Cancelar</button><button type="button" class="btn btn-primary">Rodar benchmark</button></div>
+        </form>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2 class="t-h2">Estados</h2></div>
+        <div class="states t-small">
+          <span></span><span class="head">Padrão</span><span class="head">Hover</span><span class="head">Foco</span><span class="head">Ativo</span><span class="head">Desabilitado</span>
+          <span class="lbl">Primário</span>
+          <button class="btn btn-primary">Rodar</button><button class="btn btn-primary is-hover">Rodar</button><button class="btn btn-primary is-focus">Rodar</button><button class="btn btn-primary is-active">Rodar</button><button class="btn btn-primary" disabled>Rodar</button>
+          <span class="lbl">Secundário</span>
+          <button class="btn btn-secondary">Reusar</button><button class="btn btn-secondary is-hover">Reusar</button><button class="btn btn-secondary is-focus">Reusar</button><button class="btn btn-secondary is-active">Reusar</button><button class="btn btn-secondary" disabled>Reusar</button>
+        </div>
+        <div class="form" style="margin-top: var(--s6)">
+          <div class="field"><label>Input · foco</label><input class="input is-focus" value="claude-opus-5-5"></div>
+          <div class="field"><label>Input · erro</label><input class="input is-error" value="opus"><span class="hint err">Modelo não encontrado em providers.json.</span></div>
+          <div class="field"><label>Input · desabilitado</label><input class="input" value="Definido pelo modelo" disabled></div>
+          ${selectHtml('s-{id}', 'Select · aberto (opção em hover: xhigh)', ['low', 'medium', 'high', 'xhigh', 'max'], 2, { open: true })}
+        </div>
+      </section>
+    </div>
+  </main>
+</div>`;
+}
+
+/* ---------- painel de tokens ---------- */
+function tokensHtml(d) {
+  const typeRows = Object.entries(d.type).map(([k, [s, lh, w, ls, tr]]) =>
+    `<tr><td><code>${k}</code></td><td class="specimen" style="font-family:${k === 'caption' ? (d.fonts.caption === 'mono' ? d.fonts.mono : d.fonts.sans) : d.fonts.sans};font-size:${Math.min(s, 40)}px;line-height:${Math.min(lh, 48)}px;font-weight:${w};letter-spacing:${ls};text-transform:${tr || 'none'}">Benchmark 1,24M</td><td><code>${s}px / ${lh}px · ${w} · ${ls}${tr === 'uppercase' ? ' · caixa alta' : ''}</code></td></tr>`).join('');
+  const PAIRS = [['text', 'bg'], ['text', 'surface'], ['text2', 'surface'], ['muted', 'surface'], ['muted', 'bg'], ['onPrimary', 'primary'], ['primary', 'surface'], ['success', 'surface'], ['warning', 'surface'], ['danger', 'surface']];
+  const palTable = (m) => `<table><thead><tr><th>Token</th><th>Hex</th></tr></thead><tbody>${Object.entries(d[m]).map(([k, v]) => `<tr><td><code>--${PAL_VAR[k]}</code></td><td><span class="sw" style="background:${v}"></span><code>${v}</code></td></tr>`).join('')}</tbody></table>`;
+  const conTable = (m) => `<table><thead><tr><th>Texto sobre fundo</th><th>Contraste</th><th>AA</th></tr></thead><tbody>${PAIRS.map(([a, b]) => {
+    const c = contrast(d[m][a], d[m][b]);
+    return `<tr><td><code>${PAL_VAR[a]}</code> / <code>${PAL_VAR[b]}</code></td><td><code>${c.toFixed(2)}:1</code></td><td class="${c >= 4.5 ? 'pass' : 'fail'}">${c >= 4.5 ? 'passa' : c >= 3 ? 'só texto grande' : 'falha'}</td></tr>`;
+  }).join('')}</tbody></table>`;
+  const dn = d.density;
+  return `<div class="tokens">
+    <div class="tok wide"><h3>Tipografia · ${d.google}</h3><table><thead><tr><th>Nível</th><th>Amostra</th><th>Tamanho / altura de linha · peso · tracking</th></tr></thead><tbody>${typeRows}</tbody></table>
+      <p style="margin:12px 0 0;color:var(--c-muted)">Números: ${d.fonts.num === 'mono' ? 'monoespaçada' : 'sans com tabular-nums'}. Valor das métricas usa o nível <code>${d.metric}</code>.</p></div>
+    <div class="tok"><h3>Paleta · claro</h3>${palTable('light')}</div>
+    <div class="tok"><h3>Paleta · escuro</h3>${palTable('dark')}</div>
+    <div class="tok"><h3>Contraste WCAG · claro</h3>${conTable('light')}</div>
+    <div class="tok"><h3>Contraste WCAG · escuro</h3>${conTable('dark')}</div>
+    <div class="tok"><h3>Espaçamento, densidade, radius e bordas</h3><table><tbody>
+      <tr><td>Escala (4px)</td><td><code>${Object.values(SPACE).join(' · ')}</code></td></tr>
+      <tr><td>Sidebar / padding do conteúdo / gap</td><td><code>${dn.sidebarW} · ${dn.contentPad} · ${dn.gap}px</code></td></tr>
+      <tr><td>Padding de card</td><td><code>${dn.cardPad}px</code></td></tr>
+      <tr><td>Linha de tabela / controle / item de nav</td><td><code>${dn.rowH} · ${dn.controlH} · ${dn.navH}px</code></td></tr>
+      <tr><td>Radius sm / md / lg</td><td><code>${d.radius.sm} · ${d.radius.md} · ${d.radius.lg}px</code></td></tr>
+      <tr><td>Borda / régua de seção</td><td><code>${d.border} solid --border · ${d.rule} solid --border-strong</code></td></tr>
+      <tr><td>Sombra sm / md (claro)</td><td><code>${d.shadow.light.sm} · ${d.shadow.light.md}</code></td></tr>
+      <tr><td>Sombra sm / md (escuro)</td><td><code>${d.shadow.dark.sm} · ${d.shadow.dark.md}</code></td></tr>
+    </tbody></table></div>
+    <div class="tok"><h3>Estados</h3><table><tbody>
+      <tr><td>Botão primário</td><td><code>bg --primary → hover --primary-hover → ativo --primary-active</code></td></tr>
+      <tr><td>Botão secundário</td><td><code>bg --surface + borda --border-strong → hover --elevated → ativo --border</code></td></tr>
+      <tr><td>Foco (botão e input)</td><td><code>box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus)</code></td></tr>
+      <tr><td>Input hover</td><td><code>border-color: var(--text-muted)</code></td></tr>
+      <tr><td>Input erro</td><td><code>border-color: var(--danger)</code> + mensagem em <code>--danger</code>; com foco, o anel fica em <code>--danger</code></td></tr>
+      <tr><td>Desabilitado</td><td><code>bg --elevated · texto --text-muted · borda --border · cursor not-allowed</code></td></tr>
+      <tr><td>Transição</td><td><code>120ms</code> em cor de fundo, borda e texto; sem movimento</td></tr>
+    </tbody></table></div>
+    <div class="tok wide"><h3>CSS gerado (cole como está)</h3><pre>${cssFor(d).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre></div>
+  </div>`;
+}
+
+/* ---------- select: teclado (setas, Home, End, Enter, Espaço, Esc, Tab, digitação) + mouse + ARIA listbox ---------- */
+function closeAllSelects(except) { document.querySelectorAll('[data-select]').forEach((w) => { if (w !== except && w._close) w._close(); }); }
+function initSelects(root) {
+  root.querySelectorAll('[data-select]').forEach((wrap) => {
+    const trigger = wrap.querySelector('.select-trigger');
+    const menu = wrap.querySelector('.select-menu');
+    if (menu.classList.contains('is-static')) return;
+    const opts = [...menu.querySelectorAll('[role=option]')];
+    let active = 0;
+    const selIdx = () => Math.max(0, opts.findIndex((o) => o.getAttribute('aria-selected') === 'true'));
+    const setActive = (i) => {
+      active = (i + opts.length) % opts.length;
+      opts.forEach((o, k) => o.classList.toggle('is-active', k === active));
+      menu.setAttribute('aria-activedescendant', opts[active].id);
+      opts[active].scrollIntoView({ block: 'nearest' });
+    };
+    const open = () => { closeAllSelects(wrap); menu.hidden = false; trigger.setAttribute('aria-expanded', 'true'); setActive(selIdx()); menu.focus(); };
+    const close = (refocus = true) => {
+      if (menu.hidden) return;
+      menu.hidden = true; trigger.setAttribute('aria-expanded', 'false');
+      opts.forEach((o) => o.classList.remove('is-active'));
+      if (refocus) trigger.focus();
+    };
+    const choose = (i) => {
+      opts.forEach((o, k) => o.setAttribute('aria-selected', String(k === i)));
+      wrap.querySelector('.select-value').textContent = opts[i].dataset.label;
+      close();
+    };
+    wrap._close = () => close(false);
+    trigger.addEventListener('click', () => (menu.hidden ? open() : close()));
+    trigger.addEventListener('keydown', (e) => { if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); open(); } });
+    menu.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setActive(active + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(active - 1); }
+      else if (e.key === 'Home') { e.preventDefault(); setActive(0); }
+      else if (e.key === 'End') { e.preventDefault(); setActive(opts.length - 1); }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(active); }
+      else if (e.key === 'Escape') { e.preventDefault(); close(); }
+      else if (e.key === 'Tab') close(false);
+      else if (e.key.length === 1) {
+        const c = e.key.toLowerCase();
+        const order = opts.map((_, k) => (active + 1 + k) % opts.length);
+        const hit = order.find((k) => opts[k].dataset.label.toLowerCase().startsWith(c));
+        if (hit != null) setActive(hit);
+      }
+    });
+    opts.forEach((o, k) => { o.addEventListener('mousemove', () => { if (active !== k) setActive(k); }); o.addEventListener('click', () => choose(k)); });
+  });
+}
+document.addEventListener('mousedown', (e) => { if (!e.target.closest('[data-select]')) closeAllSelects(null); });
+
+/* ---------- montagem ---------- */
+document.getElementById('token-css').textContent = DIRS.map(cssFor).join('\n');
+const tabs = document.getElementById('tabs');
+const stage = document.getElementById('stage');
+DIRS.forEach((d, i) => {
+  const b = document.createElement('button');
+  b.role = 'tab'; b.textContent = `${i + 1}. ${d.name}`; b.dataset.id = d.id;
+  b.onclick = () => select(d.id);
+  tabs.appendChild(b);
+  const sec = document.createElement('section');
+  sec.className = `dir dir-${d.id}`;
+  sec.innerHTML = `<div class="dir-intro"><h2>${i + 1}. ${d.name}</h2><p>${d.concept}</p><p style="margin-top:12px"><b>Rodada 1:</b> status sem bolinha · subtítulo reduzido à data · rótulo "Benchmark" acima do título removido · métricas sem caixa · "Ordenado por checklist" removido · radius 4/8/12 (antes 4/6/8, fora do grid de 4) · hover e ativo do botão principal com diferença visível.<br><b>Rodada 2:</b> rótulos em sans, sem caixa alta e sem tracking (mono só em números) · sidebar só com texto · cota "34 &gt; 41%" no lugar da seta.<br><b>Rodada 3:</b> ícones de volta na sidebar (traço 1.5px, 16px) · select próprio com lista estilizada pelos tokens, teclado completo e ARIA listbox (o popup nativo não aceita estilo).</p></div>
+    <div><div class="frame-label">Tela de referência</div>${screenHtml().replaceAll('{id}', d.id)}</div>
+    <div><div class="frame-label">Tokens</div><div class="tok-holder"></div></div>`;
+  stage.appendChild(sec);
+});
+initSelects(stage);
+const spacer = document.createElement('span'); spacer.className = 'spacer'; tabs.appendChild(spacer);
+const modeBtn = document.createElement('button');
+tabs.appendChild(modeBtn);
+function setMode(dark) {
+  document.body.classList.toggle('mode-dark', dark);
+  modeBtn.textContent = dark ? 'Modo claro' : 'Modo escuro';
+  try { localStorage.setItem('mm-dir-mode', dark ? 'dark' : 'light'); } catch {}
+  renderTokens();
+}
+modeBtn.onclick = () => setMode(!document.body.classList.contains('mode-dark'));
+function renderTokens() {
+  DIRS.forEach((d) => { document.querySelector(`.dir-${d.id} .tok-holder`).innerHTML = tokensHtml(d); });
+}
+function select(id) {
+  document.querySelectorAll('#tabs [role=tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.id === id)));
+  document.querySelectorAll('.dir').forEach((s) => s.classList.toggle('active', s.classList.contains(`dir-${id}`)));
+  try { localStorage.setItem('mm-dir-tab', id); } catch {}
+}
+let savedMode = null, savedTab = null;
+try { savedMode = localStorage.getItem('mm-dir-mode'); savedTab = localStorage.getItem('mm-dir-tab'); } catch {}
+const qs = new URLSearchParams(location.search);
+if (qs.get('dir')) savedTab = qs.get('dir');
+if (qs.get('mode')) savedMode = qs.get('mode');
+setMode(savedMode ? savedMode === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches);
+select(DIRS.some((d) => d.id === savedTab) ? savedTab : 'd1');
+</script>
+</body>
+</html>

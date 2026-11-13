@@ -1,0 +1,43 @@
+{
+  "_comment": "Preço por 1 milhão de tokens, em US$. Usado para a estimativa ao vivo e para ferramentas que não informam custo (agy, Codex). Para o Claude Code, o valor final vem do próprio CLI. cacheRead ausente = 10% do input. Gravação de cache = input x multiplicador. Modelos com valor null aparecem como 'sem preço'. Ids do agy com sufixo de esforço (-low, -high...) usam o preço do id base. 'changes' aplica um novo preço a partir de uma data (comparada com o início da instância). Thinking tokens são cobrados como saída.",
+  "_aviso_agy": "No Antigravity (agy) com assinatura Google AI o uso consome cota, não é cobrado por token. O custo mostrado é o equivalente em preço de API (a tabela oficial diz que o Antigravity Agent via API é cobrado pelas tarifas padrão do Gemini).",
+  "cacheWrite5mMultiplier": 1.25,
+  "cacheWrite1hMultiplier": 2,
+  "models": {
+    "claude-fable-5-1": { "input": 10, "output": 50, "cacheRead": 0.25, "_fonte": "oficial (Anthropic)" },
+    "claude-opus-5-5": { "input": 4, "output": 20, "cacheRead": 0.2, "_fonte": "oficial (Anthropic)" },
+    "claude-sonnet-5-5": { "input": 2, "output": 10, "cacheRead": 0.2, "_fonte": "oficial (Anthropic)" },
+    "claude-haiku-5-5": { "input": 0.1, "output": 0.5, "_fonte": "oficial (Anthropic)" },
+
+    "gemini-4-carbon": {
+      "input": 2, "output": 10, "cacheRead": 0.1,
+      "changes": [{ "from": "2026-12-01", "input": 4, "output": 20, "cacheRead": 0.2 }],
+      "_fonte": "oficial (ai.google.dev/pricing, 13 nov 2026)"
+    },
+    "gemini-4-argon": {
+      "input": 2, "output": 10, "cacheRead": 0.1,
+      "changes": [{ "from": "2026-12-01", "input": 4, "output": 20, "cacheRead": 0.2 }],
+      "_fonte": "oficial (ai.google.dev/pricing, 13 nov 2026)"
+    },
+    "gemini-4-hydrogen": { "input": 1.5, "output": 7.5, "cacheRead": 0.075, "_fonte": "oficial (ai.google.dev/pricing, 13 nov 2026)" },
+    "gemini-3.8-flash": {
+      "input": 0.75, "output": 3.75, "cacheRead": 0.075,
+      "changes": [{ "from": "2027-01-01", "input": 1.5, "output": 7.5, "cacheRead": 0.15 }],
+      "_fonte": "oficial (ai.google.dev/pricing, 13 nov 2026)"
+    },
+    "gemini-3.6-flash": {
+      "input": 0.75, "output": 3.75, "cacheRead": 0.075,
+      "changes": [{ "from": "2027-01-01", "input": 1.5, "output": 7.5, "cacheRead": 0.15 }],
+      "_fonte": "oficial (ai.google.dev/pricing, 13 nov 2026)"
+    },
+    "gemini-3.5-flash-lite": { "input": 0.3, "output": 2.5, "cacheRead": 0.03, "_fonte": "oficial (ai.google.dev/pricing, 13 nov 2026)" },
+    "gemini-3.1-pro-preview": {
+      "input": 2, "output": 12, "cacheRead": 0.2,
+      "_fonte": "oficial (ai.google.dev/pricing, 13 nov 2026). Valores da faixa de prompt até 200k tokens; acima disso é $4 / $18 / cache $0.40"
+    },
+
+    "gpt-oss-120b": null,
+    "gpt-5-codex": null,
+    "gpt-5": null
+  }
+}
