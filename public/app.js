@@ -354,6 +354,20 @@ function quotaDeltas(run) {
   return out;
 }
 
+// Versão de cada CLI usada no run. Se a mesma ferramenta rodou em versões diferentes
+// (ex.: atualização no meio do run, reexecução de instância), avisa que a comparação pode não ser justa.
+function cliVersionRows(run) {
+  const by = {};
+  run.instances.forEach((i) => { if (i.cliVersion) (by[i.provider] ||= new Set()).add(i.cliVersion); });
+  return Object.entries(by).map(([prov, set]) => {
+    const label = esc(config.providers[prov]?.label || prov);
+    const vs = [...set].map(esc);
+    return [`CLI ${label}`, vs.length > 1
+      ? `<span class="text-warning">${vs.join(' e ')}: versões diferentes no mesmo benchmark</span>`
+      : vs[0]];
+  });
+}
+
 async function showRun(id) {
   showView('run');
   try { currentRun = await api(`/api/runs/${id}`); } catch { location.hash = '#/'; return; }
@@ -373,6 +387,7 @@ async function showRun(id) {
     ['Permissões', s.permissions === 'edits' ? 'Só editar arquivos' : 'Total'],
     ['Tempo limite', `${s.timeoutMin} min`],
     ['Iniciado em', esc(fmtDateTime(currentRun.createdAt))],
+    ...cliVersionRows(currentRun),
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   $('#blindToggle').checked = isBlind();
   await Promise.all(currentRun.instances.filter((i) => !viewOf(i)).map(async (i) => {
