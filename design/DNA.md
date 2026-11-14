@@ -1,6 +1,8 @@
 # DNA de design
 
-Versão 1.1 · 13 nov 2026 · implementação de referência: ModelMark, direção "Monocromo" (`design/monocromo.html` e o próprio app em `public/`)
+Versão 1.2 · 14 nov 2026 · implementação de referência: ModelMark, direção "Monocromo" (`design/monocromo.html` e o próprio app em `public/`)
+
+Mudanças da 1.2: campos e botão secundário preenchidos, sem borda; foco de campo com borda fina em `--text-muted` no lugar do anel (1.5, 1.6, 1.8, 4). Escolhidos entre 5 opções de campo comparadas lado a lado.
 
 Mudanças da 1.1: botão de texto e botão só com ícone (1.2, 1.8, item 10 do checklist); vírgula decimal obrigatória (1.9).
 
@@ -67,7 +69,7 @@ Toda regra é verificável: tem um número ou uma condição de sim/não. Quando
 | Níveis de texto | exatamente 3 neutros: `--text`, `--text-secondary`, `--text-muted` |
 | Cores semânticas (success, warning, danger) | só em texto ou borda, nunca como fundo de área com mais de 1 linha de altura. Usadas apenas quando mudam a decisão do usuário |
 | Contraste de texto (WCAG AA) | ≥ 4,5:1 sobre o fundo onde aparece, incluindo `--text-muted`, placeholder e texto desabilitado sobre `--elevated` |
-| Contraste de interface (WCAG 1.4.11) | borda de input e botão secundário (`--border-strong`) e anel de foco ≥ 3:1 sobre `--surface` |
+| Contraste de interface (WCAG 1.4.11) | campos e botão secundário não têm borda: são identificados pelo preenchimento `--field` e pelo rótulo visível (obrigatório). O indicador de foco (borda `--text-muted` do campo ou anel `--focus`) fica ≥ 3:1 sobre `--field` e `--surface` |
 | Proibido | qualquer gradiente (inclusive sutil e em gráficos), glassmorphism, blur, blobs, cor de fundo em card, texto colorido decorativo |
 | Modos | claro e escuro obrigatórios, com os mesmos nomes de token. O escuro **não** é inversão: a elevação sobe a luminosidade (`--bg` < `--surface` < `--elevated`) |
 
@@ -88,7 +90,7 @@ Toda regra é verificável: tem um número ou uma condição de sim/não. Quando
 | Regra | Valor |
 |---|---|
 | Borda padrão | 1px `--border` |
-| Borda de controle (input, select, botão secundário) | 1px `--border-strong` (≥ 3:1) |
+| Controle (input, select, área de texto, botão secundário, grupo segmentado) | **sem borda**: fundo `--field`, um tom acima de `--bg`/`--surface`. Borda transparente de 1px reservada para foco e erro, para o tamanho não mudar. Proibido contorno claro em controle no escuro |
 | Linhas divisórias permitidas | só entre linhas de tabela (1px `--border`), abaixo do cabeçalho da tabela (1px `--border-strong`) e na borda de painel |
 | Zebra em tabela | proibida |
 | Radius | controles `--r-sm`, painéis e menus `--r-md`, modais `--r-lg`. **Nunca > 16px**. Formato pílula (999px) proibido; círculo só para avatar |
@@ -108,13 +110,13 @@ Toda regra é verificável: tem um número ou uma condição de sim/não. Quando
 
 | Elemento | Regra |
 |---|---|
-| Foco (todo elemento interativo) | `:focus-visible` com `box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus)`. Proibido `outline: none` sem esse substituto |
+| Foco (todo elemento interativo) | `:focus-visible` com `box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus)`. Exceção: input, select e área de texto usam borda 1px `--text-muted`, sem anel (ver Input e select). Proibido `outline: none` sem um desses substitutos |
 | Botão primário | fundo `--primary` → hover `--primary-hover` → ativo `--primary-active`. A razão de contraste entre fundo padrão e hover é ≥ 1,3:1, e entre padrão e ativo ≥ 1,6:1. O texto fica ≥ 4,5:1 nos três |
-| Botão secundário | fundo `--surface` + borda `--border-strong` → hover fundo `--elevated` → ativo fundo `--border` |
+| Botão secundário | fundo `--field`, sem borda → hover fundo `--field-hover` → ativo fundo `--border`. Foco com o anel padrão |
 | Botão de texto (ações repetidas por item) | sem borda e sem fundo, texto `--text-secondary`, padding horizontal 8px → hover fundo `--elevated` e texto `--text` → ativo fundo `--border`. Ação destrutiva usa texto `--danger` |
 | Botão só com ícone | variante de texto, quadrado com lado igual à altura de controle, ícone de 16px, `aria-label` obrigatório |
-| Input e select | hover: borda `--text-muted` · foco: borda `--focus` + anel · erro: borda `--danger` + mensagem em `--danger` (small) logo abaixo; com foco, anel em `--danger` |
-| Desabilitado | fundo `--elevated`, texto `--text-muted`, borda `--border`, `cursor: not-allowed`. Proibido indicar desabilitado só com `opacity` |
+| Input e select | repouso: fundo `--field`, sem borda · hover: fundo `--field-hover` · foco (e select aberto): borda 1px `--text-muted`, sem anel · erro (`aria-invalid`): borda 1px `--danger` + mensagem em `--danger` (small) logo abaixo |
+| Desabilitado | fundo `--field-disabled` (botões e campos) ou `--elevated`, texto `--text-muted`, sem borda, `cursor: not-allowed`. Proibido indicar desabilitado só com `opacity` |
 | Transições | 120ms, só em cor, fundo, borda e sombra. Proibido mover ou escalar (translate, scale, rotate) em mudança de estado. Com `prefers-reduced-motion: reduce`, 0ms |
 | Select e outros popups | **proibido popup nativo** (`<select>`, datalist, date picker do sistema). O menu é um listbox próprio: fundo `--surface`, borda 1px `--border`, `--r-md`, sombra de overlay, padding 4px. Opção com 32px de altura, hover/ativa em fundo `--elevated`, selecionada em peso 500 com check de 16px à direita |
 | Teclado em componente próprio | obrigatório: setas, Home, End, Enter, Espaço, Esc (fecha e devolve o foco), Tab (fecha) e digitação para pular para a opção. ARIA: `aria-haspopup="listbox"`, `aria-expanded`, `role="listbox"`/`"option"`, `aria-selected`, `aria-activedescendant` |
@@ -239,6 +241,7 @@ Cada produto escolhe um valor dentro da faixa e usa esse valor em todas as telas
   --border: #E6E6E6; --border-strong: #8C8C8C;
   --text: #111111; --text-secondary: #474747; --text-muted: #6B6B6B;
   --primary: #111111; --primary-hover: #333333; --primary-active: #4D4D4D; --on-primary: #FFFFFF; --primary-subtle: #F2F2F2;
+  --field: #F2F2F2; --field-hover: #EDEDED; --field-disabled: #F7F7F7;
   --success: #17784C; --warning: #8C5E00; --danger: #CA2A30; --focus: #111111;
   --shadow-sm: none; --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.08);
 }
@@ -247,6 +250,7 @@ Cada produto escolhe um valor dentro da faixa e usa esse valor em todas as telas
   --border: #262626; --border-strong: #666666;
   --text: #EDEDED; --text-secondary: #A3A3A3; --text-muted: #858585;
   --primary: #EDEDED; --primary-hover: #CFCFCF; --primary-active: #B3B3B3; --on-primary: #0A0A0A; --primary-subtle: #1C1C1C;
+  --field: #1A1A1A; --field-hover: #1E1E1E; --field-disabled: #131313;
   --success: #3DD68C; --warning: #E8B931; --danger: #FF6369; --focus: #EDEDED;
   --shadow-sm: none; --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
@@ -263,7 +267,9 @@ Contraste medido na referência (WCAG 2.x):
 | `--text-muted` / `--elevated` (pior caso) | 4,97:1 | 4,86:1 |
 | `--on-primary` / `--primary` · hover · ativo | 18,88 · 12,63 · 8,45 | 16,91 · 12,71 · 9,44 |
 | `--success` · `--warning` · `--danger` / `--surface` | 5,49 · 5,65 · 5,41 | 10,22 · 10,42 · 6,61 |
-| `--border-strong` / `--surface` (interface) | 3,36:1 | 3,34:1 |
+| `--border-strong` / `--surface` (cabeçalho de tabela) | 3,36:1 | 3,34:1 |
+| `--text-muted` / `--field` (placeholder e borda de foco) | 4,76:1 | 4,72:1 |
+| `--text-muted` / `--field-hover` (placeholder em hover) | 4,55:1 | 4,52:1 |
 
 ---
 
@@ -276,7 +282,7 @@ Use antes de considerar qualquer tela pronta. Cada item é sim/não. Qualquer "n
 3. Não há caixa alta, itálico nem tracking positivo em lugar nenhum.
 4. Os números usam mono ou tabular-nums, e as colunas numéricas estão alinhadas à direita.
 5. A cor primária ocupa ≤ 5% da tela e aparece só em ação primária, foco, item ativo ou 1 série de gráfico.
-6. Todo texto tem contraste ≥ 4,5:1, e bordas de controle e anel de foco ≥ 3:1, nos dois modos (com os valores medidos e listados).
+6. Todo texto tem contraste ≥ 4,5:1 (inclusive placeholder sobre `--field` e `--field-hover`), e o indicador de foco ≥ 3:1, nos dois modos (com os valores medidos e listados). Controles são preenchidos, sem borda clara.
 7. Não há gradiente, blur, glassmorphism nem sombra fora de overlays.
 8. O radius máximo é 16px e não há formato pílula.
 9. Status é só texto, sem bolinha, badge ou ícone.

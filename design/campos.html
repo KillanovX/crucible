@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ModelMark — Campos</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<!-- Tokens e componentes reais do app. As variantes abaixo só sobrescrevem campos e botão secundário. -->
+<link rel="stylesheet" href="../public/styles.css">
+<style>
+body { display: block; height: auto; }
+.chrome { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4);
+  padding: var(--s3) var(--content-pad); background: var(--bg); border-bottom: var(--bw) solid var(--border); }
+.chrome nav { display: flex; gap: var(--s1); flex-wrap: wrap; }
+.chrome .spacer { flex: 1; }
+.page { padding: var(--s8) var(--content-pad) var(--s16); display: flex; flex-direction: column; gap: var(--s16); max-width: 1400px; }
+.variant { display: flex; flex-direction: column; gap: var(--s6); scroll-margin-top: 80px; }
+.variant > header p { color: var(--text-muted); max-width: 760px; margin-top: var(--s1); }
+.mock { display: flex; flex-direction: column; gap: var(--gap); padding: var(--s8); border: var(--bw) solid var(--border); border-radius: var(--r-lg); background: var(--bg); }
+.states { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s3); }
+.states .cap { font-size: var(--caption-size); line-height: var(--caption-lh); color: var(--text-muted); margin-bottom: var(--s1); }
+textarea.input { height: auto; padding: var(--s2) var(--s3); }
+.panel-mini .settings { grid-template-columns: 140px minmax(0, 1fr); }
+@media (max-width: 1000px) { .states { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mock { padding: var(--s4); } }
+
+/* ---------------------------------------------------------------
+   Variantes. Cada uma define: --f-bg, --f-bd, --f-bg-h, --f-bd-h, --f-bg-f, --f-bd-f
+   (fundo/borda em repouso, hover e foco). O botão secundário segue o campo.
+   --------------------------------------------------------------- */
+.v .input { background: var(--f-bg); border-color: var(--f-bd); color: var(--text); }
+.v .input:hover, .v .input.is-hover { background: var(--f-bg-h); border-color: var(--f-bd-h); }
+.v .input:focus, .v .input.is-focus, .v .select-trigger[aria-expanded="true"] { background: var(--f-bg-f); border-color: var(--f-bd-f); box-shadow: none; outline: none; }
+.v .input:disabled { background: var(--f-bg-d); border-color: var(--f-bd-d); color: var(--text-muted); }
+.v .input.is-error { border-color: var(--danger); }
+.v .input::placeholder { color: var(--text-muted); }
+.v .btn-secondary { background: var(--f-bg); border-color: var(--f-bd); }
+.v .btn-secondary:hover, .v .btn-secondary.is-hover { background: var(--f-bg-h); border-color: var(--f-bd-h); }
+.v .btn-secondary:active { background: var(--f-bg-h); }
+.v .btn-secondary:focus-visible, .v .btn-secondary.is-focus { box-shadow: none; border-color: var(--f-bd-f); }
+.v .drag-handle:hover { background: var(--f-bg-h); }
+
+/* A — atual (sem sobrescrita) */
+.va .input, .va .btn-secondary { background: var(--surface); }
+
+/* B — Preenchido, sem borda */
+.vb { --f-bg: #F2F2F2; --f-bd: transparent; --f-bg-h: #EBEBEB; --f-bd-h: transparent; --f-bg-f: #F2F2F2; --f-bd-f: var(--text-muted); --f-bg-d: #F7F7F7; --f-bd-d: transparent; }
+[data-theme="dark"] .vb { --f-bg: #1A1A1A; --f-bg-h: #212121; --f-bg-f: #1A1A1A; --f-bg-d: #131313; }
+
+/* C — Tonal com contorno quase invisível */
+.vc { --f-bg: #F7F7F7; --f-bd: #EBEBEB; --f-bg-h: #F2F2F2; --f-bd-h: #DCDCDC; --f-bg-f: #FFFFFF; --f-bd-f: var(--text-muted); --f-bg-d: #FAFAFA; --f-bd-d: #F0F0F0; }
+[data-theme="dark"] .vc { --f-bg: #141414; --f-bd: #1F1F1F; --f-bg-h: #181818; --f-bd-h: #2B2B2B; --f-bg-f: #111111; --f-bd-f: var(--text-muted); --f-bg-d: #0F0F0F; --f-bd-d: #171717; }
+
+/* D — Camadas: cartões sem borda, campo um tom acima do que estiver atrás */
+.vd { --f-bg: #F2F2F2; --f-bd: transparent; --f-bg-h: #EBEBEB; --f-bd-h: transparent; --f-bg-f: #F2F2F2; --f-bd-f: var(--text-muted); --f-bg-d: #F7F7F7; --f-bd-d: transparent; }
+.vd .inst-row, .vd .panel { background: #F7F7F7; border-color: transparent; }
+.vd .inst-row .input, .vd .panel .input { --f-bg: #FFFFFF; --f-bg-h: #FCFCFC; --f-bg-f: #FFFFFF; }
+[data-theme="dark"] .vd { --f-bg: #171717; --f-bg-h: #1E1E1E; --f-bg-f: #171717; --f-bg-d: #121212; }
+[data-theme="dark"] .vd .inst-row, [data-theme="dark"] .vd .panel { background: #131313; }
+[data-theme="dark"] .vd .inst-row .input, [data-theme="dark"] .vd .panel .input { --f-bg: #1F1F1F; --f-bg-h: #262626; --f-bg-f: #1F1F1F; }
+
+/* E — Sublinhado: só uma linha embaixo; área de texto e botão ficam preenchidos */
+.ve { --f-bg: transparent; --f-bd: transparent; --f-bg-h: transparent; --f-bd-h: transparent; --f-bg-f: transparent; --f-bd-f: transparent; --f-bg-d: transparent; --f-bd-d: transparent; }
+.ve .input { border-radius: 0; border-bottom-color: var(--border); padding-left: 0; padding-right: 0; }
+.ve .input:hover, .ve .input.is-hover { border-bottom-color: var(--border-strong); }
+.ve .input:focus, .ve .input.is-focus, .ve .select-trigger[aria-expanded="true"] { border-bottom-color: var(--text); }
+.ve .input:disabled { border-bottom-style: dashed; border-bottom-color: var(--border); }
+.ve .input.is-error { border-color: transparent; border-bottom-color: var(--danger); }
+.ve textarea.input { border-radius: var(--r-sm); padding: var(--s2) var(--s3); background: #F2F2F2; border-color: transparent; }
+.ve textarea.input:focus, .ve textarea.input.is-focus { border-color: var(--text-muted); }
+.ve .btn-secondary { background: #F2F2F2; border-color: transparent; }
+.ve .btn-secondary:hover, .ve .btn-secondary.is-hover { background: #EBEBEB; }
+[data-theme="dark"] .ve textarea.input, [data-theme="dark"] .ve .btn-secondary { background: #1A1A1A; }
+[data-theme="dark"] .ve .btn-secondary:hover, [data-theme="dark"] .ve .btn-secondary.is-hover { background: #212121; }
+</style>
+</head>
+<body>
+<header class="chrome">
+  <strong>Campos e botões</strong>
+  <nav aria-label="Variantes" id="jump"></nav>
+  <span class="spacer"></span>
+  <div class="seg" role="group" aria-label="Tema">
+    <button type="button" data-theme-set="light">Claro</button>
+    <button type="button" data-theme-set="dark">Escuro</button>
+  </div>
+</header>
+<main class="page" id="page"></main>
+
+<script>
+const VARIANTS = [
+  { k: 'a', name: 'A. Atual', desc: 'Como está hoje: fundo da superfície e borda forte (#666 no escuro, #8C8C8C no claro). Referência para comparar.' },
+  { k: 'b', name: 'B. Preenchido, sem borda', desc: 'Campo é um bloco cinza um tom acima do fundo, sem borda. Hover clareia um pouco; foco ganha uma borda fina em cinza médio, sem anel branco. Botão secundário vira o mesmo bloco.' },
+  { k: 'c', name: 'C. Tonal com contorno sutil', desc: 'Fundo levemente acima do fundo da página e um contorno quase do mesmo tom, só para dar acabamento. Foco escurece o fundo e acende o contorno.' },
+  { k: 'd', name: 'D. Camadas', desc: 'Some a borda de tudo, inclusive dos cartões de instância e dos painéis. Cada camada é um tom: página, cartão, campo. O campo sempre fica um passo acima do que estiver atrás dele.' },
+  { k: 'e', name: 'E. Sublinhado', desc: 'Sem caixa: só uma linha fina embaixo, que escurece no hover e acende no foco. A área do prompt e o botão continuam preenchidos, porque uma linha só não segura um bloco de texto.' },
+];
+
+const I = {
+  chev: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>',
+  grip: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4h6M5 8h6M5 12h6"/></svg>',
+  x: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+};
+const sel = (v, extra = '', attrs = '') => `<button type="button" class="input select-trigger ${extra}" ${attrs}><span class="select-value">${v}</span>${I.chev}</button>`;
+const instRow = (tool, model, effort, mode, iso, isoCls = '') => `
+  <div class="inst-row">
+    <button type="button" class="drag-handle" aria-label="Reordenar">${I.grip}</button>
+    ${sel(tool)}
+    <input class="input" type="text" value="${model}" aria-label="Modelo">
+    ${sel(effort)}
+    ${sel(mode)}
+    <span class="iso ${isoCls}">${iso}</span>
+    <button type="button" class="btn btn-text btn-icon" aria-label="Remover">${I.x}</button>
+  </div>`;
+
+function block(v) {
+  return `
+  <section class="variant v v${v.k}" id="v-${v.k}">
+    <header><h2>${v.name}</h2><p>${v.desc}</p></header>
+    <div class="mock">
+      <h1>Novo benchmark</h1>
+      <div class="stack">
+        <div class="lib-row">
+          <div class="field"><label>Biblioteca</label>${sel('Prompt livre')}</div>
+        </div>
+        <div class="field">
+          <label for="p-${v.k}">Prompt</label>
+          <textarea class="input" id="p-${v.k}" rows="5" placeholder="Construa uma landing page para uma cafeteria artesanal chamada Grão Norte."></textarea>
+          <span class="hint">Enviado sem alteração para todas as instâncias.</span>
+        </div>
+      </div>
+      <div class="stack">
+        <div class="section-head">
+          <h2>Instâncias</h2>
+          <div class="row">
+            <button type="button" class="btn btn-text">Variar modos</button>
+            <button type="button" class="btn btn-secondary">Adicionar instância</button>
+          </div>
+        </div>
+        <div class="inst-head" aria-hidden="true"><span></span><span>Ferramenta</span><span>Modelo</span><span>Esforço</span><span>Modo</span><span>Isolamento</span><span></span></div>
+        <div class="inst-list">
+          ${instRow('Claude Code', 'claude-opus-5-5', 'Alto', 'Só o modelo', 'Verificável')}
+          ${instRow('Codex', 'gpt-5.2-codex', 'Médio', 'Com skills', 'Parcial', 'partial')}
+        </div>
+      </div>
+      <div class="grid2">
+        <section class="panel panel-mini">
+          <div class="panel-head"><h2>Padronização</h2></div>
+          <div class="settings">
+            <span class="label">Permissões</span>${sel('Total, sem bloqueios (recomendado)')}
+            <span class="label">Tempo limite (min)</span><input class="input" type="number" value="20" aria-label="Tempo limite">
+            <span class="label">Execução</span>${sel('Paralela, todas juntas')}
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Estados</h2></div>
+          <div class="stack-sm">
+            <div class="states" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+              <div><div class="cap">Repouso</div>${sel('Claude Code')}</div>
+              <div><div class="cap">Hover</div>${sel('Claude Code', 'is-hover')}</div>
+              <div><div class="cap">Foco</div><input class="input is-focus" type="text" value="claude-opus-5-5" aria-label="Foco"></div>
+              <div><div class="cap">Desabilitado</div>${sel('Livre', '', 'disabled')}</div>
+              <div><div class="cap">Erro</div><input class="input is-error" type="text" value="modelo-inexistente" aria-label="Erro"></div>
+              <div><div class="cap">Botão secundário em hover</div><button type="button" class="btn btn-secondary is-hover" style="width:100%">Adicionar instância</button></div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="form-foot"><button type="button" class="btn btn-primary">Rodar benchmark</button></div>
+    </div>
+  </section>`;
+}
+
+document.getElementById('page').innerHTML = VARIANTS.map(block).join('');
+document.getElementById('jump').innerHTML = VARIANTS.map((v) => `<a class="btn btn-text" href="#v-${v.k}">${v.name.split('.')[0]}</a>`).join('');
+
+const root = document.documentElement;
+function setTheme(t) {
+  root.dataset.theme = t;
+  document.querySelectorAll('[data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === t)));
+  try { localStorage.setItem('mm-campos-theme', t); } catch {}
+}
+let saved = null; try { saved = localStorage.getItem('mm-campos-theme'); } catch {}
+setTheme(new URLSearchParams(location.search).get('theme') || saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+document.querySelectorAll('[data-theme-set]').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.themeSet)));
+// Selects aqui são estáticos: o clique só simula o estado aberto (foco), para ver a borda de foco.
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('.select-trigger');
+  document.querySelectorAll('.select-trigger[aria-expanded="true"]').forEach((b) => b !== t && b.setAttribute('aria-expanded', 'false'));
+  if (t) t.setAttribute('aria-expanded', String(t.getAttribute('aria-expanded') !== 'true'));
+});
+</script>
+</body>
+</html>
