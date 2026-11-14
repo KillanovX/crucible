@@ -961,11 +961,19 @@ $('#shareGo').onclick = async () => {
   try {
     const s = await api(`/api/runs/${currentRun.id}/share`, { method: 'POST', body: { blind: $('input[name="shareType"]:checked').value === 'blind', includeLogs: $('#shareLogs').checked, publish: via() === 'link', days: Number($('#shareDays').value) } });
     await refreshRun();
-    if (s.url) { $('#shareResult').innerHTML = `Link: <a href="${esc(s.url)}" target="_blank" rel="noopener" class="num">${esc(s.url)}</a>`; navigator.clipboard?.writeText(s.url); }
+    if (s.url) {
+      $('#shareResult').innerHTML = `Link gerado<button type="button" class="share-link" data-copy-link="${esc(s.url)}"><span class="url">${esc(s.url)}</span><span class="note">Clique para copiar</span></button>`;
+      navigator.clipboard?.writeText(s.url).then(() => { const n = $('#shareResult .note'); if (n) n.textContent = 'Copiado'; }).catch(() => {});
+    }
     else { $('#shareResult').innerHTML = `Pacote criado: <span class="num">${esc(s.file || s.folder)}</span>`; api('/api/shares/open', { method: 'POST', body: { name: s.file || s.folder } }); }
   } catch (e) { $('#shareResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`; }
   finally { btn.disabled = false; btn.textContent = 'Gerar pacote'; }
 };
+$('#shareResult').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-copy-link]'); if (!b) return;
+  const n = b.querySelector('.note');
+  try { await navigator.clipboard.writeText(b.dataset.copyLink); n.textContent = 'Copiado'; } catch { n.textContent = 'Não foi possível copiar. Selecione e copie manualmente.'; }
+});
 $('#shareList').addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) api('/api/shares/open', { method: 'POST', body: { name: b.dataset.open } }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#shareModal').classList.add('hidden'); });
 
