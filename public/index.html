@@ -72,6 +72,8 @@
             </select>
             <label class="label" for="timeoutMin">Tempo limite (min)</label>
             <input id="timeoutMin" type="number" min="1" max="240" value="20">
+            <label class="label" for="repeats">Repetições por instância</label>
+            <input id="repeats" type="number" min="1" max="10" value="1">
             <label class="label" for="schedule">Execução</label>
             <select id="schedule">
               <option value="parallel">Paralela, todas juntas</option>
@@ -121,6 +123,10 @@
         <div class="panel-head"><h2>Prompt enviado</h2></div>
         <pre class="prompt-text prompt-open" id="runPromptText"></pre>
       </section>
+      <section class="panel hidden" id="repeatsPanel">
+        <div class="panel-head"><h2>Repetições</h2><span class="t-small c3" id="repeatsNote"></span></div>
+        <div class="table-wrap"><table id="repeatsTable"></table></div>
+      </section>
       <div id="cards" class="cards"></div>
       <section class="panel">
         <div class="panel-head"><h2>Comparativo</h2></div>
@@ -142,11 +148,21 @@
         <input id="hSearch" type="search" placeholder="Buscar prompt ou modelo" aria-label="Buscar" style="width: 240px">
         <select id="hProvider" aria-label="Ferramenta" style="width: 200px"><option value="">Todas as ferramentas</option></select>
         <select id="hPrompt" aria-label="Prompt" style="width: 260px"><option value="">Todos os prompts</option></select>
+        <select id="hCategory" aria-label="Tipo de prompt" style="width: 200px"><option value="">Todos os tipos</option></select>
         <select id="hPeriod" aria-label="Período" style="width: 160px">
           <option value="">Todo o período</option><option value="1">Hoje</option><option value="7">7 dias</option><option value="30">30 dias</option>
         </select>
       </div>
       <section class="metrics" id="hTiles" aria-label="Totais"></section>
+      <section class="panel">
+        <div class="panel-head"><h2>Ranking</h2>
+          <select id="hRankBy" aria-label="Ordenar ranking por" style="width: 220px">
+            <option value="score">Nota média</option><option value="check">Checklist médio</option>
+            <option value="cost">Menor custo médio</option><option value="time">Menor tempo médio</option>
+          </select>
+        </div>
+        <div class="table-wrap"><table id="hRank"></table></div>
+      </section>
       <section class="panel"><div class="panel-head"><h2>Por modelo</h2></div><div class="table-wrap"><table id="hByModel"></table></div></section>
       <section class="panel"><div class="panel-head"><h2>Cota do Claude por benchmark</h2></div><div class="table-wrap"><table id="hQuota"></table></div></section>
       <section class="panel"><div class="panel-head"><h2>Todas as instâncias</h2></div><div class="table-wrap"><table id="hRows"></table></div></section>

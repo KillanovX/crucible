@@ -375,6 +375,7 @@ async function createRun({ prompt, rules, instances, settings, promptId }) {
     timeoutMin: Math.max(1, Math.min(240, Number(settings?.timeoutMin) || 20)),
     schedule: settings?.schedule === 'sequential' ? 'sequential' : 'parallel',
     measureQuota: settings?.measureQuota !== false,
+    repeats: Math.max(1, Math.min(10, Math.round(Number(settings?.repeats)) || 1)),
   };
 
   const versions = {};
@@ -384,17 +385,24 @@ async function createRun({ prompt, rules, instances, settings, promptId }) {
   }
 
   const used = new Set();
-  const built = instances.map((i) => {
+  // Repetições: cada instância vira N execuções independentes (pasta própria), ligadas por `group`.
+  const expanded = instances.flatMap((i, gi) => Array.from({ length: s.repeats }, (_, k) => ({ ...i, gi, rep: k + 1 })));
+  const usedGroups = new Set(), groupById = new Map();
+  const built = expanded.map((i) => {
     const p = providers[i.provider];
     const mode = MODES.includes(i.mode) ? i.mode : 'pure';
     const skills = mode === 'skills' ? (i.skills || []).filter((x) => resolveSkill(x)) : [];
     const modeTag = mode === 'skills' ? `skills-${skills.map((x) => x.split('::')[1]).join('+')}` : mode;
     let iid = slug(`${i.provider}--${i.model || 'default'}--${i.effort || 'default'}--${modeTag}`, 90);
-    const base = iid; for (let n = 2; used.has(iid); n++) iid = `${base}-${n}`;
+    const base = iid;
+    // `group` identifica a configuração (mesmo modelo/esforço/modo/skills); as repetições dividem o mesmo group.
+    if (!groupById.has(i.gi)) { let g = base; for (let n = 2; usedGroups.has(g); n++) g = `${base}-${n}`; usedGroups.add(g); groupById.set(i.gi, g); }
+    const group = groupById.get(i.gi);
+    iid = s.repeats > 1 ? `${group}-r${i.rep}` : group;
     used.add(iid);
     const modelLabel = p.models?.find((m) => m.id === i.model)?.label || i.model || 'default';
     return {
-      id: iid, provider: i.provider, providerLabel: p.label, model: i.model || '', modelLabel, effort: i.effort || '',
+      id: iid, group, rep: i.rep, repTotal: s.repeats, provider: i.provider, providerLabel: p.label, model: i.model || '', modelLabel, effort: i.effort || '',
       mode, skills, isolation: mode === 'full' ? 'none' : (p.isolation?.[mode] || 'partial'), isolationVerified: false, leaks: [],
       cliVersion: versions[i.provider], status: 'queued',
       ...(p.billing ? { billing: p.billing } : {}), // agy: cota de assinatura, não cobrança por token
@@ -813,7 +821,7 @@ function historyRows() {
         runId: r.id, createdAt: r.createdAt, prompt: r.prompt.slice(0, 160), schedule: r.settings?.schedule, permissions: r.settings?.permissions,
         id: i.id, provider: i.provider, providerLabel: i.providerLabel, model: i.model, modelLabel: i.modelLabel, effort: i.effort, mode: i.mode,
         skills: i.skills, status: i.status, durationMs: i.durationMs, turns: i.turns, usage: i.usage, tokensIn: i.tokensIn, tokensOut: i.tokensOut,
-        costUsd: i.costUsd, costEstimate: i.costEstimate, billing: i.billing, quotaStart: i.quotaStart, score: i.score, askedQuestion: i.askedQuestion,
+        costUsd: i.costUsd, costEstimate: i.costEstimate, billing: i.billing, quotaStart: i.quotaStart, score: i.score, askedQuestion: i.askedQuestion, group: i.group, rep: i.rep, category: r.promptRef?.category,
         promptTitle: r.promptRef?.title, runName: r.name, checkScore: i.checkScore, checkTotal: r.promptRef?.checklist?.length,
         type: r.promptRef?.type || null, verifyPassed: i.verify?.status === 'done' ? i.verify.passed : null, verifyTotal: i.verify?.status === 'done' ? i.verify.total : null,
         leaks: i.leaks?.length || 0, isolation: i.isolation, cliVersion: i.cliVersion,
