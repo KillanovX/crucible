@@ -17,7 +17,10 @@
   const cost = (m) => (m.costUsd != null ? fmtUsd(m.costUsd) : m.costEstimate != null ? '~' + fmtUsd(m.costEstimate) : '—');
   const fileUrl = (it, p) => `resultados/${encodeURIComponent(it.key)}/${p.split('/').map(encodeURIComponent).join('/')}`;
   // Textos vêm embutidos no data.js (no zip aberto via file:// o fetch é bloqueado); o fetch fica de reserva.
-  const getText = (it) => (p) => (it.texts && p in it.texts ? Promise.resolve(it.texts[p]) : fetch(fileUrl(it, p)).then((r) => r.text()));
+  // Em file:// o fetch sempre falha; o preview então oferece abrir o arquivo em outra aba.
+  const getText = (it) => (p) => (it.texts && p in it.texts ? Promise.resolve(it.texts[p])
+    : location.protocol === 'file:' ? Promise.reject(new Error('não embutido'))
+    : fetch(fileUrl(it, p)).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); }));
   const withPreview = () => D.items.filter((i) => O.viewsOf(i).length);
   const anyVerify = D.items.some((i) => i.verify);
 

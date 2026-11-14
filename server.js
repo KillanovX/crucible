@@ -859,11 +859,42 @@ function copyResult(src, dst) {
     },
   });
 }
+// Textos (CSV, JSON, MD, SQL...) embutidos no data.js: no pacote aberto via file:// a página não consegue ler arquivos com fetch.
+// Tabela: só as linhas que o preview mostra, com o total real. Demais: até TEXT_FILE_MAX por arquivo. Orçamento por instância
+// para o data.js não crescer sem limite; o que não couber é marcado e o preview oferece abrir o arquivo em outra aba.
+const TABLE_ROWS = 1000, TEXT_FILE_MAX = 400 * 1024, TEXT_INST_MAX = 3 * 1024 * 1024;
+function embedTexts(dir, outputs) {
+  const texts = {}, textMeta = {};
+  let budget = TEXT_INST_MAX;
+  for (const o of outputs.filter((x) => ['table', 'data', 'text'].includes(x.kind))) {
+    let t; try { t = fs.readFileSync(path.join(dir, o.path), 'utf8'); } catch { continue; }
+    const meta = {};
+    if (o.kind === 'table') {
+      const lines = t.split(/\r?\n/);
+      let seen = 0, cut = -1;
+      for (let k = 0; k < lines.length; k++) if (lines[k].trim() && ++seen === TABLE_ROWS + 1) cut = k;
+      meta.rows = Math.max(0, seen - 1);
+      if (cut >= 0) { t = lines.slice(0, cut + 1).join('\n'); meta.partial = true; }
+    }
+    if (t.length > TEXT_FILE_MAX) { const nl = t.lastIndexOf('\n', TEXT_FILE_MAX); t = t.slice(0, nl > 0 ? nl : TEXT_FILE_MAX); meta.partial = true; }
+    const bytes = Buffer.byteLength(t);
+    if (bytes > budget) { textMeta[o.path] = { skipped: true }; continue; }
+    budget -= bytes;
+    texts[o.path] = t;
+    if (meta.partial || o.kind === 'table') textMeta[o.path] = meta;
+  }
+  return { texts, textMeta };
+}
 function zipDir(dir, zipPath) {
-  return new Promise((resolve) => {
-    // tar do Windows 10+ (bsdtar) cria .zip com -a; em outros sistemas usa zip.
-    const [cmd, args] = IS_WIN ? ['tar', ['-a', '-c', '-f', zipPath, '-C', dir, '.']] : ['zip', ['-qr', zipPath, '.']];
-    execFile(cmd, args, { cwd: dir, windowsHide: true }, (err) => resolve(!err && fs.existsSync(zipPath)));
+  return new Promise((resolve, reject) => {
+    // tar do Windows 10+ (bsdtar) cria .zip com -a; em outros sistemas usa zip. Caminho absoluto no Windows: iniciado pelo Git Bash,
+    // o PATH acha antes o GNU tar do Git, que não cria zip e lê "C:" como host remoto.
+    const winTar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    const [cmd, args] = IS_WIN ? [winTar, ['-a', '-c', '-f', zipPath, '-C', dir, '.']] : ['zip', ['-qr', zipPath, '.']];
+    execFile(cmd, args, { cwd: dir, windowsHide: true }, (err, _out, stderr) => {
+      if (!err && fs.existsSync(zipPath)) return resolve();
+      reject(new Error(`não foi possível criar o zip (${String(stderr || err?.message || '').trim().split('\n')[0] || 'arquivo não gerado'})`));
+    });
   });
 }
 const cloud = require('./cloudflare-publish');
@@ -898,14 +929,11 @@ async function createShare(run, { blind, includeLogs, publish, days }) {
     if (fs.existsSync(src)) copyResult(src, dst); else fs.mkdirSync(dst, { recursive: true });
     // Saídas visualizáveis + textos embutidos (no pacote zip, aberto via file://, a página não consegue ler CSV/JSON com fetch).
     const outputs = (inst.outputs || []).filter((o) => fs.existsSync(path.join(dst, o.path)));
-    const texts = {};
-    for (const o of outputs.filter((x) => ['table', 'data', 'text'].includes(x.kind)).slice(0, 12)) {
-      try { const b = fs.readFileSync(path.join(dst, o.path)); texts[o.path] = b.slice(0, 96 * 1024).toString('utf8'); } catch {}
-    }
+    const { texts, textMeta } = embedTexts(dst, outputs);
     const v = inst.verify?.status === 'done' ? { passed: inst.verify.passed, total: inst.verify.total, checks: inst.verify.checks } : null;
     const item = {
       key, label: blind ? `Modelo ${String.fromCharCode(65 + k)}` : `${inst.modelLabel}${inst.effort ? ' · ' + inst.effort : ''}`, entry: inst.entry || null, ok: inst.status === 'done',
-      preview: inst.preview || (inst.entry ? { kind: 'html', path: inst.entry } : null), outputs, texts, verify: v,
+      preview: inst.preview || (inst.entry ? { kind: 'html', path: inst.entry } : null), outputs, texts, textMeta, verify: v,
     };
     if (blind) return item;
     let hasLog = false;
@@ -950,7 +978,9 @@ async function createShare(run, { blind, includeLogs, publish, days }) {
     url = `${base}/s/${shareId}/`;
   } else {
     const zipName = `${folder}.zip`;
-    file = (await zipDir(dir, path.join(SHARES_DIR, zipName))) ? zipName : null;
+    try { await zipDir(dir, path.join(SHARES_DIR, zipName)); }
+    catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
+    file = zipName;
   }
   const share = { id: shareId, blind, includeLogs: !blind && !!includeLogs, createdAt: data.sharedAt, folder, file, url, expiresAt, mapping };
   run.shares = [...(run.shares || []), share];
@@ -1029,7 +1059,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const share = await createShare(run, { blind: body.blind !== false, includeLogs: !!body.includeLogs, publish: body.publish === true, days: Math.max(0, Math.min(365, Number(body.days ?? 7) || 0)) });
         return send(res, 200, share);
-      } catch (e) { return send(res, 500, { error: `Falha ao publicar: ${e.message}` }); }
+      } catch (e) { return send(res, 500, { error: `${body.publish === true ? 'Falha ao publicar' : 'Falha ao gerar o pacote'}: ${e.message}` }); }
     }
     if (p === '/api/shares/open' && req.method === 'POST') {
       const body = await readBody(req);

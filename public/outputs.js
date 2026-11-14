@@ -91,15 +91,20 @@
     const t = kind === 'data' ? prettyJson(text) : text;
     return `<pre class="thumb-text">${esc(t.split('\n').slice(0, 24).join('\n'))}</pre>`;
   }
-  function textStage(kind, text) {
+  // meta (pacote compartilhado): { rows: total real de linhas da tabela, partial: o texto embutido é só o começo do arquivo }.
+  const ICON_EXT = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 3h4v4M13 3L7.5 8.5M12 9.5V13H3V4h3.5"/></svg>';
+  // Linha de aviso acima do conteúdo, com a ação de abrir o arquivo inteiro como botão de texto.
+  const docNote = (msg, url, label) => `<div class="doc-note"><p class="c3 t-small">${msg}</p>${url ? `<a class="btn btn-text" href="${esc(url)}" target="_blank" rel="noopener">${ICON_EXT}${label}</a>` : ''}</div>`;
+  function textStage(kind, text, meta = {}, url) {
     if (kind === 'table') {
-      const total = Math.max(0, countLines(text) - 1), shown = Math.min(total, 1000);
-      return `<div class="doc-stage"><p class="c3 t-small">${shown < total ? `Mostrando ${shown} de ${total} linhas.` : `${total} linhas.`}</p><div class="table-wrap">${tableHtml(text, 1000, false)}</div></div>`;
+      const total = meta.rows ?? Math.max(0, countLines(text) - 1), shown = Math.min(total, 1000);
+      return `<div class="doc-stage">${shown < total ? docNote(`Mostrando ${shown} de ${total} linhas.`, url, 'Abrir o arquivo completo') : `<p class="c3 t-small">${total} linhas.</p>`}<div class="table-wrap">${tableHtml(text, 1000, false)}</div></div>`;
     }
-    const jt = kind === 'data' && jsonRows(text);
-    if (jt) return `<div class="doc-stage"><p class="c3 t-small">${jt.rows.length} objetos. O JSON completo abre em outra aba.</p><div class="table-wrap">${jsonTableHtml(jt, 1000, false)}</div></div>`;
-    const t = kind === 'data' ? prettyJson(text) : text;
-    return `<div class="doc-stage"><pre class="doc-pre">${esc(t.length > 400000 ? t.slice(0, 400000) + '\n…' : t)}</pre></div>`;
+    const note = meta.partial ? docNote('Mostrando o começo do arquivo.', url, 'Abrir o arquivo completo') : '';
+    const jt = kind === 'data' && !meta.partial && jsonRows(text);
+    if (jt) return `<div class="doc-stage">${docNote(`${jt.rows.length} objetos.`, url, 'Abrir o JSON completo')}<div class="table-wrap">${jsonTableHtml(jt, 1000, false)}</div></div>`;
+    const t = kind === 'data' && !meta.partial ? prettyJson(text) : text;
+    return `<div class="doc-stage">${note}<pre class="doc-pre">${esc(t.length > 400000 ? t.slice(0, 400000) + '\n…' : t)}</pre></div>`;
   }
 
   // ---------- miniatura ----------
@@ -118,7 +123,7 @@
   function hydrate(root, getText) {
     for (const el of root.querySelectorAll('[data-text-path]:not([data-hydrated])')) {
       el.dataset.hydrated = '1';
-      getText(el.dataset.textPath).then((t) => { el.outerHTML = textThumb(el.dataset.textKind, t); }).catch(() => { el.textContent = 'Não foi possível ler o arquivo.'; });
+      getText(el.dataset.textPath).then((t) => { el.outerHTML = textThumb(el.dataset.textKind, t); }).catch(() => { el.textContent = 'Não foi possível mostrar o arquivo aqui.'; });
     }
   }
 
@@ -134,8 +139,8 @@
     if (view.kind === 'image') { el.innerHTML = `<div class="media-stage"><img src="${esc(url)}" alt="${esc(view.path)}"></div>`; return; }
     if (view.kind === 'video') { el.innerHTML = `<div class="media-stage"><video src="${esc(url)}" controls autoplay loop muted playsinline></video></div>`; return; }
     el.innerHTML = '<div class="doc-stage"><p class="c3">Carregando…</p></div>';
-    try { const t = await getText(view.path); if (el._mmToken === token) el.innerHTML = textStage(view.kind, t); }
-    catch { if (el._mmToken === token) el.innerHTML = '<div class="doc-stage"><p class="text-danger">Não foi possível ler o arquivo.</p></div>'; }
+    try { const t = await getText(view.path); if (el._mmToken === token) el.innerHTML = textStage(view.kind, t, item.textMeta?.[view.path], url); }
+    catch { if (el._mmToken === token) el.innerHTML = `<div class="doc-stage">${docNote('Não foi possível mostrar o arquivo aqui.', url, 'Abrir em outra aba')}</div>`; }
   }
 
   window.MMOut = { KIND_LABEL, TEXT_KINDS, viewsOf, defaultView, sameView, thumbHtml, hydrate, renderStage, verifySummary, parseCsv, fmtSize };
