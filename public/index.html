@@ -202,7 +202,9 @@
   <!-- COMPARTILHAR -->
   <div id="shareModal" class="dialog-backdrop hidden">
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="shareTitle">
-      <div class="panel-head"><h2 id="shareTitle">Compartilhar benchmark</h2></div>
+      <div class="panel-head"><h2 id="shareTitle">Compartilhar benchmark</h2>
+        <button type="button" class="btn btn-text btn-icon" data-dialog-close aria-label="Fechar"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
       <div class="stack">
         <fieldset class="choice">
           <legend class="label">Tipo de pacote</legend>
@@ -235,13 +237,12 @@
         </div>
         <label class="check"><input type="checkbox" id="shareLogs" disabled> Incluir logs</label>
         <p class="hint">A página compartilhada é só para visualização. No pacote cego, os arquivos gerados podem ter pistas do modelo, como comentários no código.</p>
-        <p class="t-small" id="shareResult" role="status"></p>
       </div>
       <div class="form-foot" style="margin-top: var(--s6)">
-        <button type="button" class="btn btn-text" data-dialog-close>Fechar</button>
         <button type="button" class="btn btn-primary" id="shareGo">Gerar pacote</button>
       </div>
-      <div class="stack" style="margin-top: var(--s8)">
+      <p class="t-small share-result" id="shareResult" role="status"></p>
+      <div class="stack share-history">
         <h3>Pacotes gerados</h3>
         <ul id="shareList" class="share-list"></ul>
       </div>
