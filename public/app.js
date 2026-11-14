@@ -318,6 +318,7 @@ function markHistory() { $$('#history a').forEach((a) => { const on = a.dataset.
 const shortTitle = (t, n = 6) => { const w = t.trim().split(/\s+/); return w.slice(0, n).join(' ') + (w.length > n ? '…' : ''); };
 // Nome curto do benchmark: título do prompt da biblioteca (sem a categoria) ou as primeiras palavras do prompt livre.
 function runName(r, words = 6) {
+  if (r.name) return r.name; // nome escolhido pelo usuário
   const lib = r.promptRef?.title || r.title ||
     config?.prompts?.find((p) => p.prompt.trim().slice(0, 150) === (r.prompt || '').trim().slice(0, 150))?.title;
   return lib ? lib.replace(/^[^·]+·\s*/, '') : shortTitle(r.prompt || '', words);
@@ -474,16 +475,42 @@ function alertsText(i) {
   return a.length ? `<span class="text-warning">${a.join(', ')}</span>` : '<span class="c3">—</span>';
 }
 
+// Ordenação da tabela comparativa. Ciclo por coluna: crescente, decrescente, ordem original.
+const SORT_KEYS = {
+  tempo: { label: 'Tempo', get: (i) => i.durationMs },
+  entrada: { label: 'Entrada', get: (i) => i.tokensIn },
+  saida: { label: 'Saída', get: (i) => i.tokensOut },
+  custo: { label: 'Custo', get: (i) => costOf(i)?.v },
+  nota: { label: 'Nota', get: (i) => i.score },
+  turnos: { label: 'Turnos', get: (i) => i.turns },
+  arquivos: { label: 'Arquivos', get: (i) => i.fileCount },
+};
+let sortState = null; // { key, dir: 1 | -1 }
+function sortedRows(rows) {
+  if (!sortState) return rows;
+  const { key, dir } = sortState, get = SORT_KEYS[key].get;
+  const val = (i) => { const v = get(i); return typeof v === 'number' && Number.isFinite(v) ? v : null; };
+  // Valores vazios ficam sempre no fim, em qualquer direção. sort() é estável: empates mantêm a ordem original.
+  return [...rows].sort((a, b) => { const x = val(a), y = val(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x - y) * dir; });
+}
+const SORT_ICON = '<svg class="ico" viewBox="0 0 12 12" aria-hidden="true"><path d="__D__"/></svg>';
+function sortTh(key) {
+  const s = sortState?.key === key ? sortState.dir : 0;
+  const aria = s === 1 ? 'ascending' : s === -1 ? 'descending' : 'none';
+  const d = s === -1 ? 'M2.5 4.5L6 8l3.5-3.5' : 'M2.5 7.5L6 4l3.5 3.5'; // seta para baixo = decrescente; para cima = crescente
+  const next = s === 0 ? 'crescente' : s === 1 ? 'decrescente' : 'a ordem original';
+  return `<th class="r" aria-sort="${aria}"><button type="button" class="th-sort" data-sort="${key}" title="Ordenar: ${next}">${SORT_KEYS[key].label}${SORT_ICON.replace('__D__', d)}</button></th>`;
+}
 function renderCompare() {
-  const rows = orderedInstances();
+  const rows = sortedRows(orderedInstances());
   const blind = isBlind();
   const deltas = quotaDeltas(currentRun);
   const hasDelta = Object.keys(deltas).length > 0;
   const ckTotal = currentRun.promptRef?.checklist?.length;
   $('#compare').innerHTML = `<thead><tr>
       <th>Modelo</th>${blind ? '' : '<th>Ferramenta</th>'}<th>Modo</th><th>Status</th><th>Alertas</th>
-      ${ckTotal ? '<th class="r">Checklist</th>' : ''}<th class="r">Tempo</th><th class="r">Entrada</th><th class="r">Cache lido</th><th class="r">Saída</th><th class="r">Custo</th>${hasDelta ? '<th class="r">Cota 5h</th>' : ''}
-      <th class="r">Turnos</th><th class="r">Arquivos</th><th class="r">Nota</th><th>Isolamento</th>${blind ? '' : '<th>CLI</th>'}
+      ${ckTotal ? '<th class="r">Checklist</th>' : ''}${sortTh('tempo')}${sortTh('entrada')}<th class="r">Cache lido</th>${sortTh('saida')}${sortTh('custo')}${hasDelta ? '<th class="r">Cota 5h</th>' : ''}
+      ${sortTh('turnos')}${sortTh('arquivos')}${sortTh('nota')}<th>Isolamento</th>${blind ? '' : '<th>CLI</th>'}
     </tr></thead><tbody>${rows.map((i) => `<tr>
       <td class="strong">${esc(instTitle(i))}</td>
       ${blind ? '' : `<td>${esc(i.providerLabel)}</td>`}
@@ -496,6 +523,43 @@ function renderCompare() {
       ${blind ? '' : `<td class="c3">${esc(i.cliVersion || '')}</td>`}
     </tr>`).join('')}</tbody>`;
 }
+
+$('#compare').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sort]');
+  if (!b) return;
+  const key = b.dataset.sort;
+  sortState = sortState?.key !== key ? { key, dir: 1 } : sortState.dir === 1 ? { key, dir: -1 } : null;
+  renderCompare();
+  const wrap = $('#compare').parentElement, left = wrap.scrollLeft;
+  const again = $(`#compare [data-sort="${key}"]`); if (again) again.focus({ preventScroll: true }); // mantém o foco sem rolar a tabela
+  wrap.scrollLeft = left;
+});
+
+// Renomear o benchmark: edição no próprio título. Enter salva, Esc cancela, vazio volta ao nome padrão.
+$('#renameBtn').onclick = () => {
+  const h = $('#runTitle');
+  if ($('#renameInput')) return;
+  const input = document.createElement('input');
+  input.id = 'renameInput'; input.type = 'text'; input.className = 'rename-input'; input.maxLength = 80;
+  input.setAttribute('aria-label', 'Nome do benchmark');
+  input.value = runName(currentRun); input.placeholder = 'Nome do benchmark';
+  h.hidden = true; h.after(input); input.focus(); input.select();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return; done = true;
+    const name = input.value.replace(/\s+/g, ' ').trim();
+    input.remove(); h.hidden = false;
+    if (!save || name === runName(currentRun)) return;
+    try {
+      const r = await api(`/api/runs/${currentRun.id}/rename`, { method: 'POST', body: { name } });
+      if (r.name) currentRun.name = r.name; else delete currentRun.name;
+      h.textContent = runName(currentRun);
+      loadHistory();
+    } catch (e) { alert(`Não foi possível renomear: ${e.message}`); }
+  };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } });
+  input.addEventListener('blur', () => finish(true));
+};
 
 $('#cards').addEventListener('click', async (e) => {
   const btn = e.target.closest('[data-act]');
@@ -611,7 +675,7 @@ function renderHistory() {
 
   $('#hRows').innerHTML = `<thead><tr><th>Data</th><th>Prompt</th><th>Ferramenta</th><th>Modelo</th><th>Esforço</th><th>Modo</th><th>Status</th><th>Alertas</th>
     <th class="r">Tempo</th><th class="r">Entrada</th><th class="r">Cache lido</th><th class="r">Saída</th><th class="r">Custo</th><th class="r">Cota 5h no início</th><th class="r">Checklist</th><th class="r">Nota</th></tr></thead><tbody>` +
-    (rows.map((r) => `<tr><td class="c2">${esc(fmtDateTime(r.createdAt))}</td><td><a href="#/run/${r.runId}">${esc(runName({ title: r.promptTitle, prompt: r.prompt }))}</a></td>
+    (rows.map((r) => `<tr><td class="c2">${esc(fmtDateTime(r.createdAt))}</td><td><a href="#/run/${r.runId}">${esc(runName({ name: r.runName, title: r.promptTitle, prompt: r.prompt }))}</a></td>
       <td>${esc(r.providerLabel)}</td><td class="strong">${esc(r.modelLabel)}</td><td class="c2">${esc(r.effort || '—')}</td><td class="c2">${MODE_LABEL[r.mode]}</td>
       <td>${statusHtml(r.status)}</td><td>${r.askedQuestion ? '<span class="text-warning">perguntou</span>' : '<span class="c3">—</span>'}</td>
       <td class="r">${fmtDur(r.durationMs)}</td><td class="r">${fmtTok(r.tokensIn)}</td><td class="r">${fmtTok(r.usage?.cacheRead)}</td><td class="r">${fmtTok(r.tokensOut)}</td>

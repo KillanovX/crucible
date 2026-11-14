@@ -46,10 +46,39 @@
   scaleThumbs();
   window.addEventListener('resize', scaleThumbs);
 
+  // Comparativo ordenável (só no pacote identificado). Ciclo por coluna: crescente, decrescente, ordem original.
+  const SORT = {
+    tempo: ['Tempo', (m) => m.durationMs], entrada: ['Entrada', (m) => m.tokensIn], saida: ['Saída', (m) => m.tokensOut],
+    custo: ['Custo', (m) => (m.costUsd != null ? m.costUsd : m.costEstimate)], turnos: ['Turnos', (m) => m.turns], arquivos: ['Arquivos', (m) => m.fileCount],
+  };
+  let sort = null;
+  const sortTh = (key) => {
+    const s = sort?.key === key ? sort.dir : 0;
+    const d = s === -1 ? 'M2.5 4.5L6 8l3.5-3.5' : 'M2.5 7.5L6 4l3.5 3.5';
+    return `<th class="r" aria-sort="${s === 1 ? 'ascending' : s === -1 ? 'descending' : 'none'}"><button type="button" class="th-sort" data-sort="${key}">${SORT[key][0]}<svg class="ico" viewBox="0 0 12 12" aria-hidden="true"><path d="${d}"/></svg></button></th>`;
+  };
+  function renderCompare() {
+    let rows = D.items;
+    if (sort) {
+      const get = SORT[sort.key][1], val = (it) => { const v = get(it.metrics || {}); return typeof v === 'number' && Number.isFinite(v) ? v : null; };
+      rows = [...rows].sort((a, b) => { const x = val(a), y = val(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x - y) * sort.dir; });
+    }
+    $('#compare').innerHTML = `<thead><tr><th>Modelo</th><th>Ferramenta e modo</th>${sortTh('tempo')}${sortTh('entrada')}${sortTh('saida')}${sortTh('custo')}${sortTh('turnos')}${sortTh('arquivos')}</tr></thead><tbody>` +
+      rows.map((it) => { const m = it.metrics || {}; return `<tr><td class="strong">${esc(it.label)}</td><td class="c2">${esc(it.sub || '')}</td><td class="r">${fmtDur(m.durationMs)}</td><td class="r">${fmtTok(m.tokensIn)}</td><td class="r">${fmtTok(m.tokensOut)}</td><td class="r">${cost(m)}</td><td class="r">${m.turns ?? '—'}</td><td class="r">${m.fileCount ?? '—'}</td></tr>`; }).join('') + '</tbody>';
+  }
   if (!D.blind) {
     $('#comparePanel').classList.remove('hidden');
-    $('#compare').innerHTML = '<thead><tr><th>Modelo</th><th>Ferramenta e modo</th><th class="r">Tempo</th><th class="r">Entrada</th><th class="r">Saída</th><th class="r">Custo</th></tr></thead><tbody>' +
-      D.items.map((it) => { const m = it.metrics || {}; return `<tr><td class="strong">${esc(it.label)}</td><td class="c2">${esc(it.sub || '')}</td><td class="r">${fmtDur(m.durationMs)}</td><td class="r">${fmtTok(m.tokensIn)}</td><td class="r">${fmtTok(m.tokensOut)}</td><td class="r">${cost(m)}</td></tr>`; }).join('') + '</tbody>';
+    renderCompare();
+    $('#compare').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-sort]');
+      if (!b) return;
+      const key = b.dataset.sort;
+      sort = sort?.key !== key ? { key, dir: 1 } : sort.dir === 1 ? { key, dir: -1 } : null;
+      const wrap = $('#compare').parentElement, left = wrap.scrollLeft;
+      renderCompare();
+      $(`#compare [data-sort="${key}"]`)?.focus({ preventScroll: true });
+      wrap.scrollLeft = left;
+    });
   }
 
   $('#cards').addEventListener('click', (e) => {

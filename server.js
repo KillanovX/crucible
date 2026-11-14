@@ -652,14 +652,14 @@ function historyRows() {
         id: i.id, provider: i.provider, providerLabel: i.providerLabel, model: i.model, modelLabel: i.modelLabel, effort: i.effort, mode: i.mode,
         skills: i.skills, status: i.status, durationMs: i.durationMs, turns: i.turns, usage: i.usage, tokensIn: i.tokensIn, tokensOut: i.tokensOut,
         costUsd: i.costUsd, costEstimate: i.costEstimate, billing: i.billing, quotaStart: i.quotaStart, score: i.score, askedQuestion: i.askedQuestion,
-        promptTitle: r.promptRef?.title, checkScore: i.checkScore, checkTotal: r.promptRef?.checklist?.length,
+        promptTitle: r.promptRef?.title, runName: r.name, checkScore: i.checkScore, checkTotal: r.promptRef?.checklist?.length,
         leaks: i.leaks?.length || 0, isolation: i.isolation, cliVersion: i.cliVersion,
       });
     }
   }
   return {
     rows,
-    runs: allRuns().map((r) => ({ id: r.id, createdAt: r.createdAt, prompt: r.prompt.slice(0, 160), quota: r.quota, probe: r.probe, schedule: r.settings?.schedule, count: r.instances.length })),
+    runs: allRuns().map((r) => ({ id: r.id, name: r.name, title: r.promptRef?.title, createdAt: r.createdAt, prompt: r.prompt.slice(0, 160), quota: r.quota, probe: r.probe, schedule: r.settings?.schedule, count: r.instances.length })),
   };
 }
 
@@ -671,6 +671,7 @@ const VIEWER_DIR = path.join(ROOT, 'share-viewer');
 fs.mkdirSync(SHARES_DIR, { recursive: true });
 const MODE_PT = { pure: 'Só o modelo', skills: 'Com skills', full: 'Livre' };
 function runDisplayName(run) {
+  if (run.name) return run.name;
   if (run.promptRef?.title) return run.promptRef.title.replace(/^[^·]+·\s*/, '');
   const w = run.prompt.trim().split(/\s+/);
   return w.slice(0, 6).join(' ') + (w.length > 6 ? '…' : '');
@@ -817,6 +818,15 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/cloud/setup' && req.method === 'POST') {
       try { return send(res, 200, await cloud.setup()); } catch (e) { return send(res, 500, { error: e.message }); }
     }
+    const rn = p.match(/^\/api\/runs\/([^/]+)\/rename$/);
+    if (rn && req.method === 'POST') {
+      const run = getRun(rn[1]);
+      if (!run) return send(res, 404, { error: 'Benchmark não encontrado' });
+      const name = String((await readBody(req)).name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      if (name) run.name = name; else delete run.name; // vazio volta ao nome padrão
+      saveRun(run);
+      return send(res, 200, { name: run.name || null });
+    }
     const rv = p.match(/^\/api\/runs\/([^/]+)\/shares\/([a-f0-9]{8})\/revoke$/);
     if (rv && req.method === 'POST') {
       const run = getRun(rv[1]);
@@ -843,7 +853,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/history') return send(res, 200, historyRows());
     if (p === '/api/runs' && req.method === 'GET') {
-      return send(res, 200, allRuns().map((r) => ({ id: r.id, title: r.promptRef?.title, prompt: r.prompt.slice(0, 200), createdAt: r.createdAt, instances: r.instances.map((i) => ({ id: i.id, status: i.status })) })));
+      return send(res, 200, allRuns().map((r) => ({ id: r.id, name: r.name, title: r.promptRef?.title, prompt: r.prompt.slice(0, 200), createdAt: r.createdAt, instances: r.instances.map((i) => ({ id: i.id, status: i.status })) })));
     }
     if (p === '/api/runs' && req.method === 'POST') {
       const body = await readBody(req);

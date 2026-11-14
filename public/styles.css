@@ -191,6 +191,14 @@ input[type="checkbox"]:focus-visible { box-shadow: var(--ring); }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: var(--small-size); line-height: var(--small-lh); }
 th { text-align: left; color: var(--text-muted); font-size: var(--caption-size); line-height: var(--caption-lh); font-weight: 500; padding: 0 var(--cell-x) var(--s2); border-bottom: var(--bw) solid var(--border-strong); white-space: nowrap; }
+/* Cabeçalho ordenável: botão sem borda dentro do th */
+.th-sort { display: inline-flex; align-items: center; gap: var(--s1); padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: var(--r-sm); transition: color var(--transition); }
+.th-sort:hover, th[aria-sort="ascending"] .th-sort, th[aria-sort="descending"] .th-sort { color: var(--text); }
+.th-sort .ico { width: 12px; height: 12px; }
+/* O ícone reserva o espaço (sem pular de largura) e só aparece no hover ou quando ordenado */
+th[aria-sort="none"] .th-sort .ico { opacity: 0; }
+th[aria-sort="none"] .th-sort:hover .ico { opacity: 1; color: var(--text-muted); }
+.rename-input { font-size: var(--h1-size); line-height: var(--h1-lh); font-weight: var(--h1-w); letter-spacing: var(--h1-ls); height: 40px; width: min(520px, 100%); }
 td { height: var(--row-h); padding: 0 var(--cell-x); border-bottom: var(--bw) solid var(--border); white-space: nowrap; }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: var(--elevated); }
