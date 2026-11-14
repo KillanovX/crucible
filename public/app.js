@@ -233,6 +233,27 @@ function renderNeutrality() {
 
 // ---------------- BIBLIOTECA DE PROMPTS ----------------
 function renderPromptLib() {
+  // Ranking: uma linha por configuração (ferramenta, modelo, esforço, modo, skills), agregando todos os benchmarks do filtro.
+  // Cada repetição conta como uma amostra, então o desvio mostra a instabilidade do modelo.
+  const rg = {};
+  for (const r of rows) (rg[`${r.provider}|${r.model}|${r.effort}|${r.mode}|${(r.skills || []).join('+')}`] ||= []).push(r);
+  const rankBy = $('#hRankBy').value;
+  const entries = Object.values(rg).map((g) => {
+    const fin = g.filter((r) => r.status === 'done');
+    return { g, n: g.length, ok: fin.length, score: stats(g.map((r) => r.score)), ck: stats(g.map((r) => ckFrac(r, r.checkTotal))),
+      cost: stats(fin.map((r) => costOf(r)?.v), 'low'), time: stats(fin.map((r) => r.durationMs), 'low'), prompts: new Set(g.map(promptKey)).size, est: fin.some((r) => costOf(r) && !costOf(r).exact) };
+  });
+  const key = { score: (e) => e.score?.mean, check: (e) => e.ck?.mean, cost: (e) => e.cost?.mean, time: (e) => e.time?.mean }[rankBy];
+  const dir = rankBy === 'cost' || rankBy === 'time' ? 1 : -1;
+  entries.sort((a, b) => { const x = key(a), y = key(b); if (x == null && y == null) return b.n - a.n; if (x == null) return 1; if (y == null) return -1; return (x - y) * dir || b.n - a.n; });
+  $('#hRank').innerHTML = `<thead><tr><th class="r">Posição</th><th>Modelo</th><th>Ferramenta</th><th>Modo</th><th class="r">Amostras</th><th class="r">Sucesso</th>
+    <th class="r">Nota</th><th class="r">Checklist</th><th class="r">Custo</th><th class="r">Tempo</th><th>Aviso</th></tr></thead><tbody>` +
+    (entries.map((e, idx) => { const r0 = e.g[0]; return `<tr><td class="r">${key(e) != null ? idx + 1 : '—'}</td>
+      <td class="strong">${esc(r0.modelLabel)}${r0.effort ? ` <span class="c3">${esc(r0.effort)}</span>` : ''}</td><td>${esc(r0.providerLabel)}</td><td class="c2">${MODE_LABEL[r0.mode]}</td>
+      <td class="r">${e.n}</td><td class="r">${e.ok}/${e.n}</td><td class="r">${fmtStat(e.score, fmtScore)}</td><td class="r">${fmtStat(e.ck, fmtPctN)}</td>
+      <td class="r">${e.cost && e.est ? '~' : ''}${fmtStat(e.cost, fmtUsd)}</td><td class="r">${fmtStat(e.time, (x) => fmtDur(x))}</td><td class="text-warning">${[e.n < 3 ? 'poucas amostras' : '', e.prompts > 1 ? `${e.prompts} prompts misturados` : ''].filter(Boolean).join(', ')}</td></tr>`; }).join('') ||
+      '<tr class="empty-row"><td colspan="11">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
+
   const groups = {};
   for (const p of config.prompts) (groups[p.category || 'Outros'] ||= []).push(p);
   $('#promptLib').innerHTML = '<option value="">Prompt livre</option>' + Object.entries(groups).map(([g, ps]) =>
@@ -265,7 +286,7 @@ async function submitRun() {
     prompt: $('#prompt').value,
     rules: $('#rules').value,
     instances: readInstances(),
-    settings: { permissions: $('#permissions').value, timeoutMin: Number($('#timeoutMin').value), schedule: $('#schedule').value, measureQuota: $('#measureQuota').checked },
+    settings: { permissions: $('#permissions').value, timeoutMin: Number($('#timeoutMin').value), schedule: $('#schedule').value, measureQuota: $('#measureQuota').checked, repeats: Math.max(1, Math.min(10, Math.round(Number($('#repeats').value)) || 1)) },
   };
   if (!body.prompt.trim()) return ($('#formError').textContent = 'Escreva um prompt.');
   if (!body.instances.length) return ($('#formError').textContent = 'Adicione ao menos uma instância.');
@@ -300,6 +321,7 @@ function showNew(prefill) {
     $('#timeoutMin').value = last.settings.timeoutMin || 20;
     $('#schedule').value = last.settings.schedule || 'parallel';
     $('#measureQuota').checked = last.settings.measureQuota !== false;
+    $('#repeats').value = last.settings.repeats || 1;
   }
   if (prefill || !$('#instances').children.length) {
     $('#instances').innerHTML = '';
@@ -331,7 +353,8 @@ function runName(r, words = 6) {
 }
 // Às cegas é opcional e começa desligado (chave nova: ignora o padrão antigo, que ligava sozinho).
 const isBlind = () => currentRun && store.get(`mm.blindOn.${currentRun.id}`, false);
-const instTitle = (i) => (isBlind() ? i.blindLabel : `${i.modelLabel}${i.effort ? ' · ' + i.effort : ''}`);
+const repTag = (i) => (i.repTotal > 1 ? ` #${i.rep}` : '');
+const instTitle = (i) => (isBlind() ? i.blindLabel : `${i.modelLabel}${i.effort ? ' · ' + i.effort : ''}${repTag(i)}`);
 const instSub = (i) => (isBlind() ? MODE_LABEL[i.mode] : `${i.providerLabel} · ${MODE_LABEL[i.mode]}${i.skills?.length ? ' (' + i.skills.map((s) => s.split('::')[1]).join(', ') + ')' : ''}`);
 const orderedInstances = () => [...currentRun.instances].sort((a, b) => (isBlind() ? a.blindOrder - b.blindOrder : 0));
 const fileUrl = (i, p) => `/runs/${encodeURIComponent(currentRun.id)}/${encodeURIComponent(i.id)}/${p.split('/').map(encodeURIComponent).join('/')}`;
@@ -383,6 +406,7 @@ async function showRun(id) {
     ['Verificação', pr?.verify ? 'Testes automáticos ao fim de cada instância' : 'Manual (nota e checklist)'],
     ...(pr?.fixtures?.length ? [['Arquivos de entrada', esc(pr.fixtures.length > 4 ? `${pr.fixtures.length} arquivos` : pr.fixtures.join(', '))]] : []),
     ['Instâncias', String(currentRun.instances.length)],
+    ...(s.repeats > 1 ? [['Repetições', `${s.repeats} por configuração`]] : []),
     ['Execução', s.schedule === 'sequential' ? 'Sequencial, em ordem aleatória' : 'Paralela'],
     ['Permissões', s.permissions === 'edits' ? 'Só editar arquivos' : 'Total'],
     ['Tempo limite', `${s.timeoutMin} min`],
@@ -395,6 +419,50 @@ async function showRun(id) {
     logTails[i.id] = txt.trim().split('\n').slice(-8);
   }));
   renderCards();
+}
+
+// ---------------- ESTATÍSTICA POR CONFIGURAÇÃO ----------------
+// Média, desvio-padrão amostral, melhor e pior de uma lista de números (ignora vazios).
+function stats(vals, better = 'high') {
+  const v = vals.filter((x) => typeof x === 'number' && Number.isFinite(x));
+  if (!v.length) return null;
+  const n = v.length, mean = v.reduce((a, b) => a + b, 0) / n;
+  const sd = n > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)) : null;
+  const hi = Math.max(...v), lo = Math.min(...v);
+  return { n, mean, sd, best: better === 'high' ? hi : lo, worst: better === 'high' ? lo : hi };
+}
+const ckFrac = (i, total) => (i.checkScore != null && total ? i.checkScore / total : null);
+const fmtStat = (s, f) => (s ? `${f(s.mean)}${s.sd != null ? ` <span class="c3">±${f(s.sd)}</span>` : ''}` : '—');
+const fmtRange = (s, f) => (s && s.n > 1 ? `${f(s.best)} / ${f(s.worst)}` : '—');
+const fmtScore = (x) => dec(x.toFixed(1));
+const fmtPctN = (x) => `${Math.round(x * 100)}%`;
+
+function renderRepeats() {
+  const panel = $('#repeatsPanel');
+  const groups = new Map();
+  for (const i of currentRun.instances) { const k = i.group || i.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); }
+  const multi = [...groups.values()].filter((g) => g.length > 1);
+  if (!multi.length) return panel.classList.add('hidden');
+  panel.classList.remove('hidden');
+  if (isBlind()) {
+    $('#repeatsNote').textContent = '';
+    $('#repeatsTable').innerHTML = '<tbody><tr class="empty-row"><td>Oculto na avaliação às cegas, para não revelar quais cartões são o mesmo modelo.</td></tr></tbody>';
+    return;
+  }
+  const ckTotal = currentRun.promptRef?.checklist?.length;
+  $('#repeatsNote').textContent = 'Média ± desvio-padrão; melhor / pior entre as repetições';
+  $('#repeatsTable').innerHTML = `<thead><tr><th>Modelo</th><th class="r">Concluídas</th><th class="r">Tempo</th><th class="r">Melhor / pior</th><th class="r">Custo</th><th class="r">Melhor / pior</th>
+    ${ckTotal ? '<th class="r">Checklist</th><th class="r">Melhor / pior</th>' : ''}<th class="r">Nota</th><th class="r">Melhor / pior</th></tr></thead><tbody>` +
+    multi.map((g) => {
+      const i0 = g[0], fin = g.filter((i) => i.status === 'done');
+      const t = stats(fin.map((i) => i.durationMs), 'low'), c = stats(fin.map((i) => costOf(i)?.v), 'low');
+      const k = stats(g.map((i) => ckFrac(i, ckTotal))), n = stats(g.map((i) => i.score));
+      return `<tr><td class="strong">${esc(`${i0.modelLabel}${i0.effort ? ' · ' + i0.effort : ''}`)} <span class="c3">${esc(MODE_LABEL[i0.mode])}</span></td><td class="r">${fin.length}/${g.length}</td>
+        <td class="r">${fmtStat(t, (x) => fmtDur(x))}</td><td class="r">${fmtRange(t, (x) => fmtDur(x))}</td>
+        <td class="r">${fmtStat(c, fmtUsd)}</td><td class="r">${fmtRange(c, fmtUsd)}</td>
+        ${ckTotal ? `<td class="r">${fmtStat(k, fmtPctN)}</td><td class="r">${fmtRange(k, fmtPctN)}</td>` : ''}
+        <td class="r">${fmtStat(n, fmtScore)}</td><td class="r">${fmtRange(n, fmtScore)}</td></tr>`;
+    }).join('') + '</tbody>';
 }
 
 function renderRunTotals() {
@@ -486,6 +554,7 @@ function renderCards() {
   hydrateThumbs();
   scaleThumbs();
   renderCompare();
+  renderRepeats();
   renderRunTotals();
 }
 function hydrateThumbs() {
@@ -511,6 +580,7 @@ function updateCard(inst) {
     scaleThumbs();
   }
   renderCompare();
+  renderRepeats();
   renderRunTotals();
   // Preview aberto nesta instância: atualiza o relatório quando a verificação termina.
   if (!$('#previewModal').classList.contains('hidden') && preview.inst?.id === inst.id) {
@@ -661,7 +731,7 @@ $('#deleteRunBtn').onclick = async () => {
 $('#reuseBtn').onclick = () => {
   const r = currentRun;
   location.hash = '#/';
-  showNew({ prompt: r.prompt, promptId: r.promptRef?.id, rules: r.rules, settings: r.settings, instances: r.instances.map((i) => ({ provider: i.provider, model: i.model, effort: i.effort, mode: i.mode, skills: i.skills })) });
+  showNew({ prompt: r.prompt, promptId: r.promptRef?.id, rules: r.rules, settings: r.settings, instances: r.instances.filter((i) => !i.rep || i.rep === 1).map((i) => ({ provider: i.provider, model: i.model, effort: i.effort, mode: i.mode, skills: i.skills })) });
 };
 
 // ---------------- HISTÓRICO E USO ----------------
@@ -673,16 +743,21 @@ async function showHistory() {
   const provs = [...new Set(historyData.rows.map((r) => r.provider))];
   const sel = $('#hProvider'), cur = sel.value;
   sel.innerHTML = '<option value="">Todas as ferramentas</option>' + provs.map((p) => `<option value="${p}" ${p === cur ? 'selected' : ''}>${esc(config.providers[p]?.label || p)}</option>`).join('');
-  const ps = [...new Set(historyData.rows.map((r) => r.promptTitle || 'Prompt livre'))];
+  const cats = [...new Set(historyData.rows.map((r) => r.category).filter(Boolean))];
+  const cSel = $('#hCategory'), cCur = cSel.value;
+  cSel.innerHTML = '<option value="">Todos os tipos</option>' + cats.map((c) => `<option ${c === cCur ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  const ps = [...new Set(historyData.rows.map(promptKey))];
   const pSel = $('#hPrompt'), pCur = pSel.value;
   pSel.innerHTML = '<option value="">Todos os prompts</option>' + ps.map((t) => `<option ${t === pCur ? 'selected' : ''}>${esc(t)}</option>`).join('');
   renderHistory();
 }
+// Chave do prompt: título da biblioteca, ou o começo do texto quando é prompt livre (para não juntar prompts diferentes).
+const promptKey = (r) => r.promptTitle || `Livre: ${shortTitle(r.prompt, 8)}`;
 function filteredRows() {
-  const q = $('#hSearch').value.trim().toLowerCase(), prov = $('#hProvider').value, days = Number($('#hPeriod').value), pt = $('#hPrompt').value;
+  const q = $('#hSearch').value.trim().toLowerCase(), prov = $('#hProvider').value, days = Number($('#hPeriod').value), pt = $('#hPrompt').value, cat = $('#hCategory').value;
   const since = days ? Date.now() - days * 86400000 : 0;
   return historyData.rows.filter((r) => (!prov || r.provider === prov) && (!since || new Date(r.createdAt) >= since) &&
-    (!pt || (r.promptTitle || 'Prompt livre') === pt) &&
+    (!pt || promptKey(r) === pt) && (!cat || r.category === cat) &&
     (!q || `${r.prompt} ${r.modelLabel} ${r.model} ${r.providerLabel}`.toLowerCase().includes(q)));
 }
 function renderHistory() {
@@ -743,7 +818,7 @@ function renderHistory() {
       <td class="r">${r.checkScore != null ? `${r.checkScore}/${r.checkTotal}` : '—'}</td><td class="r">${r.score ?? '—'}</td></tr>`).join('') ||
       '<tr class="empty-row"><td colspan="17">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
 }
-['hSearch', 'hProvider', 'hPeriod', 'hPrompt'].forEach((id) => $('#' + id).addEventListener('input', renderHistory));
+['hSearch', 'hProvider', 'hPeriod', 'hPrompt', 'hCategory', 'hRankBy'].forEach((id) => $('#' + id).addEventListener('input', renderHistory));
 $('#csvBtn').onclick = () => {
   if (!historyData) return;
   const cols = ['createdAt', 'runId', 'promptTitle', 'type', 'verifyPassed', 'verifyTotal', 'checkScore', 'checkTotal', 'prompt', 'provider', 'model', 'effort', 'mode', 'status', 'durationMs', 'turns', 'tokensIn', 'cacheRead', 'tokensOut', 'costUsd', 'costEstimate', 'billing', 'quota5hStart', 'quota7dStart', 'score', 'askedQuestion', 'cliVersion'];
