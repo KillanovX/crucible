@@ -1,0 +1,16 @@
+De: Faturamento <faturas@graoeprosa.example>
+Para: h.lobato@empresa.example
+Assunto: Fatura FT-2026-0311 (pedido GP-20533)
+
+Prezado Sr. Henrique Lobato,
+
+Segue a fatura FT-2026-0311, emitida em 12.03.2026, referente ao pedido GP-20533 (entrega em Lisboa).
+
+1 x EQP-ESP-CMP  Máquina de Espresso Compacta   1.149,00 €
+2 x CAF-500-VV   Café Vale Verde 500g             21,80 €
+Desconto de parceiro                             -57,45 €
+
+Total a pagar: 1.113,35 €
+
+Atenciosamente,
+Equipe de Faturamento

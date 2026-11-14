@@ -1,0 +1,18 @@
+From: Billing <billing@graoeprosa.example>
+To: Owen Pritchard <owen.p@mailbox.example>
+Subject: Invoice INV-8812 for order GP-20455
+
+Hi Owen,
+
+Please find below the invoice for order GP-20455, issued on March 7, 2026.
+
+SKU           Qty   Unit        Amount
+EQP-MOE-EL    1     USD 92.00   USD 92.00
+CAF-500-VV    3     USD 10.40   USD 31.20
+------------------------------------------
+Subtotal                        USD 123.20
+Shipping                        USD 8.50
+TOTAL DUE                       USD 131.70
+
+Thanks,
+Grão & Prosa

@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="assets/styles.css">
   <link rel="stylesheet" href="assets/viewer.css">
   <script src="data.js"></script>
+  <script src="assets/ui.js"></script>
+  <script src="assets/outputs.js"></script>
 </head>
 <body class="viewer">
   <main id="main">
@@ -39,6 +41,7 @@
       <button type="button" class="btn btn-text btn-icon" id="nextBtn" aria-label="Próximo"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
       <span class="title" id="previewTitle"></span>
       <span class="spacer"></span>
+      <select id="previewView" aria-label="Saída exibida" style="width: 280px"></select>
       <div class="seg" id="deviceSeg" role="group" aria-label="Largura">
         <button type="button" data-w="100%" aria-pressed="true">Desktop</button>
         <button type="button" data-w="820px" aria-pressed="false">Tablet</button>
@@ -46,7 +49,7 @@
       </div>
       <button type="button" class="btn btn-secondary" data-close>Fechar</button>
     </div>
-    <div class="preview-stage"><iframe id="previewFrame" title="Preview"></iframe></div>
+    <div class="preview-stage" id="previewStage"></div>
   </div>
 
   <script src="assets/viewer.js"></script>

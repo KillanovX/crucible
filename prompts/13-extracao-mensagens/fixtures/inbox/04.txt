@@ -1,0 +1,8 @@
+De: Novidades <news@graoeprosa.example>
+Para: lista@graoeprosa.example
+Assunto: Semana do café coado: 15% de desconto
+
+Só até domingo: 15% de desconto em todos os filtros e suportes. Use o cupom COADO15.
+Frete grátis acima de R$ 199,00.
+
+Para sair da lista, responda com SAIR.

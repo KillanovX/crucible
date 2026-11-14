@@ -15,7 +15,10 @@ resultados por link. Idioma da interface e da documentação: português do Bras
 - `providers.json`: ferramentas, modelos, flags por modo. `pricing.json`: preços por 1M tokens, com vigência por data.
 - `public/`: interface (`app.js`, `ui.js` com select/combobox próprios, `styles.css`, `index.html`, favicon/logo).
 - `share-viewer/`: página estática de visualização dos pacotes compartilhados (copiada para cada pacote).
-- `prompts/*.md`: biblioteca de prompts pixel-perfect; o bloco `=== CHECKLIST ===` nunca vai ao modelo.
+- `prompts/*.md`: biblioteca de prompts; o bloco `=== CHECKLIST ===` nunca vai ao modelo. Frontmatter `type` (web, backend, data, sql,
+  calc, image, video, repo) decide a visualização. `prompts/<id>/fixtures/` vai para cada workspace; `prompts/<id>/verify.js` (+ gabarito)
+  roda ao fim de cada instância e nunca vai ao modelo. Kit dos verificadores: `prompts/_lib/kit.js`.
+- `public/outputs.js`: miniatura e preview por tipo de saída, usado pelo app e pela página compartilhada.
 - `cloudflare/` + `cloudflare-publish.js`: publicação no Pages, validade e revogação dos links.
 - `design/DNA.md`: linguagem visual (Monocromo). `design/prompt-template.md` é GERADO: `node design/build-prompt-template.js`.
 - Dados locais, **nunca versionar**: `data/` (token da Cloudflare), `runs/` (benchmarks), `shares/`, `cloudflare/site/`, `cloudflare/wrangler.toml`.
@@ -28,6 +31,8 @@ resultados por link. Idioma da interface e da documentação: português do Bras
 - A cota só é lida do Claude (evento `rate_limit_event`). O agy em modo `-p` não expõe cota. Custo no agy/Codex é estimado.
 - Em assinatura o custo mostrado é o equivalente em API, não cobrança.
 - Antes de rodar o checklist de um benchmark real, lembre: benchmarks do Claude gastam a mesma cota de 5 horas do usuário.
+- Verificação automática: o mesmo verificador para todas as instâncias, copiado para `data/verify/<run>/` no início (resultado reproduzível).
+  Ao criar um verificador, valide com uma solução de referência (tem que passar tudo) e com pasta vazia (tem que falhar tudo).
 
 ## Design (DNA v1.1, resumo)
 - Monocromo, Geist (+ Geist Mono só em números), grid de 4px, uma única cor de destaque quase ausente.
@@ -47,6 +52,8 @@ resultados por link. Idioma da interface e da documentação: português do Bras
 Não há suíte no repositório. A verificação foi feita com scripts CDP em um Edge headless (screenshots, cliques, teclado, auditoria de
 estilos do DOM contra o DNA). Ao mudar a UI, confira claro e escuro e rode um teste real de interação, não só `node --check`.
 Prefira scripts em arquivo; o escape de aspas no shell já causou erros.
+Para testar o fluxo sem gastar cota: suba uma segunda cópia com `PORT=4399` e um provider temporário em `providers.json` cujo comando
+é um script Node que copia soluções de referência para o cwd (reverta o `providers.json` depois).
 
 ## Git
 Repositório privado `KillanovX/modelmark`, branch `main`. Commits terminam com a linha `Co-Authored-By` do sistema. Só commitar quando o usuário pedir.

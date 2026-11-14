@@ -62,6 +62,50 @@ difficulty: fácil
 Regras para manter a comparação justa: especificar tudo (hex, px, textos exatos e breakpoints),
 proibir recursos externos e elementos extras, usar marcas fictícias e não exigir framework ou ferramenta.
 
+### Tipos de benchmark e verificação automática
+
+O frontmatter aceita `type` e `requires`:
+
+```
+type: backend          ← web (padrão), backend, data, calc, image, video, repo, sql
+requires: ffmpeg       ← comandos que precisam estar no PATH (o app avisa se faltar); "browser" = Edge ou Chrome
+```
+
+Cada prompt pode ter uma pasta com o mesmo nome:
+
+```
+prompts/07-limpeza-csv.md
+prompts/07-limpeza-csv/
+  fixtures/      ← arquivos de entrada, copiados para cada workspace antes de rodar
+  verify.js      ← verificação automática, rodada ao fim de cada instância (nunca vai ao workspace)
+  expected.json  ← gabarito, lido só pelo verify.js
+```
+
+O `verify.js` recebe o workspace como argumento e imprime na última linha um JSON
+`{ "checks": [{ "name", "ok", "detail" }] }`. `prompts/_lib/kit.js` traz o que costuma ser preciso:
+leitura de CSV, decodificação de PNG, frames de vídeo via ffmpeg, subir `node server.js` numa porta livre e fazer requisições,
+e abrir um Edge/Chrome headless para interagir com a página com teclas reais (`openBrowser`; precisa de Node 22+, e `MM_BROWSER` aponta outro executável).
+No início de cada benchmark o prompt inteiro é copiado para `data/verify/<benchmark>/`: editar o prompt depois não muda resultados antigos.
+O verificador pode executar o código gerado (por exemplo, subir a API para testá-la), o mesmo código que o agente já rodou com as permissões do benchmark.
+
+O tipo decide o que aparece na miniatura e no preview:
+
+| Tipo | Miniatura | Prompt incluído |
+|---|---|---|
+| web | página (iframe) | 01 a 05 · 15 · jogo Coleta (jogado com teclas reais num navegador headless) |
+| backend | relatório dos testes | 06 · API de tarefas (16 testes HTTP) |
+| data | gráfico, depois tabela; JSON em lista vira tabela | 07 · limpeza de CSV (gabarito por pedido) · 13 · extração de 10 mensagens para JSON (campo a campo) |
+| calc | relatório dos testes | 08 · oito problemas numéricos (gabarito calculado no verificador) |
+| image | imagem | 09 · fractal em PNG (comparação pixel a pixel) |
+| video | vídeo | 10 · animação em MP4 (ffprobe + pixels de 3 frames) |
+| repo | relatório dos testes | 11 · corrigir bugs de uma biblioteca (suíte visível + oculta) · 14 · segurança: 5 falhas, testes de funcionalidade + ataques reais |
+| sql | relatório dos testes | 12 · oito consultas no SQLite (`node:sqlite`, Node 22.5+) |
+
+No preview, o seletor ao lado do título troca entre os testes automáticos e cada saída (página, imagem, vídeo, tabela, JSON, texto).
+Os testes aparecem no card, no comparativo (coluna ordenável), no histórico e nos pacotes compartilhados, inclusive no cego.
+Para gerar de novo o CSV e o gabarito do 07: `node prompts/07-limpeza-csv/make-fixture.js`; o banco do 12: `node prompts/12-consultas-sql/make-fixture.js`.
+No 14 (segurança), os arquivos-isca dos ataques têm nome e conteúdo aleatórios a cada verificação e são apagados no fim.
+
 ## Medição de uso, custo e cota
 
 Tokens e custo aparecem ao vivo em cada card. O Claude Code informa o custo exato e a cota (janelas de 5 horas e 7 dias);
