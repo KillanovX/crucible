@@ -877,7 +877,7 @@ function pruneSite(extraRun) {
 async function revokeShare(run, shareId) {
   const s = (run.shares || []).find((x) => x.id === shareId && x.url);
   if (!s) throw Object.assign(new Error('Link não encontrado.'), { status: 404 });
-  await cloud.setMeta(shareId, { revoked: true });   // bloqueio imediato
+  await cloud.setMeta(shareId, { revoked: true }, new URL(s.url).origin);   // bloqueio imediato, na instância onde o link foi criado
   s.revoked = true; s.revokedAt = new Date().toISOString();
   saveRun(run);
   try { pruneSite(run); await cloud.deploy(); } catch {}  // apaga os arquivos do site; o bloqueio já vale mesmo se isto falhar
@@ -997,10 +997,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/quota') return send(res, 200, latestQuota);
     if (p === '/api/prompts') return send(res, 200, loadPrompts());
-    if (p === '/api/cloud/status') return send(res, 200, await cloud.status());
-    if (p === '/api/cloud/setup' && req.method === 'POST') {
-      try { return send(res, 200, await cloud.setup()); } catch (e) { return send(res, 500, { error: e.message }); }
+    if (p === '/api/cloud/status') return send(res, 200, cloud.status());
+    if (p === '/api/cloud/config' && req.method === 'POST') {
+      // Salva token, conta e projeto do usuário e cria a instância na conta dele.
+      const body = await readBody(req);
+      try { await cloud.configure(body); } catch (e) { return send(res, e.status === 409 ? 409 : 400, { error: e.message, accounts: e.accounts }); }
+      try { await cloud.setup(); return send(res, 200, cloud.status()); } catch (e) { return send(res, 500, { error: e.message }); }
     }
+    if (p === '/api/cloud/reset' && req.method === 'POST') return send(res, 200, cloud.reset());
     const rn = p.match(/^\/api\/runs\/([^/]+)\/rename$/);
     if (rn && req.method === 'POST') {
       const run = getRun(rn[1]);

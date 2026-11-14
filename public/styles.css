@@ -141,7 +141,7 @@ main { flex: 1; min-width: 0; height: 100vh; overflow: auto; }
 .label, .field > label { font-size: var(--small-size); line-height: var(--small-lh); font-weight: 500; color: var(--text); }
 .hint { font-size: var(--small-size); line-height: var(--small-lh); color: var(--text-muted); }
 .hint.err, .error { color: var(--danger); font-size: var(--small-size); line-height: var(--small-lh); }
-.input, input[type="text"], input[type="number"], input[type="search"], input:not([type]), textarea {
+.input, input[type="text"], input[type="password"], input[type="number"], input[type="search"], input:not([type]), textarea {
   font: inherit; font-size: var(--body-size); line-height: var(--body-lh); color: var(--text); background: var(--field);
   border: var(--bw) solid transparent; border-radius: var(--r-sm); height: var(--control-h); padding: 0 var(--s3); width: 100%; min-width: 0;
   transition: background-color var(--transition), border-color var(--transition); }
@@ -350,6 +350,10 @@ input[type="radio"]:focus-visible { box-shadow: var(--ring); border-radius: 50%;
 .share-link:focus-visible { outline: 0; box-shadow: var(--ring); }
 .share-link .url { font-family: var(--font-mono); font-size: var(--body-size); font-weight: 600; word-break: break-all; }
 .share-link .note { font-size: var(--caption-size); color: var(--text-muted); }
+.form-narrow { max-width: 560px; }
+.steps { padding-left: var(--s5); display: flex; flex-direction: column; gap: var(--s2); color: var(--text-secondary); }
+.cloud-where {display: flex; justify-content: space-between; align-items: center; gap: var(--s3); min-width: 0; }
+.cloud-where > span { min-width: 0; overflow-wrap: anywhere; }
 .share-list { display: flex; flex-direction: column; }
 .share-list li { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); min-height: var(--row-h); border-bottom: var(--bw) solid var(--border); font-size: var(--small-size); line-height: var(--small-lh); }
 .share-list li:last-child { border-bottom: 0; }

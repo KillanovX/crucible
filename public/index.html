@@ -20,6 +20,7 @@
     <nav class="nav" aria-label="Principal">
       <a href="#/" id="navNew"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>Novo benchmark</a>
       <a href="#/history" id="navHistory"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13V3M6 13V7M9.5 13V5M13 13V9"/></svg>Histórico e uso</a>
+      <a href="#/settings" id="navSettings"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"/><circle cx="10" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/></svg>Configurações</a>
     </nav>
     <div class="side-section" style="flex: 1; min-height: 0">
       <div class="side-label">Benchmarks</div>
@@ -168,6 +169,57 @@
       <section class="panel"><div class="panel-head"><h2>Todas as instâncias</h2></div><div class="table-wrap"><table id="hRows"></table></div></section>
       <p class="footnote">Custo informado pelo Claude Code é exato; "~" indica estimativa pela tabela pricing.json. Em assinatura, o valor é o equivalente em API, não uma cobrança. Só o Claude Code informa cota (janelas de 5 horas e 7 dias, precisão de 1%).</p>
     </section>
+
+    <!-- CONFIGURAÇÕES -->
+    <section id="settingsView" class="view hidden">
+      <header class="page-head"><h1>Configurações</h1></header>
+      <section class="panel" aria-labelledby="cfTitle">
+        <div class="panel-head"><h2 id="cfTitle">Links públicos na Cloudflare</h2></div>
+        <div class="stack form-narrow">
+          <p class="t-small c3">O botão Compartilhar pode publicar um benchmark como link, com validade e revogação. Os links ficam na
+            sua própria conta da Cloudflare, e o plano gratuito basta. Cada instalação do ModelMark usa a conta de quem a configurou.</p>
+
+          <div id="cfConnected" class="stack hidden">
+            <dl class="config-list" id="cfSummary"></dl>
+            <div class="row">
+              <button type="button" class="btn btn-secondary" id="cfChange">Trocar conta</button>
+              <button type="button" class="btn btn-text danger" id="cfDisconnect">Desconectar</button>
+            </div>
+          </div>
+
+          <div id="cfForm" class="stack hidden">
+            <ol class="steps t-small">
+              <li>Abra <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener">dash.cloudflare.com/profile/api-tokens</a>
+                e crie um token personalizado (Create Token, Custom token). Se ainda não tiver conta, crie uma de graça.</li>
+              <li>Em Permissions, adicione duas permissões de conta: <span class="strong-text">Cloudflare Pages: Edit</span> e
+                <span class="strong-text">Workers KV Storage: Edit</span>.</li>
+              <li>Crie o token, copie e cole abaixo. O app cria o projeto, o armazenamento e publica a página de visualização.</li>
+            </ol>
+            <div class="field">
+              <label for="cfToken">Token de API</label>
+              <input type="password" id="cfToken" autocomplete="off" spellcheck="false">
+              <span class="hint">Fica só neste computador, em data/cloudflare.json.</span>
+            </div>
+            <div class="field hidden" id="cfAccountField">
+              <label for="cfAccount">Conta</label>
+              <select id="cfAccount"></select>
+              <span class="hint">O token tem acesso a mais de uma conta. Escolha onde os links vão ficar.</span>
+            </div>
+            <div class="field">
+              <label for="cfProject">Projeto no Cloudflare Pages</label>
+              <input type="text" id="cfProject" value="modelmark-shares" autocomplete="off" spellcheck="false">
+              <span class="hint">Vira o endereço dos links, como nome.pages.dev. Se o nome já for de outra conta, a Cloudflare acrescenta um sufixo.</span>
+            </div>
+            <div class="row">
+              <button type="button" class="btn btn-primary" id="cfConnect">Conectar Cloudflare</button>
+              <button type="button" class="btn btn-text hidden" id="cfCancel">Cancelar</button>
+            </div>
+          </div>
+
+          <p class="t-small" id="cfResult" role="status"></p>
+        </div>
+      </section>
+    </section>
   </main>
 
   <!-- PREVIEW -->
@@ -247,9 +299,11 @@
           </select>
           <span class="hint">Depois do prazo o link para de abrir. Você pode revogá-lo antes, na lista abaixo.</span>
         </div>
+        <div class="cloud-where t-small c3 hidden" id="cloudWhere"></div>
         <div id="cloudSetup" class="hidden stack-sm">
-          <p class="t-small text-warning">A Cloudflare ainda não está configurada neste computador.</p>
-          <div><button type="button" class="btn btn-secondary" id="cloudSetupBtn">Configurar Cloudflare</button></div>
+          <p class="t-small text-warning">A Cloudflare ainda não está conectada.</p>
+          <p class="t-small c3">Os links ficam na sua própria conta da Cloudflare. A conexão é feita uma vez, em Configurações.</p>
+          <div><button type="button" class="btn btn-secondary" id="cloudGoSettings">Configurar Cloudflare</button></div>
         </div>
         <label class="check"><input type="checkbox" id="shareLogs" disabled> Incluir logs</label>
         <p class="hint">A página compartilhada é só para visualização. No pacote cego, os arquivos gerados podem ter pistas do modelo, como comentários no código.</p>
