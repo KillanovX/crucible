@@ -1,8 +1,9 @@
-name = "modelmark-shares"
+# Modelo. O app gera cloudflare/wrangler.toml a partir dele com o projeto e o KV da SUA conta
+# (data/cloudflare.json). Não edite o wrangler.toml à mão: ele é reescrito a cada publicação.
+name = "PREENCHIDO_PELO_SETUP"
 compatibility_date = "2026-11-01"
 pages_build_output_dir = "./site"
 
-# O id do namespace é preenchido por `node cloudflare-publish.js setup`. Copie este arquivo para wrangler.toml.
 [[kv_namespaces]]
 binding = "MM_REVIEWS"
 id = "PREENCHIDO_PELO_SETUP"

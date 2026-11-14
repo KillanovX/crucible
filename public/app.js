@@ -5,7 +5,7 @@ const api = async (url, opts = {}) => {
   const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const ct = r.headers.get('content-type') || '';
   const data = ct.includes('json') ? await r.json() : await r.text();
-  if (!r.ok) throw new Error(data.error || data || r.statusText);
+  if (!r.ok) throw Object.assign(new Error(data.error || data || r.statusText), { status: r.status, data });
   return data;
 };
 const store = {
@@ -305,8 +305,10 @@ function showView(name) {
   $('#newView').classList.toggle('hidden', name !== 'new');
   $('#runView').classList.toggle('hidden', name !== 'run');
   $('#historyView').classList.toggle('hidden', name !== 'history');
+  $('#settingsView').classList.toggle('hidden', name !== 'settings');
   $('#navNew').classList.toggle('active', name === 'new');
   $('#navHistory').classList.toggle('active', name === 'history');
+  $('#navSettings').classList.toggle('active', name === 'settings');
   $('#main').scrollTop = 0;
 }
 
@@ -419,6 +421,8 @@ async function showRun(id) {
     logTails[i.id] = txt.trim().split('\n').slice(-8);
   }));
   renderCards();
+  // Voltando de Configurações depois de conectar a Cloudflare: reabre o Compartilhar.
+  if (reopenShare === id) { reopenShare = null; $('#shareBtn').click(); }
 }
 
 // ---------------- ESTATÍSTICA POR CONFIGURAÇÃO ----------------
@@ -926,7 +930,7 @@ function openText(title, body, logRef = null) {
   $('#textBody').scrollTop = 1e9;
 }
 function closeModals() {
-  $$('.modal').forEach((m) => m.classList.add('hidden'));
+  $('.modal, .dialog-backdrop').forEach((m) => m.classList.add('hidden'));
   // Esvazia os palcos: para vídeo e descarrega a página.
   $('#previewStage').innerHTML = ''; $('#checkStage').innerHTML = ''; delete $('#checkStage').dataset.for;
   preview.inst = null;
@@ -997,7 +1001,9 @@ function renderShareList() {
 }
 async function refreshRun() { currentRun = await api(`/api/runs/${currentRun.id}`); renderCards(); renderShareList(); }
 
-let cloudOk = false;
+let cloud = { configured: false };
+let settingsReturn = null, reopenShare = null; // benchmark de onde o usuário veio para configurar a Cloudflare
+const cloudOk = () => !!cloud.configured;
 const via = () => $('input[name="shareVia"]:checked').value;
 enhanceSelect($('#shareDays'));
 $('#shareList').addEventListener('click', async (e) => {
@@ -1008,26 +1014,86 @@ $('#shareList').addEventListener('click', async (e) => {
   catch (err) { $('#shareResult').innerHTML = `<span class="text-danger">${esc(err.message)}</span>`; b.disabled = false; b.textContent = 'Revogar'; }
 });
 function syncShareUi() {
-  $('#daysField').classList.toggle('hidden', via() !== 'link');
-  $('#cloudSetup').classList.toggle('hidden', !(via() === 'link' && !cloudOk));
-  $('#shareGo').disabled = via() === 'link' && !cloudOk;
+  const link = via() === 'link';
+  $('#daysField').classList.toggle('hidden', !link || !cloudOk());
+  $('#cloudSetup').classList.toggle('hidden', !link || cloudOk());
+  $('#cloudWhere').classList.toggle('hidden', !link || !cloudOk());
+  $('#shareGo').disabled = link && !cloudOk();
+  if (cloudOk()) {
+    const host = (cloud.baseUrl || '').replace(/^https:\/\//, '');
+    $('#cloudWhere').innerHTML = `<span>Publica em <span class="strong-text">${esc(host)}</span>${cloud.accountName ? `, conta ${esc(cloud.accountName)}` : ''}.</span><button type="button" class="btn btn-text" id="cloudChangeBtn">Alterar</button>`;
+  }
 }
 $('#shareBtn').onclick = async () => {
   $('#shareResult').textContent = ''; renderShareList(); $('#shareModal').classList.remove('hidden');
-  try { cloudOk = (await api('/api/cloud/status')).configured; } catch { cloudOk = false; }
+  try { cloud = await api('/api/cloud/status'); } catch { cloud = { configured: false }; }
   syncShareUi();
 };
 $$('input[name="shareVia"]').forEach((r) => r.onchange = syncShareUi);
-$('#cloudSetupBtn').onclick = async () => {
-  const b = $('#cloudSetupBtn'); b.disabled = true; b.textContent = 'Configurando…';
-  try {
-    const st = await api('/api/cloud/status');
-    if (!st.loggedIn) { $('#shareResult').innerHTML = 'Faça o login antes: no terminal do Claude Code, rode <span class="num">! npx wrangler login</span> e tente de novo.'; return; }
-    await api('/api/cloud/setup', { method: 'POST' });
-    cloudOk = true; $('#shareResult').textContent = 'Cloudflare configurada.';
-  } catch (e) { $('#shareResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`; }
-  finally { b.disabled = false; b.textContent = 'Configurar Cloudflare'; syncShareUi(); }
+// Configurar ou alterar a Cloudflare leva à tela de Configurações, lembrando de qual benchmark o usuário veio.
+const goCloudSettings = () => { settingsReturn = currentRun?.id || null; location.hash = '#/settings'; };
+$('#cloudGoSettings').onclick = goCloudSettings;
+$('#cloudWhere').addEventListener('click', (e) => { if (e.target.closest('#cloudChangeBtn')) goCloudSettings(); });
+
+// ---------------- CONFIGURAÇÕES ----------------
+let cfEditing = false;
+enhanceSelect($('#cfAccount'));
+function renderSettings() {
+  const ok = cloudOk(), form = !ok || cfEditing;
+  $('#cfConnected').classList.toggle('hidden', form);
+  $('#cfForm').classList.toggle('hidden', !form);
+  $('#cfCancel').classList.toggle('hidden', !ok);
+  // Token salvo: o campo pode ficar vazio para manter o atual.
+  $('#cfToken').placeholder = cloud.hasToken ? 'Token salvo. Deixe vazio para manter' : '';
+  if (ok) {
+    $('#cfSummary').innerHTML = [
+      ['Conta', esc(cloud.accountName || cloud.accountId)],
+      ['Projeto', esc(cloud.projectName)],
+      ['Endereço dos links', `<a href="${esc(cloud.baseUrl)}" target="_blank" rel="noopener">${esc(cloud.baseUrl.replace(/^https:\/\//, ''))}</a>`],
+    ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  }
+}
+async function showSettings() {
+  showView('settings');
+  currentRun = null; markHistory();
+  cfEditing = false; $('#cfResult').textContent = ''; $('#cfToken').value = ''; $('#cfAccountField').classList.add('hidden');
+  try { cloud = await api('/api/cloud/status'); } catch { cloud = { configured: false }; }
+  $('#cfProject').value = cloud.projectName || 'modelmark-shares';
+  renderSettings();
+}
+$('#cfChange').onclick = () => { cfEditing = true; $('#cfResult').textContent = ''; renderSettings(); $('#cfToken').focus(); };
+$('#cfCancel').onclick = () => { cfEditing = false; $('#cfResult').textContent = ''; $('#cfAccountField').classList.add('hidden'); renderSettings(); };
+$('#cfDisconnect').onclick = async () => {
+  if (!confirm('Desconectar a Cloudflare? Os links já publicados continuam funcionando até vencer e ainda podem ser revogados. Novos links só depois de conectar de novo.')) return;
+  try { cloud = await api('/api/cloud/reset', { method: 'POST' }); $('#cfResult').textContent = 'Cloudflare desconectada.'; }
+  catch (e) { $('#cfResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`; }
+  renderSettings();
 };
+$('#cfConnect').onclick = async () => {
+  const b = $('#cfConnect'); b.disabled = true; b.textContent = 'Conectando…';
+  $('#cfResult').textContent = 'Criando o projeto e publicando na sua conta. Pode levar um minuto.';
+  const accountShown = !$('#cfAccountField').classList.contains('hidden');
+  try {
+    cloud = await api('/api/cloud/config', { method: 'POST', body: {
+      apiToken: $('#cfToken').value.trim() || undefined,
+      accountId: accountShown ? $('#cfAccount').value : undefined,
+      projectName: $('#cfProject').value.trim(),
+    } });
+    cfEditing = false; $('#cfToken').value = ''; $('#cfAccountField').classList.add('hidden');
+    $('#cfResult').innerHTML = 'Cloudflare conectada.' + (settingsReturn ? ' <button type="button" class="btn btn-text" id="cfBack">Voltar ao benchmark</button>' : '');
+  } catch (e) {
+    if (e.status === 409 && e.data?.accounts?.length) {
+      // Token com várias contas: o servidor já guardou o token, falta escolher a conta.
+      $('#cfAccount').innerHTML = e.data.accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+      $('#cfAccountField').classList.remove('hidden'); cloud.hasToken = true; $('#cfToken').value = '';
+      $('#cfResult').textContent = 'Escolha a conta e conecte de novo.';
+    } else $('#cfResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`;
+  } finally { b.disabled = false; b.textContent = 'Conectar Cloudflare'; renderSettings(); }
+};
+$('#cfResult').addEventListener('click', (e) => {
+  if (!e.target.closest('#cfBack')) return;
+  reopenShare = settingsReturn; location.hash = `#/run/${encodeURIComponent(settingsReturn)}`;
+});
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) { navigator.clipboard?.writeText(b.dataset.copy); b.textContent = 'Copiado'; setTimeout(() => (b.textContent = 'Copiar link'), 1500); } });
 $$('[data-dialog-close]').forEach((b) => b.onclick = () => $('#shareModal').classList.add('hidden'));
 $$('input[name="shareType"]').forEach((r) => r.onchange = () => { const open = $('input[name="shareType"]:checked').value === 'open'; $('#shareLogs').disabled = !open; if (!open) $('#shareLogs').checked = false; });
@@ -1058,6 +1124,7 @@ function route() {
   const m = location.hash.match(/^#\/run\/(.+)$/);
   if (m) showRun(decodeURIComponent(m[1]));
   else if (location.hash === '#/history') showHistory();
+  else if (location.hash === '#/settings') showSettings();
   else showNew();
 }
 

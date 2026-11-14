@@ -19,7 +19,9 @@ resultados por link. Idioma da interface e da documentação: português do Bras
   calc, image, video, repo) decide a visualização. `prompts/<id>/fixtures/` vai para cada workspace; `prompts/<id>/verify.js` (+ gabarito)
   roda ao fim de cada instância e nunca vai ao modelo. Kit dos verificadores: `prompts/_lib/kit.js`.
 - `public/outputs.js`: miniatura e preview por tipo de saída, usado pelo app e pela página compartilhada.
-- `cloudflare/` + `cloudflare-publish.js`: publicação no Pages, validade e revogação dos links.
+- `cloudflare/` + `cloudflare-publish.js`: publicação no Pages, validade e revogação dos links. Cada usuário conecta a **própria**
+  conta (token, conta e projeto em `data/cloudflare.json`, pela tela Configurações; o Compartilhar só aponta para lá). Nunca fixe conta, projeto ou URL `*.pages.dev`
+  no código: o endereço vem do `subdomain` que a API da Cloudflare devolve. Configuração usa a API REST; o wrangler só faz o deploy.
 - `design/DNA.md`: linguagem visual (Monocromo). `design/prompt-template.md` é GERADO: `node design/build-prompt-template.js`.
 - Dados locais, **nunca versionar**: `data/` (token da Cloudflare), `runs/` (benchmarks), `shares/`, `cloudflare/site/`, `cloudflare/wrangler.toml`.
 

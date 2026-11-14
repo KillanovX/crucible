@@ -119,13 +119,29 @@ Em assinatura, o custo mostrado é o equivalente em preço de API, não uma cobr
 - **Link** (Cloudflare Pages): página só de visualização, com validade (1 a 90 dias ou sem validade) e revogação imediata.
 - **Zip**: para abrir offline, sem validade nem revogação.
 
+Os links ficam na **sua própria conta da Cloudflare** (o plano gratuito basta). O app não aponta para nenhuma conta fixa:
+cada instalação cria o próprio projeto Pages e o próprio KV.
+
 Para usar o link, uma vez:
 
-1. Crie um token de API em dash.cloudflare.com/profile/api-tokens com as permissões **Account → Cloudflare Pages: Edit** e **Workers KV Storage: Edit**.
-2. `node cloudflare-publish.js token <token>` e `node cloudflare-publish.js account <id da conta>`.
-3. `node cloudflare-publish.js setup` (cria o KV, o projeto Pages e publica as funções).
+1. Crie um token de API em dash.cloudflare.com/profile/api-tokens com as permissões de conta
+   **Cloudflare Pages: Edit** e **Workers KV Storage: Edit**.
+2. No app, abra **Configurações** (ou, em Compartilhar > Link, clique em **Configurar Cloudflare**), cole o token e clique em **Conectar Cloudflare**. Se o token tiver acesso a
+   mais de uma conta, o app pede para escolher. O nome do projeto (padrão `modelmark-shares`) vira o endereço `nome.pages.dev`;
+   se o nome já existir em outra conta, a Cloudflare acrescenta um sufixo e o app usa o endereço real.
 
-Os segredos ficam em `data/cloudflare.json`, que não é versionado.
+Pela linha de comando, o equivalente é:
+
+```
+node cloudflare-publish.js token <token>
+node cloudflare-publish.js account <id da conta>   # só se o token enxergar mais de uma conta
+node cloudflare-publish.js project <nome>          # opcional
+node cloudflare-publish.js setup                   # cria KV, projeto Pages e segredo, e publica
+```
+
+Token, conta e projeto ficam em `data/cloudflare.json`, que não é versionado. Para trocar de conta ou desconectar, use **Configurações**
+(ou `node cloudflare-publish.js reset`). Links já publicados continuam na instância antiga e ainda podem ser revogados;
+reconectar a mesma conta e projeto reaproveita o armazenamento, então os links antigos não quebram.
 
 ## Design
 
