@@ -30,6 +30,8 @@ const MIME = {
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
   '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav',
   '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8',
+  // CSV como texto: abre no iframe/aba em vez de baixar.
+  '.csv': 'text/plain; charset=utf-8', '.tsv': 'text/plain; charset=utf-8', '.sql': 'text/plain; charset=utf-8', '.bmp': 'image/bmp', '.mov': 'video/quicktime',
 };
 
 const expandHome = (p) => p.replace(/^~(?=[\\/]|$)/, os.homedir());
@@ -114,11 +116,50 @@ function parseClaudeRateLimit(info) {
   return { at: new Date().toISOString(), status: info.status, windows };
 }
 
+// ---------- tipos de benchmark ----------
+// O tipo decide o que aparece primeiro na miniatura e no preview. "report" = resultado da verificação automática.
+const TYPES = {
+  web: { label: 'Página ou componente', preview: ['html', 'image', 'video'] },
+  backend: { label: 'Backend', preview: ['report', 'html', 'text'] },
+  data: { label: 'Dados', preview: ['image', 'table', 'data', 'text', 'html'] },
+  calc: { label: 'Cálculo', preview: ['report', 'data', 'text'] },
+  image: { label: 'Imagem', preview: ['image', 'html'] },
+  video: { label: 'Vídeo', preview: ['video', 'image', 'html'] },
+  repo: { label: 'Código existente', preview: ['report', 'text'] },
+  sql: { label: 'SQL', preview: ['report', 'text'] },
+};
+const AUTO_PREVIEW = ['html', 'video', 'image', 'table', 'data', 'text'];
+const OUTPUT_KIND = {
+  html: /\.html?$/i, image: /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i, video: /\.(mp4|webm|mov)$/i,
+  table: /\.(csv|tsv)$/i, data: /\.json$/i, text: /\.(md|txt|sql)$/i,
+};
+const outputKind = (name) => Object.keys(OUTPUT_KIND).find((k) => OUTPUT_KIND[k].test(name)) || null;
+
+// Ferramentas externas exigidas por algum prompt (frontmatter "requires: ffmpeg, python").
+const toolAvailability = {};
+function checkTool(cmd) {
+  if (cmd in toolAvailability) return;
+  // "browser": Edge ou Chrome, que costumam não estar no PATH. Mesma busca que os verificadores usam.
+  if (cmd === 'browser') { try { toolAvailability[cmd] = !!require('./prompts/_lib/kit').findBrowser(); } catch { toolAvailability[cmd] = false; } return; }
+  toolAvailability[cmd] = null;
+  execFile(IS_WIN ? 'where' : 'which', [cmd], { shell: IS_WIN, windowsHide: true }, (err) => { toolAvailability[cmd] = !err; });
+}
+
 // ---------- biblioteca de prompts ----------
-// prompts/*.md: frontmatter (title, category, difficulty) + texto do prompt + "=== CHECKLIST ===" + itens "- ...".
+// prompts/<id>.md: frontmatter (title, category, type, difficulty, requires) + texto do prompt + "=== CHECKLIST ===" + itens "- ...".
 // O checklist NUNCA é enviado ao modelo: serve só para avaliação.
+// prompts/<id>/ (opcional): fixtures/ = arquivos de entrada copiados para cada workspace;
+// verify.js = verificação automática rodada ao fim de cada instância (nunca copiado para o workspace).
 const PROMPTS_DIR = path.join(ROOT, 'prompts');
+const VERIFY_DIR = path.join(DATA_DIR, 'verify'); // cópia do verificador por benchmark: o resultado não muda se o prompt for editado depois
 fs.mkdirSync(PROMPTS_DIR, { recursive: true });
+fs.mkdirSync(VERIFY_DIR, { recursive: true });
+function walkRel(dir) {
+  const out = [];
+  const walk = (d, rel) => { let es; try { es = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of es) e.isDirectory() ? walk(path.join(d, e.name), rel + e.name + '/') : out.push(rel + e.name); };
+  walk(dir, '');
+  return out;
+}
 function loadPrompts() {
   const out = [];
   for (const f of fs.readdirSync(PROMPTS_DIR).filter((x) => x.endsWith('.md')).sort()) {
@@ -131,12 +172,34 @@ function loadPrompts() {
       body = txt.slice(fm[0].length);
     }
     const [promptPart, checkPart = ''] = body.split(/^=== CHECKLIST ===$/m);
+    const id = f.replace(/\.md$/, '');
+    const extra = path.join(PROMPTS_DIR, id);
+    const requires = (meta.requires || '').split(/[,\s]+/).filter(Boolean);
+    requires.forEach(checkTool);
     out.push({
-      id: f.replace(/\.md$/, ''), title: meta.title || f, category: meta.category || '', difficulty: meta.difficulty || '',
+      id, title: meta.title || f, category: meta.category || '', difficulty: meta.difficulty || '',
+      type: TYPES[meta.type] ? meta.type : 'web', requires,
+      fixtures: walkRel(path.join(extra, 'fixtures')), verify: fs.existsSync(path.join(extra, 'verify.js')),
       prompt: promptPart.trim(), checklist: checkPart.split('\n').filter((l) => /^\s*-\s+/.test(l)).map((l) => l.replace(/^\s*-\s+/, '').trim()),
     });
   }
   return out;
+}
+loadPrompts(); // dispara a checagem das ferramentas exigidas
+
+// Copia o prompt (verificador, gabarito, fixtures) e o kit para data/verify/<run>/, uma vez por benchmark.
+function snapshotPrompt(runId, promptId) {
+  const src = path.join(PROMPTS_DIR, promptId);
+  if (!fs.existsSync(src)) return;
+  const dst = path.join(VERIFY_DIR, runId);
+  fs.cpSync(src, path.join(dst, promptId), { recursive: true });
+  const lib = path.join(PROMPTS_DIR, '_lib');
+  if (fs.existsSync(lib)) fs.cpSync(lib, path.join(dst, '_lib'), { recursive: true });
+}
+const promptSnapshot = (run) => (run.promptRef ? path.join(VERIFY_DIR, run.id, run.promptRef.id) : null);
+function installFixtures(run, dir) {
+  const src = promptSnapshot(run) && path.join(promptSnapshot(run), 'fixtures');
+  if (src && fs.existsSync(src)) fs.cpSync(src, dir, { recursive: true });
 }
 
 // ---------- skills ----------
@@ -207,7 +270,10 @@ for (const id of fs.readdirSync(RUNS_DIR)) {
   const run = readRun(id);
   if (!run) continue;
   let changed = false;
-  for (const i of run.instances) if (ACTIVE.has(i.status)) { i.status = 'interrupted'; changed = true; }
+  for (const i of run.instances) {
+    if (ACTIVE.has(i.status)) { i.status = 'interrupted'; changed = true; }
+    if (i.verify?.status === 'running') { i.verify = { status: 'error', at: new Date().toISOString(), error: 'Verificação interrompida: o servidor reiniciou. Use Verificar de novo.' }; changed = true; }
+  }
   if (changed) saveRun(run);
 }
 
@@ -228,6 +294,44 @@ function findEntry(dir) {
   walk(dir, '', 0);
   htmls.sort((a, b) => (b.index - a.index) || (a.depth - b.depth));
   return htmls[0]?.rel || null;
+}
+// Saídas visualizáveis do workspace, sem os arquivos de entrada (fixtures). Ordem: raiz primeiro, index.html primeiro, depois nome.
+function findOutputs(dir, exclude = []) {
+  const skip = new Set(exclude);
+  const out = [];
+  const walk = (d, rel, depth) => {
+    if (depth > 4 || out.length > 400) return;
+    let entries; try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) walk(path.join(d, e.name), rel + e.name + '/', depth + 1); continue; }
+      const p = rel + e.name;
+      if (skip.has(p) || (rel === '' && RULE_FILES.includes(e.name))) continue;
+      const kind = outputKind(e.name);
+      if (kind) { let size = 0; try { size = fs.statSync(path.join(d, e.name)).size; } catch {} out.push({ path: p, kind, size, depth }); }
+    }
+  };
+  walk(dir, '', 0);
+  out.sort((a, b) => (a.depth - b.depth) || (/^index\.html?$/i.test(b.path) - /^index\.html?$/i.test(a.path)) || a.path.localeCompare(b.path));
+  return out.slice(0, 40).map(({ depth, ...o }) => o);
+}
+function pickPreview(run, inst) {
+  const order = run.promptRef ? TYPES[run.promptRef.type || 'web'].preview : AUTO_PREVIEW;
+  for (const kind of order) {
+    if (kind === 'report') { if (inst.verify?.status === 'done') return { kind: 'report', path: null }; continue; }
+    const o = (inst.outputs || []).find((x) => x.kind === kind && x.size > 0);
+    if (o) return { kind, path: o.path };
+  }
+  return null;
+}
+// Recalcula saídas, entry (HTML) e preview depois que a instância termina ou é verificada.
+function outputsPatch(run, inst) {
+  const dir = path.join(RUNS_DIR, run.id, inst.id);
+  const fixtures = run.promptRef?.fixtures || [];
+  const outputs = findOutputs(dir, fixtures);
+  const fx = new Set(fixtures);
+  const patch = { outputs, entry: findEntry(dir), fileCount: listFiles(dir).filter((f) => !fx.has(f.path)).length };
+  patch.preview = pickPreview(run, { ...inst, ...patch });
+  return patch;
 }
 function listFiles(dir) {
   const out = [];
@@ -252,7 +356,10 @@ function shuffle(arr) {
 
 async function createRun({ prompt, rules, instances, settings, promptId }) {
   const lib = promptId ? loadPrompts().find((x) => x.id === promptId) : null;
-  const promptRef = lib ? { id: lib.id, title: lib.title, category: lib.category, checklist: lib.checklist, modified: lib.prompt.trim() !== prompt.trim() } : null;
+  const promptRef = lib ? {
+    id: lib.id, title: lib.title, category: lib.category, checklist: lib.checklist, modified: lib.prompt.trim() !== prompt.trim(),
+    type: lib.type, verify: lib.verify, fixtures: lib.fixtures, requires: lib.requires,
+  } : null;
   const providers = loadProviders();
   const now = new Date();
   const stamp = now.toISOString().slice(0, 16).replace('T', '_').replace(':', '');
@@ -296,9 +403,11 @@ async function createRun({ prompt, rules, instances, settings, promptId }) {
   shuffle(built).forEach((inst, idx) => { inst.blindLabel = `Modelo ${String.fromCharCode(65 + idx)}`; inst.blindOrder = idx; });
 
   const run = { id, prompt, rules, settings: s, createdAt: now.toISOString(), instances: built, quota: {}, promptRef };
+  if (promptRef) snapshotPrompt(id, promptRef.id);
   for (const inst of run.instances) {
     const dir = path.join(runDir, inst.id);
     fs.mkdirSync(dir, { recursive: true });
+    installFixtures(run, dir); // antes das regras: uma fixture nunca sobrescreve CLAUDE.md/AGENTS.md/GEMINI.md
     for (const f of RULE_FILES) fs.writeFileSync(path.join(dir, f), rules);
     installSkills(inst, providers[inst.provider], dir);
   }
@@ -447,7 +556,8 @@ function startInstance(run, inst, p, onDone = () => {}) {
     if (endsWithQuestion) writeLog('pergunta: a instância terminou com uma pergunta em vez de concluir');
     writeLog(`— processo terminou (código ${code}) em ${(durationMs / 1000).toFixed(1)}s`);
     log.end(); raw.end();
-    updateInst(run, inst, { status, exitCode: code, endedAt, durationMs, entry: findEntry(dir), fileCount: listFiles(dir).length, askedQuestion: asked || endsWithQuestion });
+    updateInst(run, inst, { status, exitCode: code, endedAt, durationMs, ...outputsPatch(run, inst), askedQuestion: asked || endsWithQuestion });
+    if (status !== 'cancelled') runVerify(run, inst);
     finish();
   });
 
@@ -455,6 +565,58 @@ function startInstance(run, inst, p, onDone = () => {}) {
     onDone();
     if (!run.instances.some((i) => ACTIVE.has(i.status))) onRunFinished(run);
   }
+}
+
+// ---------- verificação automática ----------
+// Roda `node data/verify/<run>/<prompt>/verify.js <workspace>` (cópia feita no início do benchmark) e guarda o resultado.
+// O verificador pode executar o código gerado (ex.: subir o server.js da instância) — o mesmo código que o agente já rodou com as permissões do benchmark.
+const VERIFY_TIMEOUT_MS = 4 * 60000;
+const verifying = new Map(); // `${runId}/${instId}` -> child
+function appendInstLog(run, inst, line) {
+  try { fs.appendFileSync(path.join(RUNS_DIR, run.id, 'logs', `${inst.id}.log`), line + '\n'); } catch {}
+  broadcast({ type: 'log', runId: run.id, instanceId: inst.id, line });
+}
+function runVerify(run, inst) {
+  const snap = promptSnapshot(run);
+  const script = snap && path.join(snap, 'verify.js');
+  if (!script || !fs.existsSync(script)) return;
+  const key = `${run.id}/${inst.id}`;
+  if (verifying.has(key)) return;
+  const dir = path.join(RUNS_DIR, run.id, inst.id);
+  const startedAt = new Date().toISOString();
+  updateInst(run, inst, { verify: { status: 'running', startedAt } });
+  appendInstLog(run, inst, 'verificação: rodando os testes automáticos');
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'modelmark-verify-'));
+  const child = spawn(process.execPath, [script, dir], { cwd, windowsHide: true, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
+  verifying.set(key, child);
+  let out = '', err = '';
+  child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
+  child.stdout.on('data', (c) => { out = (out + c).slice(-2e6); });
+  child.stderr.on('data', (c) => { err = (err + c).slice(-8000); });
+  const timer = setTimeout(() => {
+    err += `\ntempo limite de ${VERIFY_TIMEOUT_MS / 60000} min da verificação`;
+    if (IS_WIN) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {}); else child.kill('SIGKILL');
+  }, VERIFY_TIMEOUT_MS);
+  child.on('close', () => {
+    clearTimeout(timer);
+    verifying.delete(key);
+    fs.rm(cwd, { recursive: true, force: true }, () => {});
+    if (!run.instances.includes(inst) || !getRun(run.id)) return; // benchmark excluído no meio
+    const durationMs = Date.now() - Date.parse(startedAt);
+    let result = null;
+    for (const line of out.split(/\r?\n/).reverse()) { if (line.startsWith('{')) { try { result = JSON.parse(line); break; } catch {} } }
+    let verify;
+    if (result && Array.isArray(result.checks)) {
+      const checks = result.checks.map((c) => ({ name: String(c.name || '').slice(0, 200), ok: !!c.ok, detail: String(c.detail || '').slice(0, 500) }));
+      verify = { status: 'done', at: new Date().toISOString(), durationMs, passed: checks.filter((c) => c.ok).length, total: checks.length, checks, metrics: result.metrics || {} };
+      appendInstLog(run, inst, `verificação: ${verify.passed}/${verify.total} testes passaram em ${(durationMs / 1000).toFixed(1)}s`);
+    } else {
+      const why = (err.trim().split('\n').slice(-3).join(' ') || 'o verificador não devolveu resultado').slice(0, 400);
+      verify = { status: 'error', at: new Date().toISOString(), durationMs, error: why };
+      appendInstLog(run, inst, `aviso: verificação falhou: ${why}`);
+    }
+    updateInst(run, inst, { verify, preview: pickPreview(run, { ...inst, verify }) });
+  });
 }
 
 // ---------- parsers de saída ----------
@@ -653,6 +815,7 @@ function historyRows() {
         skills: i.skills, status: i.status, durationMs: i.durationMs, turns: i.turns, usage: i.usage, tokensIn: i.tokensIn, tokensOut: i.tokensOut,
         costUsd: i.costUsd, costEstimate: i.costEstimate, billing: i.billing, quotaStart: i.quotaStart, score: i.score, askedQuestion: i.askedQuestion,
         promptTitle: r.promptRef?.title, runName: r.name, checkScore: i.checkScore, checkTotal: r.promptRef?.checklist?.length,
+        type: r.promptRef?.type || null, verifyPassed: i.verify?.status === 'done' ? i.verify.passed : null, verifyTotal: i.verify?.status === 'done' ? i.verify.total : null,
         leaks: i.leaks?.length || 0, isolation: i.isolation, cliVersion: i.cliVersion,
       });
     }
@@ -725,7 +888,17 @@ async function createShare(run, { blind, includeLogs, publish, days }) {
     const src = path.join(RUNS_DIR, run.id, inst.id);
     const dst = path.join(dir, 'resultados', key);
     if (fs.existsSync(src)) copyResult(src, dst); else fs.mkdirSync(dst, { recursive: true });
-    const item = { key, label: blind ? `Modelo ${String.fromCharCode(65 + k)}` : `${inst.modelLabel}${inst.effort ? ' · ' + inst.effort : ''}`, entry: inst.entry || null, ok: inst.status === 'done' };
+    // Saídas visualizáveis + textos embutidos (no pacote zip, aberto via file://, a página não consegue ler CSV/JSON com fetch).
+    const outputs = (inst.outputs || []).filter((o) => fs.existsSync(path.join(dst, o.path)));
+    const texts = {};
+    for (const o of outputs.filter((x) => ['table', 'data', 'text'].includes(x.kind)).slice(0, 12)) {
+      try { const b = fs.readFileSync(path.join(dst, o.path)); texts[o.path] = b.slice(0, 96 * 1024).toString('utf8'); } catch {}
+    }
+    const v = inst.verify?.status === 'done' ? { passed: inst.verify.passed, total: inst.verify.total, checks: inst.verify.checks } : null;
+    const item = {
+      key, label: blind ? `Modelo ${String.fromCharCode(65 + k)}` : `${inst.modelLabel}${inst.effort ? ' · ' + inst.effort : ''}`, entry: inst.entry || null, ok: inst.status === 'done',
+      preview: inst.preview || (inst.entry ? { kind: 'html', path: inst.entry } : null), outputs, texts, verify: v,
+    };
     if (blind) return item;
     let hasLog = false;
     if (includeLogs) {
@@ -740,6 +913,7 @@ async function createShare(run, { blind, includeLogs, publish, days }) {
   const data = {
     format: 'modelmark-share', version: 1, shareId, runId: run.id, blind, name: runDisplayName(run),
     createdAt: run.createdAt, sharedAt: new Date().toISOString(), prompt: run.prompt, items,
+    type: run.promptRef?.type || null, typeLabel: TYPES[run.promptRef?.type]?.label || null,
   };
   fs.writeFileSync(path.join(dir, 'data.js'), `window.MM_SHARE = ${JSON.stringify(data, null, 2)};\n`);
   fs.copyFileSync(path.join(VIEWER_DIR, 'index.html'), path.join(dir, 'index.html'));
@@ -748,6 +922,7 @@ async function createShare(run, { blind, includeLogs, publish, days }) {
   fs.copyFileSync(path.join(PUBLIC_DIR, 'styles.css'), path.join(dir, 'assets', 'styles.css'));
   fs.copyFileSync(path.join(PUBLIC_DIR, 'favicon.svg'), path.join(dir, 'assets', 'favicon.svg'));
   fs.copyFileSync(path.join(PUBLIC_DIR, 'ui.js'), path.join(dir, 'assets', 'ui.js'));
+  fs.copyFileSync(path.join(PUBLIC_DIR, 'outputs.js'), path.join(dir, 'assets', 'outputs.js'));
   fs.writeFileSync(path.join(dir, 'LEIA-ME.txt'), [
     `ModelMark · ${data.name}`, '',
     '1. Descompacte esta pasta.',
@@ -808,7 +983,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/config' && req.method === 'GET') {
       return send(res, 200, {
-        providers: loadProviders(), availability, diagnostics: diagnostics(), skills: listSkills(), pricing: loadPricing(),
+        providers: loadProviders(), availability, diagnostics: diagnostics(), skills: listSkills(), pricing: loadPricing(), types: TYPES, tools: toolAvailability,
         quota: latestQuota, rules: fs.readFileSync(path.join(ROOT, 'rules.default.md'), 'utf8'),
       });
     }
@@ -871,13 +1046,20 @@ const server = http.createServer(async (req, res) => {
       if (!run) return send(res, 404, { error: 'not found' });
       if (req.method === 'DELETE') {
         run.instances.forEach((i) => killInstance(run, i, 'cancelled'));
+        for (const i of run.instances) { const v = verifying.get(`${run.id}/${i.id}`); if (v) { if (IS_WIN) execFile('taskkill', ['/pid', String(v.pid), '/T', '/F'], () => {}); else v.kill('SIGKILL'); } }
         runCache.delete(run.id);
-        setTimeout(() => fs.rm(path.join(RUNS_DIR, run.id), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }, () => {}), 800);
+        setTimeout(() => {
+          fs.rm(path.join(RUNS_DIR, run.id), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }, () => {});
+          fs.rm(path.join(VERIFY_DIR, run.id), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }, () => {});
+        }, 800);
         return send(res, 200, { ok: true });
       }
+      // Benchmarks de antes dos tipos: calcula as saídas uma vez, na primeira abertura.
+      const stale = run.instances.filter((i) => !ACTIVE.has(i.status) && !verifying.has(`${run.id}/${i.id}`) && i.outputs === undefined);
+      if (stale.length) { for (const i of stale) Object.assign(i, outputsPatch(run, i)); saveRun(run); }
       return send(res, 200, run);
     }
-    if ((m = p.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/(log|files|cancel|open|rerun|rate)$/))) {
+    if ((m = p.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/(log|files|cancel|open|rerun|rate|verify)$/))) {
       const [, runId, instId, action] = m;
       const run = getRun(runId);
       const inst = run?.instances.find((i) => i.id === instId);
@@ -902,16 +1084,26 @@ const server = http.createServer(async (req, res) => {
         updateInst(run, inst, patch);
         return send(res, 200, { ok: true });
       }
+      if (action === 'verify') {
+        if (req.method !== 'POST') return send(res, 405, { error: 'Use POST' });
+        if (procs.has(`${runId}/${instId}`)) return send(res, 409, { error: 'Espere a instância terminar para verificar.' });
+        if (!run.promptRef?.verify) return send(res, 400, { error: 'Este benchmark não tem verificação automática.' });
+        if (verifying.has(`${runId}/${instId}`)) return send(res, 409, { error: 'A verificação já está rodando.' });
+        runVerify(run, inst);
+        return send(res, 200, { ok: true });
+      }
       if (action === 'rerun') {
         if (procs.has(`${runId}/${instId}`)) return send(res, 409, { error: 'Ainda está rodando' });
+        if (verifying.has(`${runId}/${instId}`)) return send(res, 409, { error: 'Espere a verificação terminar.' });
         fs.rmSync(dir, { recursive: true, force: true });
         fs.mkdirSync(dir, { recursive: true });
         const providers = loadProviders();
+        installFixtures(run, dir);
         for (const f of RULE_FILES) fs.writeFileSync(path.join(dir, f), run.rules);
         installSkills(inst, providers[inst.provider], dir);
         for (const f of ['log', 'raw.log']) fs.rmSync(path.join(RUNS_DIR, runId, 'logs', `${instId}.${f}`), { force: true });
         for (const k of ['costUsd', 'costEstimate', 'usage', 'turns', 'apiDurationMs', 'tokensIn', 'tokensOut', 'entry', 'exitCode', 'endedAt', 'durationMs', 'fileCount',
-          'loadedContext', 'leaks', 'isolationVerified', 'askedQuestion', 'permissionDenials', 'quotaStart', 'quotaLatest', 'modelUsage']) delete inst[k];
+          'loadedContext', 'leaks', 'isolationVerified', 'askedQuestion', 'permissionDenials', 'quotaStart', 'quotaLatest', 'modelUsage', 'outputs', 'preview', 'verify']) delete inst[k];
         inst.isolation = inst.mode === 'full' ? 'none' : (providers[inst.provider].isolation?.[inst.mode] || 'partial');
         inst.cliVersion = await cliVersion(providers[inst.provider]);
         delete run.finishedAt;

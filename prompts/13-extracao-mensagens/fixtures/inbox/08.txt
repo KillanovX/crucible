@@ -1,0 +1,16 @@
+From: Billing <billing@graoeprosa.example>
+To: accounts@roastery-partners.example
+Subject: Invoice INV-8840 - wholesale order GP-20590
+
+Hello Priya Raman,
+
+Invoice INV-8840 was issued on 18 Mar 2026 for wholesale order GP-20590.
+
+- CAF-500-VV  qty 40
+- CAF-250-SA  qty 60
+- ACE-FP-01   qty 20
+
+Amount due: US$ 1,204.00 (net 30)
+
+Regards,
+Grão & Prosa Billing

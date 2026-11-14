@@ -24,7 +24,6 @@ const ICON_EXT = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path 
 let config = null;
 let currentRun = null;
 const logTails = {};
-let previewIdx = 0;
 let openLog = null;
 
 // ---------------- FORMATAÇÃO ----------------
@@ -243,7 +242,14 @@ function updatePromptLibInfo() {
   const p = config.prompts.find((x) => x.id === $('#promptLib').value);
   if (!p) { $('#promptLibInfo').textContent = ''; return; }
   const modified = p.prompt.trim() !== $('#prompt').value.trim();
-  $('#promptLibInfo').innerHTML = `Checklist de ${p.checklist.length} itens, não enviado ao modelo.${modified ? ' <span class="text-warning">Texto modificado.</span>' : ''}`;
+  const parts = [`${config.types?.[p.type]?.label || 'Página ou componente'}.`];
+  if (p.verify) parts.push('Testes automáticos ao final.');
+  if (p.fixtures?.length) parts.push(`Arquivos de entrada: ${p.fixtures.length > 3 ? `${p.fixtures.length} arquivos` : p.fixtures.join(', ')}.`);
+  if (p.checklist.length) parts.push(`Checklist de ${p.checklist.length} itens, não enviado ao modelo.`);
+  const missing = (p.requires || []).filter((t) => config.tools?.[t] === false);
+  $('#promptLibInfo').innerHTML = esc(parts.join(' ')) +
+    (missing.length ? ` <span class="text-warning">Requer ${esc(missing.join(', '))}, não encontrado no PATH.</span>` : '') +
+    (modified ? ' <span class="text-warning">Texto modificado.</span>' : '');
 }
 function selectLibPrompt(id) {
   $('#promptLib').value = id || '';
@@ -328,7 +334,10 @@ const isBlind = () => currentRun && store.get(`mm.blindOn.${currentRun.id}`, fal
 const instTitle = (i) => (isBlind() ? i.blindLabel : `${i.modelLabel}${i.effort ? ' · ' + i.effort : ''}`);
 const instSub = (i) => (isBlind() ? MODE_LABEL[i.mode] : `${i.providerLabel} · ${MODE_LABEL[i.mode]}${i.skills?.length ? ' (' + i.skills.map((s) => s.split('::')[1]).join(', ') + ')' : ''}`);
 const orderedInstances = () => [...currentRun.instances].sort((a, b) => (isBlind() ? a.blindOrder - b.blindOrder : 0));
-const previewUrl = (i) => `/runs/${encodeURIComponent(currentRun.id)}/${encodeURIComponent(i.id)}/${i.entry.split('/').map(encodeURIComponent).join('/')}`;
+const fileUrl = (i, p) => `/runs/${encodeURIComponent(currentRun.id)}/${encodeURIComponent(i.id)}/${p.split('/').map(encodeURIComponent).join('/')}`;
+const getText = (i) => (p) => fetch(fileUrl(i, p)).then((r) => { if (!r.ok) throw new Error(r.statusText); return r.text(); });
+const viewOf = (i) => MMOut.defaultView(i);
+const hasVerify = () => !!currentRun?.promptRef?.verify;
 
 // Cota consumida por instância: só em execução sequencial (leitura no início da próxima menos a desta).
 function quotaDeltas(run) {
@@ -356,6 +365,9 @@ async function showRun(id) {
   const pr = currentRun.promptRef;
   $('#runConfig').innerHTML = [
     ['Prompt', pr ? `${esc(pr.title)}${pr.modified ? ' <span class="text-warning">(modificado)</span>' : ''}` : 'Prompt livre'],
+    ['Tipo', pr ? esc(config.types?.[pr.type || 'web']?.label || pr.type) : 'Detectado pelas saídas'],
+    ['Verificação', pr?.verify ? 'Testes automáticos ao fim de cada instância' : 'Manual (nota e checklist)'],
+    ...(pr?.fixtures?.length ? [['Arquivos de entrada', esc(pr.fixtures.length > 4 ? `${pr.fixtures.length} arquivos` : pr.fixtures.join(', '))]] : []),
     ['Instâncias', String(currentRun.instances.length)],
     ['Execução', s.schedule === 'sequential' ? 'Sequencial, em ordem aleatória' : 'Paralela'],
     ['Permissões', s.permissions === 'edits' ? 'Só editar arquivos' : 'Total'],
@@ -363,7 +375,7 @@ async function showRun(id) {
     ['Iniciado em', esc(fmtDateTime(currentRun.createdAt))],
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   $('#blindToggle').checked = isBlind();
-  await Promise.all(currentRun.instances.filter((i) => !i.entry).map(async (i) => {
+  await Promise.all(currentRun.instances.filter((i) => !viewOf(i)).map(async (i) => {
     const txt = await api(`/api/runs/${id}/${i.id}/log`).catch(() => '');
     logTails[i.id] = txt.trim().split('\n').slice(-8);
   }));
@@ -395,14 +407,26 @@ function renderRunTotals() {
     metricHtml('Cota 5 horas', w5a || w5b ? fromTo(w5a?.utilization, w5b?.utilization) : '—', quotaCtx || (insts.some((i) => i.provider === 'claude') ? 'Sem leitura ainda' : 'Só o Claude Code informa'));
 }
 
+const ACTIVE_ST = new Set(['running', 'queued']);
+// Resultado da verificação automática em texto (DNA: status só com texto).
+function testsText(i) {
+  const v = i.verify;
+  if (!v) return '—';
+  if (v.status === 'running') return 'rodando';
+  if (v.status === 'error') return `<span class="text-danger" title="${esc(v.error || '')}">erro</span>`;
+  return `${v.passed}/${v.total}`;
+}
 function cardHtml(i, deltas) {
-  const thumb = i.entry
-    ? `<iframe loading="lazy" src="${previewUrl(i)}" tabindex="-1" title="Miniatura"></iframe>`
-    : `<div class="tail">${esc((logTails[i.id] || []).join('\n') || (i.status === 'done' ? 'Nenhum HTML gerado. Veja os arquivos.' : 'Aguardando…'))}</div>`;
-  const running = i.status === 'running' || i.status === 'queued';
+  const view = viewOf(i);
+  const thumb = view
+    ? MMOut.thumbHtml(i, (p) => fileUrl(i, p))
+    : `<div class="tail">${esc((logTails[i.id] || []).join('\n') || (i.status === 'done' ? 'Nenhuma saída visualizável. Veja os arquivos.' : 'Aguardando…'))}</div>`;
+  const running = ACTIVE_ST.has(i.status);
   const dq = deltas[i.id];
   const ck = currentRun.promptRef?.checklist?.length;
+  const tabPath = view?.path; // relatório de testes não tem arquivo para abrir em outra aba
   const flags = [
+    i.verify?.status === 'error' ? `<div class="text-danger" title="${esc(i.verify.error || '')}">Verificação automática falhou</div>` : '',
     i.permissionDenials ? `<div class="text-warning">${i.permissionDenials} ${i.permissionDenials > 1 ? 'ações bloqueadas' : 'ação bloqueada'} por permissão</div>` : '',
     i.askedQuestion ? '<div class="text-warning">Perguntou em vez de concluir</div>' : '',
     i.leaks?.length ? `<div class="text-warning" title="${esc(i.leaks.join(', '))}">Carregou fora do modo: ${esc(i.leaks.slice(0, 3).join(', '))}${i.leaks.length > 3 ? ` e mais ${i.leaks.length - 3}` : ''}</div>` : '',
@@ -412,7 +436,7 @@ function cardHtml(i, deltas) {
       <div><div class="icard-title">${esc(instTitle(i))}</div><div class="icard-sub">${esc(instSub(i))}</div></div>
       ${statusHtml(i.status)}
     </div>
-    <div class="thumb" data-act="preview" role="button" aria-label="Abrir preview" tabindex="${i.entry ? 0 : -1}">${thumb}</div>
+    <div class="thumb" data-act="preview" data-view="${esc(view ? `${view.kind}|${view.path || ''}` : '')}" role="button" aria-label="Abrir preview" tabindex="${view ? 0 : -1}">${thumb}</div>
     <div class="stats">
       <div><span class="k">Tempo</span><span class="v" data-timer>${fmtDur(i.durationMs ?? (i.startedAt ? Date.now() - new Date(i.startedAt) : null))}</span></div>
       <div title="Inclui cache: ${fmtTok(i.usage?.cacheRead)} lidos, ${fmtTok((i.usage?.cacheWrite5m || 0) + (i.usage?.cacheWrite1h || 0))} gravados"><span class="k">Entrada</span><span class="v">${fmtTok(i.tokensIn)}</span></div>
@@ -422,10 +446,12 @@ function cardHtml(i, deltas) {
       <div><span class="k">Arquivos</span><span class="v">${i.fileCount ?? '—'}</span></div>
       ${dq ? `<div><span class="k">Cota 5h</span><span class="v">${fmtDelta(dq.d, dq.reset)}</span></div>` : ''}
       ${ck ? `<div><span class="k">Checklist</span><span class="v">${i.checkScore ?? 0}/${ck}</span></div>` : ''}
+      ${hasVerify() ? `<div><span class="k">Testes</span><span class="v">${testsText(i)}</span></div>` : ''}
     </div>
     ${flags ? `<div class="flags">${flags}</div>` : ''}
     <div class="icard-actions">
-      ${i.entry ? `<a class="btn btn-text" href="${previewUrl(i)}" target="_blank" rel="noopener">${ICON_EXT}Abrir aba</a>` : ''}
+      ${tabPath ? `<a class="btn btn-text" href="${fileUrl(i, tabPath)}" target="_blank" rel="noopener">${ICON_EXT}Abrir aba</a>` : ''}
+      ${i.verify && view?.kind !== 'report' ? '<button type="button" class="btn btn-text" data-act="tests">Ver testes</button>' : ''}
       ${ck ? '<button type="button" class="btn btn-text" data-act="checklist">Avaliar</button>' : ''}
       <button type="button" class="btn btn-text" data-act="log">Ver log</button>
       <button type="button" class="btn btn-text" data-act="files">Ver arquivos</button>
@@ -442,26 +468,41 @@ function cardHtml(i, deltas) {
 function renderCards() {
   const deltas = quotaDeltas(currentRun);
   $('#cards').innerHTML = orderedInstances().map((i) => cardHtml(i, deltas)).join('');
+  hydrateThumbs();
   scaleThumbs();
   renderCompare();
   renderRunTotals();
+}
+function hydrateThumbs() {
+  for (const card of $$('#cards .icard')) {
+    const inst = currentRun.instances.find((i) => i.id === card.dataset.id);
+    if (inst) MMOut.hydrate(card, getText(inst));
+  }
 }
 function updateCard(inst) {
   const el = $(`.icard[data-id="${CSS.escape(inst.id)}"]`);
   if (!el) return renderCards();
   const active = document.activeElement;
   if (!(active && el.contains(active))) {
-    // Só recria o iframe quando o entry muda (evita piscar a miniatura a cada atualização de tokens).
-    const oldFrame = $('.thumb iframe', el);
+    // Mantém a miniatura quando a saída exibida é a mesma (evita piscar a cada atualização de tokens).
+    // O relatório de testes sempre redesenha, porque o conteúdo muda com a verificação.
     const tmp = document.createElement('div');
     tmp.innerHTML = cardHtml(inst, quotaDeltas(currentRun));
     const fresh = tmp.firstElementChild;
-    if (oldFrame && inst.entry && oldFrame.getAttribute('src') === previewUrl(inst)) $('.thumb', fresh).replaceWith($('.thumb', el));
+    const oldThumb = $('.thumb', el), newThumb = $('.thumb', fresh);
+    if (oldThumb.dataset.view && oldThumb.dataset.view === newThumb.dataset.view && !oldThumb.dataset.view.startsWith('report|')) newThumb.replaceWith(oldThumb);
     el.replaceWith(fresh);
+    MMOut.hydrate(fresh, getText(inst));
     scaleThumbs();
   }
   renderCompare();
   renderRunTotals();
+  // Preview aberto nesta instância: atualiza o relatório quando a verificação termina.
+  if (!$('#previewModal').classList.contains('hidden') && preview.inst?.id === inst.id) {
+    preview.inst = inst;
+    if (preview.view?.kind === 'report') renderPreviewStage();
+    fillPreviewViews();
+  }
 }
 function scaleThumbs() {
   $$('.thumb iframe').forEach((f) => { const w = f.parentElement.clientWidth; f.style.transform = `scale(${w / 1280})`; });
@@ -482,6 +523,7 @@ const SORT_KEYS = {
   saida: { label: 'Saída', get: (i) => i.tokensOut },
   custo: { label: 'Custo', get: (i) => costOf(i)?.v },
   nota: { label: 'Nota', get: (i) => i.score },
+  testes: { label: 'Testes', get: (i) => (i.verify?.status === 'done' && i.verify.total ? i.verify.passed / i.verify.total : null) },
   turnos: { label: 'Turnos', get: (i) => i.turns },
   arquivos: { label: 'Arquivos', get: (i) => i.fileCount },
 };
@@ -509,13 +551,13 @@ function renderCompare() {
   const ckTotal = currentRun.promptRef?.checklist?.length;
   $('#compare').innerHTML = `<thead><tr>
       <th>Modelo</th>${blind ? '' : '<th>Ferramenta</th>'}<th>Modo</th><th>Status</th><th>Alertas</th>
-      ${ckTotal ? '<th class="r">Checklist</th>' : ''}${sortTh('tempo')}${sortTh('entrada')}<th class="r">Cache lido</th>${sortTh('saida')}${sortTh('custo')}${hasDelta ? '<th class="r">Cota 5h</th>' : ''}
+      ${hasVerify() ? sortTh('testes') : ''}${ckTotal ? '<th class="r">Checklist</th>' : ''}${sortTh('tempo')}${sortTh('entrada')}<th class="r">Cache lido</th>${sortTh('saida')}${sortTh('custo')}${hasDelta ? '<th class="r">Cota 5h</th>' : ''}
       ${sortTh('turnos')}${sortTh('arquivos')}${sortTh('nota')}<th>Isolamento</th>${blind ? '' : '<th>CLI</th>'}
     </tr></thead><tbody>${rows.map((i) => `<tr>
       <td class="strong">${esc(instTitle(i))}</td>
       ${blind ? '' : `<td>${esc(i.providerLabel)}</td>`}
       <td class="c2">${MODE_LABEL[i.mode]}</td><td>${statusHtml(i.status)}</td><td>${alertsText(i)}</td>
-      ${ckTotal ? `<td class="r">${i.checkScore != null ? `${i.checkScore}/${ckTotal}` : '—'}</td>` : ''}
+      ${hasVerify() ? `<td class="r">${testsText(i)}</td>` : ''}${ckTotal ? `<td class="r">${i.checkScore != null ? `${i.checkScore}/${ckTotal}` : '—'}</td>` : ''}
       <td class="r">${fmtDur(i.durationMs)}</td><td class="r">${fmtTok(i.tokensIn)}</td><td class="r">${fmtTok(i.usage?.cacheRead)}</td>
       <td class="r">${fmtTok(i.tokensOut)}</td><td class="r">${fmtCost(i)}</td>${hasDelta ? `<td class="r">${deltas[i.id] ? fmtDelta(deltas[i.id].d, deltas[i.id].reset) : '—'}</td>` : ''}
       <td class="r">${i.turns ?? '—'}</td><td class="r">${i.fileCount ?? '—'}</td><td class="r">${i.score ?? '—'}</td>
@@ -568,7 +610,8 @@ $('#cards').addEventListener('click', async (e) => {
   const inst = currentRun.instances.find((i) => i.id === id);
   const base = `/api/runs/${currentRun.id}/${id}`;
   switch (btn.dataset.act) {
-    case 'preview': if (inst.entry) openPreview(orderedInstances().filter((i) => i.entry).indexOf(inst)); break;
+    case 'preview': if (viewOf(inst)) openPreview(inst, viewOf(inst)); break;
+    case 'tests': openPreview(inst, { kind: 'report', path: null }); break;
     case 'checklist': openChecklist(orderedInstances().indexOf(inst)); break;
     case 'log': openText(`Log · ${instTitle(inst)}`, await api(`${base}/log`), { runId: currentRun.id, instId: id }); break;
     case 'files': {
@@ -648,19 +691,20 @@ function renderHistory() {
   const avg = (arr, f) => { const v = arr.map(f).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
   const byModel = Object.values(groups).sort((a, b) => b.length - a.length);
   $('#hByModel').innerHTML = `<thead><tr><th>Ferramenta</th><th>Modelo</th><th>Esforço</th><th>Modo</th><th class="r">Execuções</th><th class="r">Sucesso</th>
-    <th class="r">Tempo médio</th><th class="r">Entrada média</th><th class="r">Saída média</th><th class="r">Custo médio</th><th class="r">Custo total</th><th class="r">Checklist médio</th><th class="r">Nota média</th><th class="r">Perguntou</th></tr></thead><tbody>` +
+    <th class="r">Tempo médio</th><th class="r">Entrada média</th><th class="r">Saída média</th><th class="r">Custo médio</th><th class="r">Custo total</th><th class="r">Testes médio</th><th class="r">Checklist médio</th><th class="r">Nota média</th><th class="r">Perguntou</th></tr></thead><tbody>` +
     (byModel.map((g) => {
       const r0 = g[0];
       const c = g.map(costOf).filter(Boolean);
       const est = c.some((x) => !x.exact) ? '~' : '';
       const score = avg(g, (r) => r.score);
       const ckPct = avg(g, (r) => (r.checkScore != null && r.checkTotal ? r.checkScore / r.checkTotal : null));
+      const vPct = avg(g, (r) => (r.verifyTotal ? r.verifyPassed / r.verifyTotal : null));
       return `<tr><td>${esc(r0.providerLabel)}</td><td class="strong">${esc(r0.modelLabel)}</td><td class="c2">${esc(r0.effort || '—')}</td><td class="c2">${MODE_LABEL[r0.mode]}</td>
         <td class="r">${g.length}</td><td class="r">${g.filter((r) => r.status === 'done').length}/${g.length}</td>
         <td class="r">${fmtDur(avg(g, (r) => r.durationMs))}</td><td class="r">${fmtTok(avg(g, (r) => r.tokensIn))}</td><td class="r">${fmtTok(avg(g, (r) => r.tokensOut))}</td>
         <td class="r">${c.length ? est + fmtUsd(c.reduce((a, x) => a + x.v, 0) / c.length) : '—'}</td><td class="r">${c.length ? est + fmtUsd(c.reduce((a, x) => a + x.v, 0)) : '—'}</td>
-        <td class="r">${ckPct != null ? Math.round(ckPct * 100) + '%' : '—'}</td><td class="r">${score != null ? dec(score.toFixed(1)) : '—'}</td><td class="r">${g.filter((r) => r.askedQuestion).length || '—'}</td></tr>`;
-    }).join('') || '<tr class="empty-row"><td colspan="14">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
+        <td class="r">${vPct != null ? Math.round(vPct * 100) + '%' : '—'}</td><td class="r">${ckPct != null ? Math.round(ckPct * 100) + '%' : '—'}</td><td class="r">${score != null ? dec(score.toFixed(1)) : '—'}</td><td class="r">${g.filter((r) => r.askedQuestion).length || '—'}</td></tr>`;
+    }).join('') || '<tr class="empty-row"><td colspan="15">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
 
   const qRuns = historyData.runs.filter((r) => runIds.has(r.id) && (r.quota?.start || r.quota?.end));
   $('#hQuota').innerHTML = `<thead><tr><th>Data</th><th>Prompt</th><th>Execução</th><th class="r">5 horas</th><th class="r">Variação</th><th class="r">7 dias</th><th class="r">Variação</th><th>Fim lido</th></tr></thead><tbody>` +
@@ -674,19 +718,20 @@ function renderHistory() {
     }).join('') || '<tr class="empty-row"><td colspan="8">Nenhuma leitura de cota ainda.</td></tr>') + '</tbody>';
 
   $('#hRows').innerHTML = `<thead><tr><th>Data</th><th>Prompt</th><th>Ferramenta</th><th>Modelo</th><th>Esforço</th><th>Modo</th><th>Status</th><th>Alertas</th>
-    <th class="r">Tempo</th><th class="r">Entrada</th><th class="r">Cache lido</th><th class="r">Saída</th><th class="r">Custo</th><th class="r">Cota 5h no início</th><th class="r">Checklist</th><th class="r">Nota</th></tr></thead><tbody>` +
+    <th class="r">Tempo</th><th class="r">Entrada</th><th class="r">Cache lido</th><th class="r">Saída</th><th class="r">Custo</th><th class="r">Cota 5h no início</th><th class="r">Testes</th><th class="r">Checklist</th><th class="r">Nota</th></tr></thead><tbody>` +
     (rows.map((r) => `<tr><td class="c2">${esc(fmtDateTime(r.createdAt))}</td><td><a href="#/run/${r.runId}">${esc(runName({ name: r.runName, title: r.promptTitle, prompt: r.prompt }))}</a></td>
       <td>${esc(r.providerLabel)}</td><td class="strong">${esc(r.modelLabel)}</td><td class="c2">${esc(r.effort || '—')}</td><td class="c2">${MODE_LABEL[r.mode]}</td>
       <td>${statusHtml(r.status)}</td><td>${r.askedQuestion ? '<span class="text-warning">perguntou</span>' : '<span class="c3">—</span>'}</td>
       <td class="r">${fmtDur(r.durationMs)}</td><td class="r">${fmtTok(r.tokensIn)}</td><td class="r">${fmtTok(r.usage?.cacheRead)}</td><td class="r">${fmtTok(r.tokensOut)}</td>
       <td class="r">${fmtCost(r)}</td><td class="r">${pct(r.quotaStart?.windows?.five_hour?.utilization)}</td>
+      <td class="r">${r.verifyTotal != null ? `${r.verifyPassed}/${r.verifyTotal}` : '—'}</td>
       <td class="r">${r.checkScore != null ? `${r.checkScore}/${r.checkTotal}` : '—'}</td><td class="r">${r.score ?? '—'}</td></tr>`).join('') ||
-      '<tr class="empty-row"><td colspan="16">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
+      '<tr class="empty-row"><td colspan="17">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
 }
 ['hSearch', 'hProvider', 'hPeriod', 'hPrompt'].forEach((id) => $('#' + id).addEventListener('input', renderHistory));
 $('#csvBtn').onclick = () => {
   if (!historyData) return;
-  const cols = ['createdAt', 'runId', 'promptTitle', 'checkScore', 'checkTotal', 'prompt', 'provider', 'model', 'effort', 'mode', 'status', 'durationMs', 'turns', 'tokensIn', 'cacheRead', 'tokensOut', 'costUsd', 'costEstimate', 'billing', 'quota5hStart', 'quota7dStart', 'score', 'askedQuestion', 'cliVersion'];
+  const cols = ['createdAt', 'runId', 'promptTitle', 'type', 'verifyPassed', 'verifyTotal', 'checkScore', 'checkTotal', 'prompt', 'provider', 'model', 'effort', 'mode', 'status', 'durationMs', 'turns', 'tokensIn', 'cacheRead', 'tokensOut', 'costUsd', 'costEstimate', 'billing', 'quota5hStart', 'quota7dStart', 'score', 'askedQuestion', 'cliVersion'];
   const val = (r, c) => c === 'cacheRead' ? r.usage?.cacheRead : c === 'quota5hStart' ? r.quotaStart?.windows?.five_hour?.utilization : c === 'quota7dStart' ? r.quotaStart?.windows?.seven_day?.utilization : r[c];
   const csv = [cols.join(','), ...filteredRows().map((r) => cols.map((c) => { const v = val(r, c); return v == null ? '' : `"${String(v).replace(/"/g, '""')}"`; }).join(','))].join('\n');
   const a = document.createElement('a');
@@ -704,8 +749,12 @@ function openChecklist(idx) {
   checkIdx = (idx + list.length) % list.length;
   const inst = list[checkIdx];
   $('#checkTitle').textContent = `${instTitle(inst)} · ${instSub(inst)} · ${checkIdx + 1} de ${list.length}`;
-  const src = inst.entry ? previewUrl(inst) : 'about:blank';
-  if ($('#checkFrame').getAttribute('src') !== src) $('#checkFrame').src = src;
+  const view = viewOf(inst); // a mesma saída principal da miniatura
+  const stage = $('#checkStage');
+  if (stage.dataset.for !== `${inst.id}|${view?.kind}|${view?.path}`) {
+    stage.dataset.for = `${inst.id}|${view?.kind}|${view?.path}`;
+    MMOut.renderStage(stage, inst, view, (p) => fileUrl(inst, p), getText(inst), { fmtDateTime });
+  }
   const checks = inst.checks || [];
   $('#checkList').innerHTML = '<p class="hint" style="padding: var(--s2)">Marque o que o resultado cumpre. Redimensione a janela e interaja com o preview ao lado.</p>' +
     ck.map((item, k) => `<label class="check-item ${checks[k] ? 'on' : ''}"><input type="checkbox" data-k="${k}" ${checks[k] ? 'checked' : ''}><span>${esc(item)}</span></label>`).join('');
@@ -724,21 +773,60 @@ $('#checkPrev').onclick = () => openChecklist(checkIdx - 1);
 $('#checkNext').onclick = () => openChecklist(checkIdx + 1);
 
 // ---------------- MODAIS ----------------
-function openPreview(idx) {
-  const list = orderedInstances().filter((i) => i.entry);
-  if (!list.length) return;
-  previewIdx = (idx + list.length) % list.length;
-  const i = list[previewIdx];
-  $('#previewTitle').textContent = `${instTitle(i)} · ${instSub(i)} · ${previewIdx + 1} de ${list.length}`;
-  $('#previewFrame').src = previewUrl(i);
-  $('#previewNewTab').href = previewUrl(i);
+// Preview: uma instância por vez, com seletor da saída exibida (testes, página, imagem, vídeo, tabela…).
+// Setas trocam de instância mantendo o mesmo tipo de saída quando a outra instância também tem.
+const preview = { inst: null, view: null, width: '100%' };
+const previewList = () => orderedInstances().filter((i) => MMOut.viewsOf(i).length);
+const viewKey = (v) => (v ? `${v.kind}|${v.path || ''}` : '');
+function fillPreviewViews() {
+  const views = MMOut.viewsOf(preview.inst);
+  $('#previewView').innerHTML = views.map((v) => `<option value="${esc(viewKey(v))}">${esc(v.kind === 'report' ? v.label : `${MMOut.KIND_LABEL[v.kind]} · ${v.label}`)}</option>`).join('');
+  $('#previewView').value = viewKey(preview.view);
+  $('#previewView').closest('.select')?.classList.toggle('hidden', views.length < 2);
+}
+function renderPreviewStage() {
+  const { inst, view } = preview;
+  const isHtml = view?.kind === 'html';
+  $('#deviceSeg').classList.toggle('hidden', !isHtml);
+  $('#previewNewTab').classList.toggle('hidden', !view?.path);
+  if (view?.path) $('#previewNewTab').href = fileUrl(inst, view.path);
+  MMOut.renderStage($('#previewStage'), inst, view, (p) => fileUrl(inst, p), getText(inst), { width: preview.width, reverify: hasVerify(), fmtDateTime });
+}
+function openPreview(inst, view) {
+  const list = previewList();
+  if (!list.length || !inst) return;
+  const views = MMOut.viewsOf(inst);
+  preview.inst = inst;
+  preview.view = views.find((v) => MMOut.sameView(v, view)) || views.find((v) => v.kind === view?.kind) || viewOf(inst) || views[0];
+  const k = list.indexOf(inst);
+  $('#previewTitle').textContent = `${instTitle(inst)} · ${instSub(inst)} · ${k + 1} de ${list.length}`;
+  fillPreviewViews();
+  renderPreviewStage();
   $('#previewModal').classList.remove('hidden');
 }
-$('#prevBtn').onclick = () => openPreview(previewIdx - 1);
-$('#nextBtn').onclick = () => openPreview(previewIdx + 1);
+function stepPreview(d) {
+  const list = previewList();
+  if (!list.length) return;
+  const k = list.indexOf(preview.inst);
+  openPreview(list[(k + d + list.length) % list.length], preview.view);
+}
+$('#prevBtn').onclick = () => stepPreview(-1);
+$('#nextBtn').onclick = () => stepPreview(1);
+$('#previewView').addEventListener('change', (e) => {
+  preview.view = MMOut.viewsOf(preview.inst).find((v) => viewKey(v) === e.target.value) || preview.view;
+  renderPreviewStage();
+});
 $$('#deviceSeg button').forEach((b) => b.onclick = () => {
   $$('#deviceSeg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-  $('#previewFrame').style.width = b.dataset.w;
+  preview.width = b.dataset.w;
+  const f = $('#previewStage iframe'); if (f) f.style.width = b.dataset.w;
+});
+$('#previewStage').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-reverify]');
+  if (!b || !preview.inst) return;
+  b.disabled = true; b.textContent = 'Verificando…';
+  try { await api(`/api/runs/${currentRun.id}/${preview.inst.id}/verify`, { method: 'POST' }); }
+  catch (err) { b.disabled = false; b.textContent = 'Verificar de novo'; alert(err.message); }
 });
 function openText(title, body, logRef = null) {
   $('#textTitle').textContent = title;
@@ -749,7 +837,9 @@ function openText(title, body, logRef = null) {
 }
 function closeModals() {
   $$('.modal').forEach((m) => m.classList.add('hidden'));
-  $('#previewFrame').src = 'about:blank'; $('#checkFrame').src = 'about:blank';
+  // Esvazia os palcos: para vídeo e descarrega a página.
+  $('#previewStage').innerHTML = ''; $('#checkStage').innerHTML = ''; delete $('#checkStage').dataset.for;
+  preview.inst = null;
   openLog = null;
 }
 $$('[data-close]').forEach((b) => b.onclick = closeModals);
@@ -757,9 +847,9 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !e.defaultPrevented && !e.target.closest('.select, .combo')) closeModals();
   const tag = e.target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-  if (!$('#previewModal').classList.contains('hidden')) {
-    if (e.key === 'ArrowRight') openPreview(previewIdx + 1);
-    if (e.key === 'ArrowLeft') openPreview(previewIdx - 1);
+  if (!$('#previewModal').classList.contains('hidden') && !e.target.closest('.select, .combo, video')) {
+    if (e.key === 'ArrowRight') stepPreview(1);
+    if (e.key === 'ArrowLeft') stepPreview(-1);
   }
 });
 
@@ -882,7 +972,7 @@ function route() {
   config = await api('/api/config');
   config.quota ||= {};
   config.prompts = await api('/api/prompts');
-  ['promptLib', 'permissions', 'schedule', 'hProvider', 'hPrompt', 'hPeriod'].forEach((id) => enhanceSelect($('#' + id)));
+  ['promptLib', 'permissions', 'schedule', 'hProvider', 'hPrompt', 'hPeriod', 'previewView'].forEach((id) => enhanceSelect($('#' + id)));
   renderPromptLib();
   $('#promptLib').onchange = (e) => selectLibPrompt(e.target.value);
   $('#prompt').addEventListener('input', updatePromptLibInfo);

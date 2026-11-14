@@ -1,0 +1,11 @@
+From: Support <support@graoeprosa.example>
+To: "Lee, Daniel" <daniel.lee@mailbox.example>
+Subject: Your order GP-20611 has been cancelled
+
+Dear Daniel Lee,
+
+We could not charge your card, so order GP-20611 (placed on 21 March 2026) was cancelled on 22 March 2026. No amount was charged.
+
+Items in the cancelled order:
+* CUR-BAR-ON x 1
+* ACE-TERM x 2

@@ -1,0 +1,15 @@
+De: Loja Grão & Prosa <pedidos@graoeprosa.example>
+Para: marina.tavares@correio.example
+Assunto: Pedido GP-20417 confirmado
+
+Olá, Marina Tavares!
+
+Recebemos o seu pedido GP-20417 em 03/03/2026.
+
+Itens:
+- 2x Café Serra Alta 250g (SKU CAF-250-SA)
+- 1x Filtro de Pano (SKU ACE-FP-01)
+
+Total: R$ 89,70
+
+Obrigado por comprar com a gente.

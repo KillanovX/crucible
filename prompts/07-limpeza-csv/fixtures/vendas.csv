@@ -1,0 +1,393 @@
+pedido,data,cliente,regiao,produto,quantidade,preco_unitario
+P-00253,26.06.2026,Eduardo Prates,Norte,Chaleira Bico de Ganso,1 ,"R$ 249,00"
+P-00153,22/6/2026,Juliana  Moura,sul ,Moedor Manual Cerâmico, 4,"R$ 189,00"
+ P-00096 ,23.02.2026,Carlos Menezes,nordeste ,"Balança Digital 0,1g", 6,99.90
+p-00226,2026-06-16,  Patrícia Nóbrega, sudeste ,Chaleira Bico de Ganso,1,"R$249,0"
+P-00113,2026-05-15,  Renato Fagundes,Norte,"Balança Digital 0,1g", 6,"99,90"
+P-00214,23.05.2026,Carlos  Menezes, norte,Filtro de Papel 102 (100un),5 ,"R$ 14,90"
+p-00007,2026-04-30,"  Lima, Rafael", sudeste ,Café Grão Norte 500g, 6,"R$ 39,90"
+p-00115,2026-06-10,Helena  Vasconcelos,nordeste ,Chaleira Bico de Ganso,2 ,249.00
+p-00354,29/04/2026,Carlos Menezes,Centro-Oeste,Xícara Dupla Parede,5 ,"R$ 59,00"
+ P-00274 ,16.02.2026,  Igor Paiva,Sudeste,"Balança Digital 0,1g",4,"99,90"
+P-00260,2026-03-01,Gustavo Amaral, norte,Kit Degustação Anual, 4,"R$1.249,0"
+P-00066,2026-01-28,  Otávio Brandão,SUDESTE,Moedor Manual Cerâmico, 4,"R$ 189,00"
+ P-00245 ,25/02/2026,Carlos  Menezes,Sul,Chaleira Bico de Ganso,2,"R$ 249,00"
+P-00007,30/04/2026,"Lima,  Rafael",SUDESTE,Café Grão Norte 500g, 6,"39,90"
+P-00330,17/02/2026,  Fernanda Quirino, norte,Moedor Manual Cerâmico, 2,189.00
+ P-00152 ,23.06.2026,Eduardo Prates,Sul,Kit Degustação Anual, 1,"R$1.249,0"
+p-00020,2026-03-31,  Fernanda Quirino,Nordeste,Moedor Manual Cerâmico, 2,"189,00"
+p-00139,26.06.2026,Gustavo Amaral,NORDESTE,Filtro de Papel 102 (100un),2 ,"R$14,9"
+P-00168,02.02.2026,Mariana  Cortez,Centro-Oeste,Café Grão Norte 500g,1 ,39.90
+p-00089,23.02.2026,Eduardo Prates,SUL,Moedor Manual Cerâmico, 1,"189,00"
+p-00033,22.02.2026,Bruno  Tavares,centro oeste,Prensa Francesa 600ml,1 ,"R$ 129,50"
+P-00097,08/02/2026,  Helena Vasconcelos, norte,Moedor Manual Cerâmico,2,189.00
+p-00212,23/03/2026,Igor Paiva,Centro-Oeste,Café Grão Norte 500g, 6,"R$39,9"
+ P-00174 ,15.05.2026,Renato Fagundes,Norte,Prensa Francesa 600ml,1,"R$ 129,50"
+ P-00100 ,17/06/2026,Gustavo  Amaral,SUL,Prensa Francesa 600ml,2,"R$129,5"
+P-00255,27.05.2026,Helena Vasconcelos,CENTRO-OESTE,Chaleira Bico de Ganso,6 ,"R$ 249,00"
+p-00302,10/5/2026,Eduardo Prates,NORDESTE,Café Grão Norte 500g,6,39.90
+ P-00027 ,2026-04-05,Carlos Menezes,Centro-Oeste,"Balança Digital 0,1g",3,"R$99,9"
+ P-00129 ,28/02/2026,Mariana  Cortez,Centro-Oeste,Moedor Manual Cerâmico, 1,"R$189,0"
+ P-00246 ,28/2/2026,Fernanda Quirino,Norte,"Balança Digital 0,1g", 2,"R$99,9"
+P-00169,08.03.2026,Bruno Tavares,nordeste ,Moedor Manual Cerâmico,6,"189,00"
+ P-00049 ,27/01/2026,Eduardo  Prates,Norte,"Balança Digital 0,1g",6 ,"R$ 99,90"
+P-00105,09/06/2026,Bruno  Tavares,Nordeste,Café Grão Norte 500g, 5,39.90
+p-00179,2026-05-28,Ana Ribeiro,Nordeste,Café Grão Norte 500g,2,"39,90"
+ P-00053 ,13.03.2026,Bruno Tavares,NORDESTE,Kit Degustação Anual, 3,1249.00
+P-00103,17.03.2026,Eduardo Prates,Norte,Prensa Francesa 600ml,6 ,"R$ 129,50"
+ P-00147 ,22/6/2026,  Juliana Moura,CENTRO-OESTE,Kit Degustação Anual, 2,"R$ 1.249,00"
+P-00154,31/05/2026,  Mariana Cortez,Sudeste,"Balança Digital 0,1g",6 ,"99,90"
+ P-00254 ,9/1/2026,Gustavo  Amaral,SUDESTE,Café Grão Norte 500g,2,"39,90"
+P-00087,2026-06-23,Mariana Cortez,sul ,Prensa Francesa 600ml, 5,"R$129,5"
+P-00059,2026-04-14,Mariana Cortez,centro oeste,"Balança Digital 0,1g", 2,"R$99,9"
+ P-00081 ,27/02/2026,Carlos Menezes,NORDESTE,Prensa Francesa 600ml, 1,"R$ 129,50"
+ P-00141 ,09.01.2026,"Lima, Rafael",Sudeste,"Balança Digital 0,1g", 4,"R$99,9"
+P-00137,25/02/2026,Eduardo  Prates,CENTRO-OESTE,Chaleira Bico de Ganso,1 ,"249,00"
+p-00145,30.06.2026,  Bruno Tavares,NORDESTE,Kit Degustação Anual,4,"R$1.249,0"
+p-00120,31/05/2026,Patrícia  Nóbrega,Norte,Kit Degustação Anual, 1,1249.00
+p-00292,15.06.2026,Débora Lins,Sudeste,"Balança Digital 0,1g",1 ,99.90
+p-00350,11/2/2026,Eduardo Prates, norte,Xícara Dupla Parede, 6,59.00
+P-00003,13.04.2026,Eduardo Prates,centro oeste,Kit Degustação Anual, 4,"R$1.249,0"
+P-00361,02/01/2026,"Lima, Rafael",sul ,Xícara Dupla Parede,,39.90
+ P-00036 ,2026-06-18,Fernanda  Quirino,Sudeste,Filtro de Papel 102 (100un),6,"R$ 14,90"
+p-00219,23/01/2026,"Lima, Rafael", norte,Chaleira Bico de Ganso,1 ,"R$249,0"
+p-00069,27/3/2026,Igor Paiva,Nordeste,Prensa Francesa 600ml, 2,"R$ 129,50"
+p-00266,2026-01-01,"  Lima, Rafael",CENTRO-OESTE,Kit Degustação Anual,4,1249.00
+p-00026,2026-02-19,Mariana  Cortez,NORDESTE,Filtro de Papel 102 (100un), 4,"14,90"
+p-00341,2026-05-24,"  Lima, Rafael",Sul,Moedor Manual Cerâmico, 1,189.00
+P-00373,06.04.2026,Patrícia Nóbrega,sul ,Moedor Manual Cerâmico, ,"249,00"
+p-00208,2026-03-31,Patrícia Nóbrega,Centro Oeste,Xícara Dupla Parede, 6,"R$59,0"
+ P-00194 ,06.02.2026,Débora Lins,Norte,Filtro de Papel 102 (100un),6,"R$14,9"
+P-00261,4/6/2026,  Fernanda Quirino,Sudeste,Moedor Manual Cerâmico, 6,189.00
+ P-00119 ,25/01/2026,Juliana  Moura,Sul,Xícara Dupla Parede, 6,"R$ 59,00"
+p-00063,23.03.2026,Renato Fagundes,Nordeste,"Balança Digital 0,1g", 2,"R$99,9"
+ P-00307 ,19/5/2026,  Renato Fagundes,NORTE,Café Grão Norte 500g,2 ,"R$ 39,90"
+ P-00071 ,16.02.2026,Otávio Brandão,SUDESTE,Moedor Manual Cerâmico,4 ,"R$189,0"
+p-00133,2026-03-21,Juliana Moura,Centro Oeste,"Balança Digital 0,1g",1 ,"R$99,9"
+p-00206,14.05.2026,Fernanda Quirino,SUDESTE,Moedor Manual Cerâmico,1 ,"R$189,0"
+ P-00295 ,22/1/2026,Fernanda Quirino,Sudeste,Café Grão Norte 500g,2 ,"R$39,9"
+ P-00251 ,13.01.2026,"Souza, Marina",NORTE,Moedor Manual Cerâmico,3,"R$189,0"
+P-00062,15.03.2026,Helena Vasconcelos,Norte,Moedor Manual Cerâmico,6,"R$ 189,00"
+ P-00148 ,11/03/2026,Igor Paiva,Centro-Oeste,Xícara Dupla Parede, 5,"59,00"
+P-00074,2026-02-23,Renato Fagundes,Sul,Prensa Francesa 600ml, 1,"129,50"
+P-00093,27.05.2026,Ana  Ribeiro,Sudeste,Chaleira Bico de Ganso, 6,"R$249,0"
+P-00275,24/02/2026,  Eduardo Prates,centro oeste,"Balança Digital 0,1g",4,99.90
+ P-00229 ,2026-05-26,Eduardo  Prates,SUL,Café Grão Norte 500g, 2,"R$39,9"
+P-00281,07.03.2026,Helena Vasconcelos,CENTRO-OESTE,Kit Degustação Anual, 2,"1.249,00"
+ P-00340 ,26/04/2026,  Eduardo Prates,CENTRO-OESTE,Xícara Dupla Parede,6 ,59.00
+P-00045,2026-06-15,"  Souza, Marina",Nordeste,Café Grão Norte 500g, 2,39.90
+P-00165,2026-04-29,  Otávio Brandão,Centro-Oeste,Filtro de Papel 102 (100un),2 ,"14,90"
+ P-00050 ,9/5/2026,Mariana Cortez,CENTRO-OESTE,Moedor Manual Cerâmico,2 ,"R$189,0"
+p-00220,19/03/2026,Otávio Brandão, sudeste ,Moedor Manual Cerâmico, 6,189.00
+ P-00008 ,2026-01-26,Carlos Menezes, norte,Xícara Dupla Parede,6 ,"R$ 59,00"
+p-00058,11/01/2026,Mariana  Cortez,nordeste ,Chaleira Bico de Ganso,5 ,249.00
+ P-00329 ,2026-06-01,Otávio  Brandão,Centro Oeste,Prensa Francesa 600ml,2 ,129.50
+ P-00080 ,14.03.2026,Eduardo Prates,centro oeste,Filtro de Papel 102 (100un), 5,"14,90"
+ P-00310 ,2026-04-18,Helena Vasconcelos,Norte,Chaleira Bico de Ganso, 1,"R$249,0"
+p-00259,04/01/2026,Bruno Tavares, norte,Filtro de Papel 102 (100un),4 ,"R$14,9"
+P-00030,21/01/2026,Ana Ribeiro,Nordeste,Xícara Dupla Parede,1 ,"R$ 59,00"
+P-00374,24/2/2026,Carlos Menezes,sul ,Filtro de Papel 102 (100un),1.5,"39,90"
+ P-00076 ,05/06/2026,  Otávio Brandão,Norte,"Balança Digital 0,1g", 1,"R$ 99,90"
+ P-00094 ,13/02/2026,Helena  Vasconcelos,sul ,"Balança Digital 0,1g", 3,"99,90"
+P-00131,21.04.2026,Bruno Tavares,NORTE,Chaleira Bico de Ganso,5,"249,00"
+ P-00121 ,15/1/2026,Ana  Ribeiro,Nordeste,Chaleira Bico de Ganso,4 ,"R$ 249,00"
+P-00202,13/03/2026,Bruno  Tavares,centro oeste,Kit Degustação Anual,5,"R$ 1.249,00"
+p-00279,07/03/2026,Helena Vasconcelos,SUL,Café Grão Norte 500g,6,"39,90"
+ P-00161 ,09/03/2026,Gustavo  Amaral,Sul,Prensa Francesa 600ml,5 ,129.50
+ P-00052 ,22/1/2026,Bruno Tavares,Centro-Oeste,Café Grão Norte 500g, 1,39.90
+P-00028,19/4/2026,"Souza,  Marina",Sudeste,Moedor Manual Cerâmico,2 ,"R$189,0"
+p-00041,2026-01-23,Débora Lins,CENTRO-OESTE,Moedor Manual Cerâmico, 5,"R$ 189,00"
+p-00356,17/02/2026,Mariana Cortez,SUL,Kit Degustação Anual, 3,"R$ 1.249,00"
+P-00192,2026-05-01,Helena Vasconcelos,CENTRO-OESTE,Xícara Dupla Parede, 6,"R$59,0"
+p-00349,2026-04-13,Helena Vasconcelos,SUDESTE,Chaleira Bico de Ganso, 5,"R$ 249,00"
+P-00012,4/5/2026,Débora Lins,Nordeste,Xícara Dupla Parede, 2,"59,00"
+P-00313,12.03.2026,  Débora Lins,SUL,Moedor Manual Cerâmico,6,"R$189,0"
+P-00353,20/6/2026,Débora Lins,SUDESTE,Chaleira Bico de Ganso,3,"R$249,0"
+ P-00325 ,2026-05-05,Igor Paiva,CENTRO-OESTE,Xícara Dupla Parede,6,"R$ 59,00"
+p-00271,2026-03-17,Renato Fagundes,Nordeste,Filtro de Papel 102 (100un),4 ,"14,90"
+p-00339,15/1/2026,Ana Ribeiro,Nordeste,Café Grão Norte 500g, 3,39.90
+P-00357,22.06.2026,Patrícia Nóbrega,Nordeste,Xícara Dupla Parede,1 ,"R$59,0"
+P-00043,2026-02-02,  Ana Ribeiro,Sul,Café Grão Norte 500g,6,39.90
+P-00157,28.01.2026,Juliana Moura,nordeste ,Café Grão Norte 500g,1 ,"R$39,9"
+p-00250,22/2/2026,Juliana Moura,Centro-Oeste,Moedor Manual Cerâmico, 2,"R$ 189,00"
+P-00135,19/3/2026,"  Lima, Rafael",Norte,Prensa Francesa 600ml,4,129.50
+p-00309,20/05/2026,Helena Vasconcelos,centro oeste,"Balança Digital 0,1g",2 ,99.90
+ P-00299 ,11.01.2026,  Gustavo Amaral,SUDESTE,Moedor Manual Cerâmico,2,"R$ 189,00"
+P-00032,5/5/2026,"Lima, Rafael",SUL,Chaleira Bico de Ganso,2,249.00
+P-00130,21.01.2026,"Souza, Marina",Norte,Xícara Dupla Parede, 2,59.00
+p-00178,14/5/2026,Renato Fagundes,Centro-Oeste,Filtro de Papel 102 (100un),1 ,"14,90"
+ P-00111 ,18.01.2026,Juliana Moura,Sul,Prensa Francesa 600ml, 2,"R$129,5"
+p-00235,5/3/2026,Débora Lins, norte,Kit Degustação Anual, 3,"1.249,00"
+p-00042,04.05.2026,"Souza, Marina",NORDESTE,"Balança Digital 0,1g", 4,"R$99,9"
+p-00025,19/4/2026,Otávio  Brandão,centro oeste,Café Grão Norte 500g, 3,"R$ 39,90"
+P-00151,2026-04-03,Ana  Ribeiro, norte,Xícara Dupla Parede, 1,"R$ 59,00"
+p-00252,2026-05-20,Mariana  Cortez, norte,Moedor Manual Cerâmico,4 ,189.00
+P-00365,06/04/2026,Mariana Cortez,Sul,Moedor Manual Cerâmico,3,
+P-00332,01/06/2026,"Souza,  Marina",centro oeste,"Balança Digital 0,1g",1,"99,90"
+p-00254,2026-01-09,Gustavo Amaral,SUDESTE,Café Grão Norte 500g,2,"39,90"
+ P-00136 ,22/05/2026,"Lima, Rafael",NORTE,Xícara Dupla Parede, 1,"59,00"
+p-00150,22/3/2026,Igor Paiva,nordeste ,Filtro de Papel 102 (100un),3 ,"14,90"
+ P-00101 ,2026-03-08,Carlos Menezes,NORDESTE,Filtro de Papel 102 (100un), 5,"R$ 14,90"
+p-00328,01.01.2026,Gustavo Amaral,Nordeste,Prensa Francesa 600ml,2,"R$ 129,50"
+p-00110,25.02.2026,  Ana Ribeiro, norte,Moedor Manual Cerâmico,5,189.00
+p-00290,2026-03-03,Carlos  Menezes,sul ,Prensa Francesa 600ml,1,129.50
+p-00140,09.03.2026,Bruno  Tavares,centro oeste,Moedor Manual Cerâmico, 2,"R$189,0"
+ P-00300 ,06/02/2026,Patrícia Nóbrega,Nordeste,"Balança Digital 0,1g",5,"R$ 99,90"
+ P-00335 ,2026-04-17,"Lima, Rafael",SUDESTE,Kit Degustação Anual,1 ,"R$ 1.249,00"
+P-00088,2026-06-16,Fernanda Quirino,SUL,Café Grão Norte 500g,3,"39,90"
+P-00109,14/03/2026,"Souza, Marina",Norte,Café Grão Norte 500g,6,"R$39,9"
+p-00149,12/05/2026,"Lima,  Rafael",Norte,Chaleira Bico de Ganso, 1,249.00
+ P-00060 ,2026-02-12,"Souza, Marina",SUDESTE,Kit Degustação Anual,6,"R$1.249,0"
+ P-00203 ,04/04/2026,Gustavo  Amaral,Sul,Prensa Francesa 600ml, 3,"R$ 129,50"
+P-00360,27/03/2026,Igor Paiva, sudeste ,Xícara Dupla Parede,3 ,"R$ 59,00"
+ P-00004 ,25.04.2026,Juliana  Moura,Centro Oeste,Café Grão Norte 500g, 5,"39,90"
+P-00257,14/1/2026,Renato  Fagundes,Centro-Oeste,Kit Degustação Anual, 2,1249.00
+ P-00114 ,19/5/2026,"Souza,  Marina", norte,Prensa Francesa 600ml, 3,"R$ 129,50"
+p-00015,20/03/2026,Eduardo Prates,CENTRO-OESTE,Moedor Manual Cerâmico,2,"189,00"
+p-00333,20/2/2026,Juliana  Moura,Norte,"Balança Digital 0,1g",3 ,"R$99,9"
+p-00095,14/1/2026,"Lima,  Rafael",SUDESTE,Kit Degustação Anual,2 ,"R$1.249,0"
+P-00183,11/06/2026,Carlos  Menezes,NORTE,Chaleira Bico de Ganso, 3,"R$ 249,00"
+P-00239,19/5/2026,Juliana Moura,Centro Oeste,Xícara Dupla Parede,3 ,"R$59,0"
+p-00230,2026-03-16,Patrícia Nóbrega,Sudeste,Filtro de Papel 102 (100un),1,14.90
+ P-00348 ,18/01/2026,Otávio Brandão,sul ,Xícara Dupla Parede,6 ,"R$59,0"
+P-00367,2026-02-22,Mariana Cortez,sul ,Moedor Manual Cerâmico,,
+ P-00037 ,30.06.2026,Helena  Vasconcelos,nordeste ,Xícara Dupla Parede,2,"59,00"
+p-00034,2026-02-20,Patrícia Nóbrega, norte,"Balança Digital 0,1g",1 ,"R$ 99,90"
+p-00054,05.06.2026,Ana Ribeiro,nordeste ,Kit Degustação Anual,2 ,"R$1.249,0"
+ P-00190 ,25/01/2026,  Patrícia Nóbrega,centro oeste,Café Grão Norte 500g,4,39.90
+P-00118,11/6/2026,Ana Ribeiro,centro oeste,Filtro de Papel 102 (100un),2 ,"R$14,9"
+P-00366,12.04.2026,Ana Ribeiro,sul ,Café Grão Norte 500g,1,R$ 
+p-00343,21.02.2026,Juliana  Moura,SUL,Kit Degustação Anual,5,"R$1.249,0"
+p-00188,13.05.2026,Mariana Cortez,NORTE,Chaleira Bico de Ganso,1 ,249.00
+P-00305,2026-03-28,Fernanda  Quirino,Centro Oeste,Prensa Francesa 600ml,1 ,"129,50"
+p-00297,10.02.2026,  Gustavo Amaral,Sudeste,Xícara Dupla Parede, 4,"R$59,0"
+ P-00256 ,21/01/2026,Mariana Cortez,SUDESTE,"Balança Digital 0,1g",5 ,"R$99,9"
+P-00298,05/05/2026,Bruno Tavares,Norte,Xícara Dupla Parede,6 ,"R$ 59,00"
+ P-00138 ,05/06/2026,  Juliana Moura,Norte,"Balança Digital 0,1g",5 ,"R$99,9"
+ P-00211 ,16/5/2026,Igor  Paiva,CENTRO-OESTE,"Balança Digital 0,1g",3,"99,90"
+ P-00038 ,02/06/2026,Juliana Moura,Centro-Oeste,"Balança Digital 0,1g",6 ,"R$99,9"
+p-00072,2026-04-06,Débora Lins,Centro-Oeste,Moedor Manual Cerâmico, 4,"R$189,0"
+p-00269,11.03.2026,  Eduardo Prates, norte,Café Grão Norte 500g, 1,"39,90"
+P-00320,2026-06-16,Mariana Cortez,NORTE,"Balança Digital 0,1g",2 ,99.90
+p-00223,08/01/2026,Patrícia Nóbrega,CENTRO-OESTE,Moedor Manual Cerâmico,5,"R$189,0"
+ P-00224 ,15/01/2026,Gustavo Amaral, sudeste ,Filtro de Papel 102 (100un),5 ,"14,90"
+P-00258,2026-03-25,Igor  Paiva,Nordeste,Chaleira Bico de Ganso,2 ,"249,00"
+P-00318,16.04.2026,Débora  Lins,SUDESTE,Café Grão Norte 500g,4,"R$ 39,90"
+ P-00091 ,28.02.2026,  Débora Lins, sudeste ,Filtro de Papel 102 (100un),2 ,14.90
+P-00196,25.02.2026,Renato  Fagundes,Centro-Oeste,Moedor Manual Cerâmico,3 ,189.00
+p-00180,26.05.2026,  Helena Vasconcelos,SUL,"Balança Digital 0,1g",4,"R$99,9"
+ P-00175 ,26/03/2026,Ana  Ribeiro,SUL,Xícara Dupla Parede,4,"59,00"
+P-00056,14/06/2026,Helena Vasconcelos,centro oeste,Prensa Francesa 600ml,2,129.50
+P-00331,14.01.2026,"Lima, Rafael", norte,"Balança Digital 0,1g",6 ,"R$ 99,90"
+P-00272,6/2/2026,  Bruno Tavares,Sudeste,"Balança Digital 0,1g",4,99.90
+P-00128,2026-01-05,  Otávio Brandão,SUL,Filtro de Papel 102 (100un),1 ,14.90
+p-00291,29/6/2026,Gustavo Amaral, sudeste ,Prensa Francesa 600ml, 4,"R$ 129,50"
+p-00201,2026-06-12,Patrícia  Nóbrega,Sul,Kit Degustação Anual,6 ,"1.249,00"
+P-00123,27/6/2026,Carlos  Menezes,NORDESTE,Chaleira Bico de Ganso, 3,249.00
+ P-00249 ,5/3/2026,Juliana Moura,NORDESTE,Café Grão Norte 500g,5,39.90
+p-00065,26/6/2026,Otávio  Brandão,CENTRO-OESTE,Moedor Manual Cerâmico, 4,189.00
+P-00107,2026-04-22,Carlos Menezes,Sudeste,Prensa Francesa 600ml,4,129.50
+P-00083,12/1/2026,  Débora Lins,Nordeste,Xícara Dupla Parede,5 ,"R$59,0"
+P-00346,2026-01-03,"Lima, Rafael",Sudeste,Chaleira Bico de Ganso,3 ,"R$249,0"
+P-00338,18.06.2026,Renato  Fagundes,Sul,Prensa Francesa 600ml,2,"129,50"
+P-00005,28/04/2026,  Fernanda Quirino,Norte,Filtro de Papel 102 (100un),6,"R$14,9"
+ P-00144 ,2026-05-07,Mariana  Cortez,NORTE,Café Grão Norte 500g,6,39.90
+P-00221,5/5/2026,  Helena Vasconcelos,Centro-Oeste,Prensa Francesa 600ml,2,"129,50"
+P-00057,19/5/2026,Mariana Cortez, sudeste ,Filtro de Papel 102 (100un),6,"R$14,9"
+p-00321,2026-06-13,  Mariana Cortez,NORDESTE,Café Grão Norte 500g,6 ,"R$39,9"
+ P-00171 ,2026-04-12,Juliana  Moura,Sul,"Balança Digital 0,1g",1 ,"R$ 99,90"
+ P-00127 ,2026-04-22,Fernanda Quirino,centro oeste,Chaleira Bico de Ganso, 6,249.00
+ P-00324 ,2026-03-02,  Patrícia Nóbrega,Sul,Chaleira Bico de Ganso, 1,"249,00"
+P-00158,05/03/2026,Igor  Paiva,sul ,Prensa Francesa 600ml, 3,"129,50"
+P-00231,30/6/2026,  Juliana Moura,Centro Oeste,Moedor Manual Cerâmico,4,"R$189,0"
+p-00163,2026-04-07,  Eduardo Prates,Sul,Kit Degustação Anual, 2,"R$1.249,0"
+ P-00117 ,2026-02-17,"Souza, Marina",Sul,Prensa Francesa 600ml, 2,129.50
+ P-00241 ,31.01.2026,  Bruno Tavares,NORDESTE,"Balança Digital 0,1g",5,99.90
+ P-00293 ,09.03.2026,Gustavo Amaral,Sudeste,Café Grão Norte 500g, 1,"R$39,9"
+ P-00132 ,23/04/2026,Eduardo Prates, sudeste ,Kit Degustação Anual,2,"1.249,00"
+P-00099,25.04.2026,  Igor Paiva,Nordeste,"Balança Digital 0,1g", 6,99.90
+ P-00146 ,2026-04-29,Helena Vasconcelos,nordeste ,Xícara Dupla Parede,4,"R$ 59,00"
+ P-00242 ,23/03/2026,Otávio Brandão,Centro Oeste,Kit Degustação Anual,4,"R$1.249,0"
+ P-00215 ,01/02/2026,Bruno Tavares,sul ,"Balança Digital 0,1g",6,99.90
+P-00282,03.04.2026,"Lima, Rafael",NORDESTE,Café Grão Norte 500g,5,39.90
+p-00189,5/2/2026,Bruno Tavares,sul ,Xícara Dupla Parede,4,"59,00"
+p-00311,07.06.2026,Bruno Tavares,sul ,Prensa Francesa 600ml, 3,"R$129,5"
+p-00243,27/04/2026,"Lima, Rafael", sudeste ,Filtro de Papel 102 (100un), 6,"R$14,9"
+P-00369,06/05/2026,Igor Paiva,Sul,Prensa Francesa 600ml,0,"1.249,00"
+ P-00134 ,13/2/2026,Carlos Menezes,Norte,Moedor Manual Cerâmico, 6,"189,00"
+p-00082,8/3/2026,Fernanda Quirino, norte,Kit Degustação Anual,5 ,"R$1.249,0"
+ P-00051 ,2026-04-06,Carlos Menezes,CENTRO-OESTE,Xícara Dupla Parede,2 ,"R$ 59,00"
+p-00316,2026-02-27,Juliana Moura,sul ,Xícara Dupla Parede,5 ,"R$59,0"
+p-00323,23/02/2026,  Eduardo Prates,NORTE,Chaleira Bico de Ganso,5 ,"R$ 249,00"
+ P-00337 ,24.05.2026,Renato  Fagundes,Nordeste,Chaleira Bico de Ganso,5 ,249.00
+ P-00263 ,18.02.2026,Mariana Cortez,Centro-Oeste,Moedor Manual Cerâmico, 2,"R$189,0"
+ P-00172 ,2026-04-29,  Juliana Moura,Norte,Café Grão Norte 500g,5 ,"R$39,9"
+P-00322,06/06/2026,  Ana Ribeiro,centro oeste,Café Grão Norte 500g,3,"R$39,9"
+P-00362,11.04.2026,Renato Fagundes,sul ,Xícara Dupla Parede,0,39.90
+ P-00019 ,28.02.2026,Eduardo  Prates,Sudeste,Moedor Manual Cerâmico,4,189.00
+p-00294,2026-06-13,Patrícia  Nóbrega, sudeste ,Filtro de Papel 102 (100un), 6,"R$14,9"
+p-00064,2026-05-16,Carlos Menezes,sul ,Filtro de Papel 102 (100un), 5,"R$ 14,90"
+p-00270,17/6/2026,  Mariana Cortez,SUDESTE,Chaleira Bico de Ganso,6,"R$249,0"
+p-00267,10/5/2026,  Eduardo Prates,CENTRO-OESTE,Filtro de Papel 102 (100un), 1,"R$14,9"
+ P-00104 ,22.03.2026,Gustavo Amaral,NORTE,Xícara Dupla Parede, 6,"R$ 59,00"
+p-00343,21/2/2026,  Juliana Moura,Sul,Kit Degustação Anual,5,1249.00
+ P-00283 ,09.01.2026,Renato Fagundes,SUL,Filtro de Papel 102 (100un), 3,"14,90"
+P-00011,4/3/2026,Juliana Moura,NORDESTE,Kit Degustação Anual, 4,"1.249,00"
+P-00164,09.04.2026,Renato Fagundes,nordeste ,Café Grão Norte 500g,3 ,"39,90"
+ P-00162 ,2026-04-30,Renato Fagundes,NORDESTE,Moedor Manual Cerâmico, 2,189.00
+p-00358,20/1/2026,Ana  Ribeiro,Centro-Oeste,Café Grão Norte 500g, 4,39.90
+P-00301,20/1/2026,  Otávio Brandão,Nordeste,Chaleira Bico de Ganso, 6,"R$249,0"
+P-00017,2026-04-26,Helena Vasconcelos,SUDESTE,Moedor Manual Cerâmico,1 ,189.00
+p-00278,17/06/2026,"  Lima, Rafael",sul ,Filtro de Papel 102 (100un),4,"R$14,9"
+ P-00276 ,24/02/2026,Fernanda  Quirino,Norte,Prensa Francesa 600ml,4,"129,50"
+P-00273,12.06.2026,Juliana  Moura,Centro-Oeste,"Balança Digital 0,1g",6,99.90
+P-00210,2026-06-01,"Souza, Marina",Norte,"Balança Digital 0,1g", 1,99.90
+ P-00225 ,19/02/2026,Otávio  Brandão,Sudeste,Café Grão Norte 500g,6 ,"39,90"
+p-00098,2026-06-25,Igor Paiva,nordeste ,Café Grão Norte 500g,3,"R$39,9"
+p-00009,2026-03-20,Renato Fagundes,nordeste ,Café Grão Norte 500g,2,"39,90"
+ P-00182 ,02.01.2026,Fernanda Quirino,NORDESTE,Xícara Dupla Parede, 6,"R$59,0"
+ P-00099 ,25/04/2026,Igor Paiva,Nordeste,"Balança Digital 0,1g",6,"R$ 99,90"
+ P-00070 ,2026-02-24,Renato Fagundes,SUL,Xícara Dupla Parede, 4,"59,00"
+p-00077,21.05.2026,  Carlos Menezes,NORTE,"Balança Digital 0,1g", 3,"99,90"
+ P-00185 ,11/05/2026,Patrícia Nóbrega,SUL,Moedor Manual Cerâmico,1 ,"R$189,0"
+ P-00013 ,24/06/2026,Patrícia Nóbrega,Sudeste,"Balança Digital 0,1g", 4,"R$99,9"
+ P-00172 ,2026-04-29,Juliana Moura,NORTE,Café Grão Norte 500g,5,"39,90"
+P-00363,01/02/2026,Ana Ribeiro,sul ,Chaleira Bico de Ganso,-2,"129,50"
+P-00344,10/3/2026,Ana Ribeiro,SUL,Prensa Francesa 600ml, 1,"R$129,5"
+P-00133,21/3/2026,  Juliana Moura,Centro-Oeste,"Balança Digital 0,1g", 1,99.90
+ P-00287 ,17/06/2026,Patrícia  Nóbrega,Centro-Oeste,Filtro de Papel 102 (100un),1 ,14.90
+P-00232,7/3/2026,"  Lima, Rafael",Sul,Chaleira Bico de Ganso,4 ,249.00
+ P-00001 ,2026-05-29,  Otávio Brandão,Sul,Xícara Dupla Parede,6 ,"R$59,0"
+P-00006,06.05.2026,  Débora Lins, norte,Café Grão Norte 500g, 4,"39,90"
+P-00116,27/5/2026,Mariana  Cortez,centro oeste,Moedor Manual Cerâmico,4,189.00
+p-00209,15/4/2026,Débora Lins,Sudeste,"Balança Digital 0,1g",3,"R$99,9"
+p-00360,2026-03-27,Igor Paiva, sudeste ,Xícara Dupla Parede,3 ,"R$59,0"
+P-00315,22/4/2026,  Gustavo Amaral,sul ,Chaleira Bico de Ganso,1 ,"R$ 249,00"
+ P-00067 ,11/6/2026,  Débora Lins,Centro Oeste,Moedor Manual Cerâmico, 3,"R$ 189,00"
+p-00355,18/06/2026,  Ana Ribeiro,NORDESTE,Chaleira Bico de Ganso, 3,"249,00"
+P-00216,23.03.2026,Fernanda Quirino,nordeste ,Moedor Manual Cerâmico, 6,"R$189,0"
+P-00308,14.01.2026,Igor  Paiva, norte,Kit Degustação Anual,6 ,"1.249,00"
+P-00268,14/02/2026,Helena Vasconcelos,Sul,Kit Degustação Anual, 2,"R$1.249,0"
+ P-00046 ,2026-06-06,"  Souza, Marina",NORDESTE,"Balança Digital 0,1g",2,99.90
+p-00351,2026-04-05,Mariana  Cortez,SUL,Xícara Dupla Parede,5 ,"R$59,0"
+P-00342,23/2/2026,  Mariana Cortez,nordeste ,Filtro de Papel 102 (100un), 5,"14,90"
+ P-00306 ,24/04/2026,Gustavo Amaral, sudeste ,"Balança Digital 0,1g",4 ,"R$ 99,90"
+p-00236,26/2/2026,Bruno Tavares, norte,Café Grão Norte 500g,2,"R$ 39,90"
+p-00159,05.04.2026,Carlos Menezes,SUDESTE,Kit Degustação Anual,2 ,1249.00
+ P-00106 ,04.05.2026,Bruno  Tavares,SUDESTE,Prensa Francesa 600ml,1 ,"R$ 129,50"
+P-00085,31.05.2026,Carlos Menezes,Norte,Filtro de Papel 102 (100un),6,"14,90"
+P-00303,19.05.2026,Helena Vasconcelos,SUDESTE,Kit Degustação Anual, 2,"R$ 1.249,00"
+p-00240,23/01/2026,Renato  Fagundes,centro oeste,Chaleira Bico de Ganso,4 ,249.00
+ P-00023 ,24/6/2026,  Patrícia Nóbrega,nordeste ,Prensa Francesa 600ml, 5,"R$129,5"
+p-00200,2026-04-26,Gustavo Amaral,NORTE,Café Grão Norte 500g, 2,"R$39,9"
+ P-00312 ,12.06.2026,Renato Fagundes,Centro Oeste,Prensa Francesa 600ml,1,129.50
+ P-00086 ,2026-05-26,Fernanda  Quirino,Nordeste,Prensa Francesa 600ml,4,129.50
+ P-00233 ,21.03.2026,Juliana Moura,CENTRO-OESTE,Moedor Manual Cerâmico, 3,"189,00"
+ P-00018 ,17.01.2026,"Souza,  Marina",Centro-Oeste,Chaleira Bico de Ganso,3,"249,00"
+P-00047,2026-01-15,Juliana Moura,Centro-Oeste,Kit Degustação Anual,6,"R$ 1.249,00"
+P-00191,23/01/2026,Mariana Cortez,nordeste ,Prensa Francesa 600ml,4,"R$129,5"
+p-00079,27.02.2026,Eduardo Prates,sul ,Moedor Manual Cerâmico, 1,"R$189,0"
+p-00010,2026-03-21,Otávio  Brandão,SUDESTE,Chaleira Bico de Ganso, 3,"R$ 249,00"
+P-00359,28/04/2026,Helena Vasconcelos,Nordeste,Filtro de Papel 102 (100un),2,"14,90"
+P-00238,09.02.2026,  Igor Paiva,sul ,Moedor Manual Cerâmico,6,"R$ 189,00"
+P-00186,11/06/2026,Débora Lins,NORDESTE,Kit Degustação Anual, 1,"1.249,00"
+p-00286,2026-02-15,"Souza, Marina",Nordeste,Moedor Manual Cerâmico,4,"189,00"
+P-00092,09/02/2026,  Helena Vasconcelos,Centro-Oeste,"Balança Digital 0,1g", 4,"99,90"
+P-00368,17/05/2026,Renato Fagundes,sul ,Chaleira Bico de Ganso,2,grátis
+P-00289,08/04/2026,"Souza, Marina",Norte,"Balança Digital 0,1g",3,99.90
+P-00370,09/06/2026,Débora Lins,sul ,Chaleira Bico de Ganso,-1,"14,90"
+p-00327,3/2/2026,Helena Vasconcelos,SUL,"Balança Digital 0,1g", 5,99.90
+p-00198,2026-03-04,  Fernanda Quirino,nordeste ,Prensa Francesa 600ml,1,"129,50"
+p-00014,2026-01-11,Juliana  Moura,Sudeste,Moedor Manual Cerâmico, 3,"R$189,0"
+P-00102,13/2/2026,Patrícia Nóbrega,Centro-Oeste,Café Grão Norte 500g,1,"R$39,9"
+P-00199,21.03.2026,Eduardo Prates,Centro-Oeste,Kit Degustação Anual,6,1249.00
+P-00372,25/01/2026,Fernanda Quirino,Sul,Filtro de Papel 102 (100un),4,—
+P-00068,16/06/2026,Patrícia Nóbrega,SUDESTE,Prensa Francesa 600ml,5 ,"R$ 129,50"
+ P-00222 ,31/1/2026,"Lima,  Rafael",CENTRO-OESTE,Moedor Manual Cerâmico,6,"R$ 189,00"
+p-00125,2026-05-20,"Lima, Rafael",centro oeste,Kit Degustação Anual, 3,1249.00
+ P-00122 ,13.04.2026,Ana Ribeiro,SUL,Filtro de Papel 102 (100un),1,"14,90"
+P-00195,23/05/2026,Carlos Menezes,Sul,Chaleira Bico de Ganso, 5,249.00
+ P-00112 ,04.05.2026,Eduardo  Prates,Centro Oeste,Kit Degustação Anual,5,"1.249,00"
+p-00262,4/2/2026,Helena Vasconcelos,NORTE,Moedor Manual Cerâmico,6 ,"R$ 189,00"
+ P-00167 ,20.04.2026,"  Lima, Rafael",nordeste ,Moedor Manual Cerâmico, 4,189.00
+P-00227,2026-06-26,Mariana Cortez,Nordeste,"Balança Digital 0,1g",5 ,"R$ 99,90"
+ P-00048 ,2/2/2026,Ana Ribeiro,Norte,Café Grão Norte 500g, 6,39.90
+P-00228,22/04/2026,Fernanda  Quirino,NORTE,Chaleira Bico de Ganso,3,249.00
+ P-00213 ,2026-02-13,"Souza,  Marina",nordeste ,Prensa Francesa 600ml,6,"129,50"
+p-00250,2026-02-22,  Juliana Moura,centro oeste,Moedor Manual Cerâmico,2,"R$189,0"
+p-00040,2/5/2026,Bruno  Tavares,SUL,Kit Degustação Anual,2 ,"R$ 1.249,00"
+p-00277,25.06.2026,Mariana Cortez,Sul,Chaleira Bico de Ganso,1 ,"R$ 249,00"
+ P-00193 ,2026-06-20,  Bruno Tavares,nordeste ,Chaleira Bico de Ganso,3,"249,00"
+p-00061,28.01.2026,Juliana Moura,Sul,"Balança Digital 0,1g",4,"R$99,9"
+ P-00336 ,28/4/2026,Patrícia  Nóbrega,Norte,Café Grão Norte 500g,4 ,39.90
+P-00204,20/05/2026,  Otávio Brandão,nordeste ,Prensa Francesa 600ml, 4,"R$ 129,50"
+p-00264,12/3/2026,Ana  Ribeiro,NORDESTE,"Balança Digital 0,1g",1,"R$99,9"
+ P-00345 ,04.06.2026,  Ana Ribeiro,Sul,Café Grão Norte 500g,2,"R$ 39,90"
+P-00016,28.02.2026,  Igor Paiva,Sul,Filtro de Papel 102 (100un), 1,"R$ 14,90"
+p-00044,13/4/2026,Juliana  Moura,Norte,Xícara Dupla Parede, 6,"R$ 59,00"
+P-00078,15/1/2026,Renato Fagundes,Norte,Prensa Francesa 600ml, 6,"R$129,5"
+ P-00156 ,10/1/2026,  Mariana Cortez,centro oeste,Xícara Dupla Parede,4 ,"R$ 59,00"
+P-00288,19/02/2026,"  Lima, Rafael",Nordeste,Kit Degustação Anual,5,"1.249,00"
+ P-00176 ,2026-06-02,Renato Fagundes,Sudeste,Filtro de Papel 102 (100un),5,"R$ 14,90"
+P-00090,03.01.2026,Renato Fagundes,Norte,"Balança Digital 0,1g",3,"99,90"
+ P-00021 ,26.02.2026,Fernanda Quirino,Sudeste,Café Grão Norte 500g, 1,39.90
+P-00247,22.03.2026,Igor  Paiva,nordeste ,Xícara Dupla Parede, 5,"R$ 59,00"
+ P-00035 ,3/4/2026,Débora Lins,SUDESTE,Café Grão Norte 500g,2 ,39.90
+ P-00181 ,2026-01-21,Carlos  Menezes,Sudeste,Xícara Dupla Parede,1 ,"59,00"
+P-00075,17/02/2026,  Gustavo Amaral,nordeste ,Kit Degustação Anual,2,1249.00
+P-00160,30/06/2026,Patrícia Nóbrega,NORTE,Xícara Dupla Parede,2,59.00
+ P-00166 ,25/06/2026,Carlos Menezes,Centro-Oeste,Chaleira Bico de Ganso, 1,249.00
+p-00029,19/5/2026,Otávio Brandão,Centro Oeste,Chaleira Bico de Ganso,4,"249,00"
+p-00187,18/02/2026,  Igor Paiva,Norte,Moedor Manual Cerâmico,2,"R$189,0"
+p-00143,25/5/2026,  Ana Ribeiro,Centro-Oeste,"Balança Digital 0,1g",4,"99,90"
+p-00319,10/4/2026,Patrícia Nóbrega,sul ,Prensa Francesa 600ml,6,129.50
+P-00280,2026-04-24,  Mariana Cortez,NORTE,Filtro de Papel 102 (100un),6 ,14.90
+p-00234,09/05/2026,"Lima,  Rafael",Nordeste,Filtro de Papel 102 (100un),6,"R$14,9"
+p-00352,22/6/2026,Igor  Paiva,Centro Oeste,Filtro de Papel 102 (100un),6,14.90
+ P-00022 ,08/02/2026,Mariana Cortez,Centro Oeste,Moedor Manual Cerâmico,1,"189,00"
+p-00197,18/4/2026,  Mariana Cortez,SUDESTE,Chaleira Bico de Ganso,4 ,"R$249,0"
+P-00371,2026-06-28,Débora Lins,sul ,"Balança Digital 0,1g",x,99.90
+p-00265,02/03/2026,  Mariana Cortez,Norte,"Balança Digital 0,1g",1,"99,90"
+P-00364,2026-04-15,Juliana Moura,sul ,Xícara Dupla Parede,abc,59.00
+p-00248,2026-01-22,Fernanda Quirino,NORTE,Chaleira Bico de Ganso,6 ,"R$249,0"
+ P-00124 ,2026-01-03,"Souza, Marina", norte,Prensa Francesa 600ml,2,"129,50"
+ P-00334 ,29/06/2026,Mariana Cortez, sudeste ,Moedor Manual Cerâmico,5 ,189.00
+P-00314,21.04.2026,"  Lima, Rafael",centro oeste,Filtro de Papel 102 (100un),3,14.90
+p-00126,11/2/2026,Ana Ribeiro,Nordeste,Chaleira Bico de Ganso, 4,"R$ 249,00"
+ P-00317 ,1/6/2026,Bruno Tavares,Centro-Oeste,Filtro de Papel 102 (100un),5,"R$ 14,90"
+ P-00262 ,04/02/2026,  Helena Vasconcelos,Norte,Moedor Manual Cerâmico,6,189.00
+p-00173,24/02/2026,Patrícia Nóbrega,SUL,Café Grão Norte 500g,5,"39,90"
+p-00278,17/6/2026,"Lima, Rafael",SUL,Filtro de Papel 102 (100un),4 ,14.90
+ P-00284 ,01/01/2026,Patrícia  Nóbrega,Sudeste,Moedor Manual Cerâmico,1,"189,00"
+p-00184,04.04.2026,"Souza, Marina",SUL,Prensa Francesa 600ml, 3,129.50
+p-00084,07/02/2026,Igor  Paiva,NORDESTE,Xícara Dupla Parede, 5,"R$ 59,00"
+p-00317,01.06.2026,Bruno Tavares,centro oeste,Filtro de Papel 102 (100un), 5,14.90
+ P-00177 ,14.04.2026,  Bruno Tavares,Sudeste,Filtro de Papel 102 (100un),4 ,"R$ 14,90"
+ P-00155 ,03.04.2026,Juliana  Moura, norte,Café Grão Norte 500g, 5,39.90
+p-00285,13.06.2026,Fernanda  Quirino,centro oeste,Café Grão Norte 500g,4 ,39.90
+ P-00002 ,4/1/2026,Igor  Paiva,Sudeste,Chaleira Bico de Ganso, 5,"R$249,0"
+p-00197,2026-04-18,Mariana  Cortez,SUDESTE,Chaleira Bico de Ganso,4 ,"249,00"
+p-00326,2026-03-18,  Mariana Cortez,NORTE,Xícara Dupla Parede, 1,"59,00"
+p-00207,21/6/2026,Fernanda Quirino, norte,"Balança Digital 0,1g",5 ,99.90
+p-00142,2026-01-28,Fernanda  Quirino,Centro Oeste,Kit Degustação Anual,6,"1.249,00"
+P-00126,2026-02-11,Ana  Ribeiro,nordeste ,Chaleira Bico de Ganso,4 ,"R$249,0"
+p-00170,2026-06-28,Fernanda  Quirino,NORTE,Kit Degustação Anual,1,"R$1.249,0"
+ P-00347 ,2026-01-01,Carlos  Menezes,sul ,Xícara Dupla Parede,4 ,"R$ 59,00"
+ P-00024 ,03/05/2026,Helena Vasconcelos,nordeste ,Prensa Francesa 600ml,6,"129,50"
+ P-00049 ,27/01/2026,Eduardo Prates,NORTE,"Balança Digital 0,1g",6 ,"R$99,9"
+p-00031,2026-06-24,Mariana Cortez,Norte,"Balança Digital 0,1g",1,"R$ 99,90"
+P-00205,19.03.2026,Eduardo Prates,Norte,Filtro de Papel 102 (100un), 6,"R$14,9"
+P-00217,09.01.2026,Igor Paiva,Norte,Chaleira Bico de Ganso,4 ,"249,00"
+P-00073,29/5/2026,Gustavo Amaral,centro oeste,Filtro de Papel 102 (100un),1 ,"R$14,9"
+P-00285,2026-06-13,  Fernanda Quirino,centro oeste,Café Grão Norte 500g, 4,"R$ 39,90"
+p-00039,2026-02-03,  Juliana Moura,nordeste ,Prensa Francesa 600ml,2,"R$129,5"
+ P-00218 ,2026-04-05,Eduardo Prates,centro oeste,"Balança Digital 0,1g",2 ,"R$ 99,90"
+p-00031,2026-06-24,Mariana  Cortez,NORTE,"Balança Digital 0,1g",1,99.90
+P-00314,21/04/2026,"Lima,  Rafael",centro oeste,Filtro de Papel 102 (100un),3 ,"14,90"
+p-00108,2026-03-02,Fernanda Quirino,NORTE,Prensa Francesa 600ml,1 ,"R$129,5"
+P-00237,05.02.2026,  Renato Fagundes,centro oeste,Kit Degustação Anual,6 ,"1.249,00"
+ P-00244 ,03/01/2026,Bruno  Tavares, sudeste ,Café Grão Norte 500g,6,"R$ 39,90"
+P-00296,03/03/2026,"  Souza, Marina", norte,"Balança Digital 0,1g",6 ,"R$ 99,90"
+P-00304,03.06.2026,Eduardo Prates,Norte,Filtro de Papel 102 (100un),6,"R$ 14,90"
+ P-00055 ,20/03/2026,Gustavo Amaral,sul ,Moedor Manual Cerâmico,3 ,189.00
+ P-00277 ,25/06/2026,Mariana Cortez,SUL,Chaleira Bico de Ganso,1 ,249.00
