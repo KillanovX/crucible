@@ -58,4 +58,5 @@ function checker(title) {
   console.log(`# ${title} (alvo: ${process.env.MM_SRC || 'repo atual'})`);
   return { ok(name, cond, detail = '') { if (!cond) fails++; console.log(`${cond ? 'PASSOU' : 'FALHOU'}  ${name}${detail ? '  -> ' + detail : ''}`); }, end() { console.log(fails ? `RESULTADO: ${fails} falha(s)` : 'RESULTADO: tudo passou'); process.exitCode = fails ? 1 : 0; } };
 }
-module.exports = { cleanup, state, origin, makeCopy, request, sleep, startServer, stopServer, makeRun, checker, fs, path };
+const freePortNumber = (p) => freePort(p);
+module.exports = { freePortNumber, cleanup, state, origin, makeCopy, request, sleep, startServer, stopServer, makeRun, checker, fs, path };

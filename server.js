@@ -3,7 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn, execFile, exec } = require('child_process');
+const { spawn, spawnSync, execFile, exec } = require('child_process');
 const crypto = require('crypto');
 
 const ROOT = __dirname;
@@ -235,6 +235,18 @@ function resolveSkill(id) {
 
 // ---------- estado dos benchmarks ----------
 const procs = new Map(); // `${runId}/${instId}` -> child
+const probes = new Set(); // sondas de cota em andamento
+// Encerra o processo e toda a árvore de filhos (CR-06). Fora do Windows os filhos nascem em grupo próprio (detached), então -pid atinge o grupo.
+function killTree(child, sync = false) {
+  const pid = child && child.pid;
+  if (!pid) return;
+  try {
+    if (IS_WIN) {
+      if (sync) spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 8000 });
+      else execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, () => {});
+    } else { try { process.kill(-pid, 'SIGKILL'); } catch { process.kill(pid, 'SIGKILL'); } }
+  } catch {}
+}
 const clients = new Set();
 function broadcast(evt) {
   const data = `data: ${JSON.stringify(evt)}\n\n`;
@@ -522,7 +534,7 @@ function startInstance(run, inst, p, onDone = () => {}) {
   try {
     // shell:true é necessário para .cmd/.ps1 no Windows; nesses casos o prompt vai por stdin, nunca pela linha de comando.
     const spawnArgs = p.shell ? args.map((a) => (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a)) : args;
-    child = spawn(p.command, spawnArgs, { cwd: dir, shell: !!p.shell, windowsHide: true, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
+    child = spawn(p.command, spawnArgs, { cwd: dir, shell: !!p.shell, windowsHide: true, detached: !IS_WIN, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
   } catch (e) {
     writeLog(`Falha ao iniciar: ${e.message}`);
     updateInst(run, inst, { status: 'error', endedAt: new Date().toISOString() });
@@ -605,7 +617,7 @@ function runVerify(run, inst) {
   updateInst(run, inst, { verify: { status: 'running', startedAt } });
   appendInstLog(run, inst, 'verificação: rodando os testes automáticos');
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'modelmark-verify-'));
-  const child = spawn(process.execPath, [script, dir], { cwd, windowsHide: true, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
+  const child = spawn(process.execPath, [script, dir], { cwd, windowsHide: true, detached: !IS_WIN, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
   verifying.set(key, child);
   let out = '', err = '';
   child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
@@ -613,7 +625,7 @@ function runVerify(run, inst) {
   child.stderr.on('data', (c) => { err = (err + c).slice(-8000); });
   const timer = setTimeout(() => {
     err += `\ntempo limite de ${VERIFY_TIMEOUT_MS / 60000} min da verificação`;
-    if (IS_WIN) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {}); else child.kill('SIGKILL');
+    killTree(child);
   }, VERIFY_TIMEOUT_MS);
   child.on('close', () => {
     clearTimeout(timer);
@@ -790,7 +802,9 @@ function onRunFinished(run) {
   if (!run.settings.measureQuota || !run.instances.some((i) => i.provider === 'claude')) return;
   // Uma chamada mínima ao Haiku só para ler a cota DEPOIS do benchmark (a leitura das instâncias acontece no início de cada uma).
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'modelmark-probe-'));
-  const child = spawn('claude', QUOTA_PROBE_ARGS, { cwd, shell: true, windowsHide: true });
+  const child = spawn('claude', QUOTA_PROBE_ARGS, { cwd, shell: true, windowsHide: true, detached: !IS_WIN });
+  probes.add(child);
+  const probeTimer = setTimeout(() => killTree(child), 120000); // a sonda não pode ficar presa para sempre
   let buf = '', probe = { at: new Date().toISOString() };
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (c) => {
@@ -807,7 +821,7 @@ function onRunFinished(run) {
     }
   });
   child.stdin.end('Reply with OK.');
-  child.on('close', () => { updateRun(run, { probe }); fs.rm(cwd, { recursive: true, force: true }, () => {}); });
+  child.on('close', () => { clearTimeout(probeTimer); probes.delete(child); updateRun(run, { probe }); fs.rm(cwd, { recursive: true, force: true }, () => {}); });
 }
 
 function killInstance(run, inst, status) {
@@ -817,8 +831,7 @@ function killInstance(run, inst, status) {
     return false;
   }
   updateInst(run, inst, { status });
-  if (IS_WIN) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
-  else child.kill('SIGTERM');
+  killTree(child);
   return true;
 }
 
@@ -1113,7 +1126,7 @@ const server = http.createServer(async (req, res) => {
       if (!run) return send(res, 404, { error: 'not found' });
       if (req.method === 'DELETE') {
         run.instances.forEach((i) => killInstance(run, i, 'cancelled'));
-        for (const i of run.instances) { const v = verifying.get(`${run.id}/${i.id}`); if (v) { if (IS_WIN) execFile('taskkill', ['/pid', String(v.pid), '/T', '/F'], () => {}); else v.kill('SIGKILL'); } }
+        for (const i of run.instances) { const v = verifying.get(`${run.id}/${i.id}`); if (v) killTree(v); }
         runCache.delete(run.id);
         setTimeout(() => {
           fs.rm(path.join(RUNS_DIR, m[1]), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }, () => {});
@@ -1185,6 +1198,21 @@ const server = http.createServer(async (req, res) => {
     return send(res, 500, { error: e.message });
   }
 });
+
+// Ao encerrar o servidor (Ctrl+C, fechar o terminal, queda), nenhum CLI filho nem processo que ele deixou rodando pode ficar órfão (CR-06).
+function killAllChildren() {
+  for (const c of [...procs.values(), ...verifying.values(), ...probes]) killTree(c, true);
+}
+let shuttingDown = false;
+function shutdown(sig) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`${sig}: encerrando os processos filhos`);
+  killAllChildren();
+  process.exit(0);
+}
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) { try { process.on(sig, () => shutdown(sig)); } catch {} }
+process.on('exit', killAllChildren);
 
 // Erro inesperado nunca derruba o servidor (os CLIs em andamento seriam interrompidos): só registra.
 process.on('unhandledRejection', (e) => console.error('unhandledRejection:', e));
