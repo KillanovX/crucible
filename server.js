@@ -1024,8 +1024,8 @@ function guardRequest(req, res) {
 
 const server = http.createServer(async (req, res) => {
   if (!guardRequest(req, res)) return;
-  const url = new URL(req.url, 'http://x');
-  const p = decodeURIComponent(url.pathname);
+  let url, p;
+  try { url = new URL(req.url, 'http://x'); p = decodeURIComponent(url.pathname); } catch { return send(res, 400, { error: 'URL inválida' }); }
   try {
     if (p === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
@@ -1175,5 +1175,9 @@ const server = http.createServer(async (req, res) => {
     return send(res, 500, { error: e.message });
   }
 });
+
+// Erro inesperado nunca derruba o servidor (os CLIs em andamento seriam interrompidos): só registra.
+process.on('unhandledRejection', (e) => console.error('unhandledRejection:', e));
+process.on('uncaughtException', (e) => console.error('uncaughtException:', e));
 
 server.listen(PORT, '127.0.0.1', () => console.log(`ModelMark rodando em http://localhost:${PORT}`));
