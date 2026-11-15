@@ -233,27 +233,6 @@ function renderNeutrality() {
 
 // ---------------- BIBLIOTECA DE PROMPTS ----------------
 function renderPromptLib() {
-  // Ranking: uma linha por configuração (ferramenta, modelo, esforço, modo, skills), agregando todos os benchmarks do filtro.
-  // Cada repetição conta como uma amostra, então o desvio mostra a instabilidade do modelo.
-  const rg = {};
-  for (const r of rows) (rg[`${r.provider}|${r.model}|${r.effort}|${r.mode}|${(r.skills || []).join('+')}`] ||= []).push(r);
-  const rankBy = $('#hRankBy').value;
-  const entries = Object.values(rg).map((g) => {
-    const fin = g.filter((r) => r.status === 'done');
-    return { g, n: g.length, ok: fin.length, score: stats(g.map((r) => r.score)), ck: stats(g.map((r) => ckFrac(r, r.checkTotal))),
-      cost: stats(fin.map((r) => costOf(r)?.v), 'low'), time: stats(fin.map((r) => r.durationMs), 'low'), prompts: new Set(g.map(promptKey)).size, est: fin.some((r) => costOf(r) && !costOf(r).exact) };
-  });
-  const key = { score: (e) => e.score?.mean, check: (e) => e.ck?.mean, cost: (e) => e.cost?.mean, time: (e) => e.time?.mean }[rankBy];
-  const dir = rankBy === 'cost' || rankBy === 'time' ? 1 : -1;
-  entries.sort((a, b) => { const x = key(a), y = key(b); if (x == null && y == null) return b.n - a.n; if (x == null) return 1; if (y == null) return -1; return (x - y) * dir || b.n - a.n; });
-  $('#hRank').innerHTML = `<thead><tr><th class="r">Posição</th><th>Modelo</th><th>Ferramenta</th><th>Modo</th><th class="r">Amostras</th><th class="r">Sucesso</th>
-    <th class="r">Nota</th><th class="r">Checklist</th><th class="r">Custo</th><th class="r">Tempo</th><th>Aviso</th></tr></thead><tbody>` +
-    (entries.map((e, idx) => { const r0 = e.g[0]; return `<tr><td class="r">${key(e) != null ? idx + 1 : '—'}</td>
-      <td class="strong">${esc(r0.modelLabel)}${r0.effort ? ` <span class="c3">${esc(r0.effort)}</span>` : ''}</td><td>${esc(r0.providerLabel)}</td><td class="c2">${MODE_LABEL[r0.mode]}</td>
-      <td class="r">${e.n}</td><td class="r">${e.ok}/${e.n}</td><td class="r">${fmtStat(e.score, fmtScore)}</td><td class="r">${fmtStat(e.ck, fmtPctN)}</td>
-      <td class="r">${e.cost && e.est ? '~' : ''}${fmtStat(e.cost, fmtUsd)}</td><td class="r">${fmtStat(e.time, (x) => fmtDur(x))}</td><td class="text-warning">${[e.n < 3 ? 'poucas amostras' : '', e.prompts > 1 ? `${e.prompts} prompts misturados` : ''].filter(Boolean).join(', ')}</td></tr>`; }).join('') ||
-      '<tr class="empty-row"><td colspan="11">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
-
   const groups = {};
   for (const p of config.prompts) (groups[p.category || 'Outros'] ||= []).push(p);
   $('#promptLib').innerHTML = '<option value="">Prompt livre</option>' + Object.entries(groups).map(([g, ps]) =>
@@ -781,6 +760,27 @@ function renderHistory() {
     metricHtml('Tokens de entrada', fmtTok(sum((r) => r.tokensIn)), `${fmtTok(sum((r) => r.tokensOut))} de saída`) +
     metricHtml('Custo', costs.length ? (anyEst ? '~' : '') + fmtUsd(costs.reduce((a, c) => a + c.v, 0) + probeCost) : '—', anyEst ? 'Inclui estimativas' : 'Informado pelos CLIs') +
     metricHtml('Cota 5 horas agora', w5 ? pct(w5.utilization) : '—', w5 ? `${w7 ? `7 dias: ${pct(w7.utilization)} · ` : ''}${fmtReset(w5.resetsAt)}` : 'Sem leitura ainda');
+
+  // Ranking: uma linha por configuração (ferramenta, modelo, esforço, modo, skills), agregando todos os benchmarks do filtro.
+  // Cada repetição conta como uma amostra, então o desvio mostra a instabilidade do modelo.
+  const rg = {};
+  for (const r of rows) (rg[`${r.provider}|${r.model}|${r.effort}|${r.mode}|${(r.skills || []).join('+')}`] ||= []).push(r);
+  const rankBy = $('#hRankBy').value;
+  const entries = Object.values(rg).map((g) => {
+    const fin = g.filter((r) => r.status === 'done');
+    return { g, n: g.length, ok: fin.length, score: stats(g.map((r) => r.score)), ck: stats(g.map((r) => ckFrac(r, r.checkTotal))),
+      cost: stats(fin.map((r) => costOf(r)?.v), 'low'), time: stats(fin.map((r) => r.durationMs), 'low'), prompts: new Set(g.map(promptKey)).size, est: fin.some((r) => costOf(r) && !costOf(r).exact) };
+  });
+  const key = { score: (e) => e.score?.mean, check: (e) => e.ck?.mean, cost: (e) => e.cost?.mean, time: (e) => e.time?.mean }[rankBy];
+  const dir = rankBy === 'cost' || rankBy === 'time' ? 1 : -1;
+  entries.sort((a, b) => { const x = key(a), y = key(b); if (x == null && y == null) return b.n - a.n; if (x == null) return 1; if (y == null) return -1; return (x - y) * dir || b.n - a.n; });
+  $('#hRank').innerHTML = `<thead><tr><th class="r">Posição</th><th>Modelo</th><th>Ferramenta</th><th>Modo</th><th class="r">Amostras</th><th class="r">Sucesso</th>
+    <th class="r">Nota</th><th class="r">Checklist</th><th class="r">Custo</th><th class="r">Tempo</th><th>Aviso</th></tr></thead><tbody>` +
+    (entries.map((e, idx) => { const r0 = e.g[0]; return `<tr><td class="r">${key(e) != null ? idx + 1 : '—'}</td>
+      <td class="strong">${esc(r0.modelLabel)}${r0.effort ? ` <span class="c3">${esc(r0.effort)}</span>` : ''}</td><td>${esc(r0.providerLabel)}</td><td class="c2">${MODE_LABEL[r0.mode]}</td>
+      <td class="r">${e.n}</td><td class="r">${e.ok}/${e.n}</td><td class="r">${fmtStat(e.score, fmtScore)}</td><td class="r">${fmtStat(e.ck, fmtPctN)}</td>
+      <td class="r">${e.cost && e.est ? '~' : ''}${fmtStat(e.cost, fmtUsd)}</td><td class="r">${fmtStat(e.time, (x) => fmtDur(x))}</td><td class="text-warning">${[e.n < 3 ? 'poucas amostras' : '', e.prompts > 1 ? `${e.prompts} prompts misturados` : ''].filter(Boolean).join(', ')}</td></tr>`; }).join('') ||
+      '<tr class="empty-row"><td colspan="11">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
 
   const groups = {};
   for (const r of rows) (groups[`${r.provider}|${r.model}|${r.effort}|${r.mode}`] ||= []).push(r);
