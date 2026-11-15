@@ -1255,7 +1255,11 @@ const previewServer = http.createServer((req, res) => {
   let p;
   try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { return send(res, 400, 'bad request', 'text/plain'); }
   if (!p.startsWith('/runs/')) return send(res, 404, 'not found', 'text/plain');
-  return serveStatic(res, RUNS_DIR, p.slice('/runs/'.length), { 'X-Content-Type-Options': 'nosniff' });
+  // Só /runs/<run>/<inst>/<arquivo> de uma instância que existe, confinado à pasta dessa instância: nada de run.json, logs nem outros benchmarks (CR-01).
+  const [runId, instId, ...restParts] = p.slice('/runs/'.length).split('/');
+  const run = validId(runId) && validId(instId) ? getRun(runId) : null;
+  if (!run || !run.instances.some((i) => i.id === instId)) return send(res, 404, 'not found', 'text/plain');
+  return serveStatic(res, path.join(RUNS_DIR, runId, instId), restParts.join('/'), { 'X-Content-Type-Options': 'nosniff' });
 });
 previewServer.on('error', (e) => { previewOrigin = null; console.error(`Origem de preview indisponível na porta ${PREVIEW_PORT}: ${e.message}. Os previews continuam em /runs/ com sandbox.`); });
 previewServer.listen(PREVIEW_PORT, '127.0.0.1', () => { previewOrigin = `http://127.0.0.1:${PREVIEW_PORT}`; });
