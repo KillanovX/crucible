@@ -1,0 +1,57 @@
+// Utilitários dos testes (Node puro). Sobe uma CÓPIA do app na porta 4399 e nunca toca na 4317,
+// em runs/, data/ nem em CLIs reais. MM_SRC=<pasta> testa outra versão (ex.: uma cópia da main, para ver o "antes").
+const { spawn } = require('child_process');
+const http = require('http');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+
+const PORT = 4399;
+const REPO = path.resolve(__dirname, '..', '..');
+const SKIP = new Set(['.git', 'data', 'runs', 'shares', 'node_modules']);
+
+function makeCopy() {
+  const src = path.resolve(process.env.MM_SRC || REPO);
+  const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-test-'));
+  fs.cpSync(src, dst, {
+    recursive: true,
+    filter: (f) => { const rel = path.relative(src, f); const top = rel.split(path.sep)[0]; return !SKIP.has(top) && !rel.startsWith(path.join('cloudflare', 'site')) && !/wrangler\.toml$/.test(rel); },
+  });
+  return dst;
+}
+function request(method, p, { headers = {}, body, port = PORT } = {}) {
+  return new Promise((resolve) => {
+    const r = http.request({ host: '127.0.0.1', port, method, path: p, headers }, (res) => {
+      let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: b }));
+    });
+    r.on('error', (e) => resolve({ error: e.code || e.message }));
+    if (body) r.write(body);
+    r.end();
+  });
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function startServer(app, env = {}) {
+  const child = spawn(process.execPath, [path.join(app, 'server.js')], { cwd: app, env: { ...process.env, PORT: String(PORT), ...env } });
+  const s = { child, out: '', exited: null };
+  child.stdout.on('data', (c) => (s.out += c)); child.stderr.on('data', (c) => (s.out += c));
+  child.on('exit', (code) => (s.exited = code));
+  for (let i = 0; i < 80 && !/rodando/.test(s.out); i++) await sleep(100);
+  if (!/rodando/.test(s.out)) throw new Error('servidor não subiu: ' + s.out.slice(0, 300));
+  return s;
+}
+async function stopServer(s) { try { if (s.exited === null) s.child.kill(); } catch {} for (let i = 0; i < 50 && s.exited === null; i++) await sleep(100); }
+async function cleanup(app) { for (let i = 0; i < 10; i++) { try { fs.rmSync(app, { recursive: true, force: true }); return; } catch { await sleep(300); } } }
+function makeRun(app, id, extra = {}) {
+  const dir = path.join(app, 'runs', id);
+  fs.mkdirSync(path.join(dir, 'logs'), { recursive: true });
+  const run = { id, createdAt: new Date().toISOString(), prompt: 'x', settings: { permissions: 'edits', timeoutMin: 1 }, instances: [], ...extra };
+  fs.writeFileSync(path.join(dir, 'run.json'), JSON.stringify(run));
+  return run;
+}
+// Registro de checagens: imprime PASSOU/FALHOU e define o código de saída.
+function checker(title) {
+  let fails = 0;
+  console.log(`# ${title} (alvo: ${process.env.MM_SRC || 'repo atual'})`);
+  return { ok(name, cond, detail = '') { if (!cond) fails++; console.log(`${cond ? 'PASSOU' : 'FALHOU'}  ${name}${detail ? '  -> ' + detail : ''}`); }, end() { console.log(fails ? `RESULTADO: ${fails} falha(s)` : 'RESULTADO: tudo passou'); process.exitCode = fails ? 1 : 0; } };
+}
+module.exports = { cleanup, PORT, makeCopy, request, sleep, startServer, stopServer, makeRun, checker, fs, path };

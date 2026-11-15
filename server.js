@@ -1008,7 +1008,22 @@ function serveStatic(res, baseDir, rel) {
   });
 }
 
+// Proteção contra CSRF e DNS rebinding (CR-02): o servidor só atende o próprio endereço local.
+const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+const LOCAL_ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]);
+function guardRequest(req, res) {
+  if (!LOCAL_HOSTS.has(String(req.headers.host || '').toLowerCase())) { send(res, 403, { error: 'Host não permitido' }); return false; }
+  const origin = req.headers.origin;
+  if (origin !== undefined && !LOCAL_ORIGINS.has(origin)) { send(res, 403, { error: 'Origem não permitida' }); return false; }
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    if (origin === undefined) { send(res, 403, { error: 'Origem ausente' }); return false; }
+    if (!/^application\/json\s*(;|$)/i.test(String(req.headers['content-type'] || ''))) { send(res, 415, { error: 'Use Content-Type: application/json' }); return false; }
+  }
+  return true;
+}
+
 const server = http.createServer(async (req, res) => {
+  if (!guardRequest(req, res)) return;
   const url = new URL(req.url, 'http://x');
   const p = decodeURIComponent(url.pathname);
   try {

@@ -1,0 +1,30 @@
+// CR-02: CSRF e DNS rebinding. Uso: node scripts/tests/cr02-csrf.js   (MM_SRC=<cópia da main> para o "antes")
+const { cleanup, makeCopy, request, startServer, stopServer, makeRun, checker, fs, path } = require('./_helper');
+(async () => {
+  const t = checker('CR-02 CSRF / DNS rebinding');
+  const app = makeCopy(); makeRun(app, 'fake-run');
+  const s = await startServer(app);
+  const name = () => JSON.parse(fs.readFileSync(path.join(app, 'runs', 'fake-run', 'run.json'), 'utf8')).name;
+  const J = { 'Content-Type': 'application/json' };
+  try {
+    let r = await request('POST', '/api/runs/fake-run/rename', { headers: { 'Content-Type': 'text/plain', Origin: 'http://evil.example' }, body: '{"name":"csrf1"}' });
+    t.ok('POST text/plain de outra origem é recusado (403/415)', [403, 415].includes(r.status) && name() !== 'csrf1', `status ${r.status}`);
+    r = await request('POST', '/api/runs/fake-run/rename', { headers: { ...J, Origin: 'http://evil.example' }, body: '{"name":"csrf2"}' });
+    t.ok('POST json com Origin de outro site é recusado (403)', r.status === 403 && name() !== 'csrf2', `status ${r.status}`);
+    r = await request('POST', '/api/runs/fake-run/rename', { headers: J, body: '{"name":"csrf3"}' });
+    t.ok('POST sem Origin é recusado (403)', r.status === 403 && name() !== 'csrf3', `status ${r.status}`);
+    r = await request('POST', '/api/runs/fake-run/rename', { headers: { 'Content-Type': 'text/plain', Origin: 'http://localhost:4399' }, body: '{"name":"csrf4"}' });
+    t.ok('POST text/plain mesmo com Origin local é recusado (415)', r.status === 415 && name() !== 'csrf4', `status ${r.status}`);
+    r = await request('GET', '/api/cloud/status', { headers: { Host: 'evil.example:4399' } });
+    t.ok('Host de outro domínio (DNS rebinding) é recusado (403)', r.status === 403, `status ${r.status}`);
+    r = await request('GET', '/api/cloud/status', { headers: { Host: 'localhost:4399' } });
+    t.ok('GET com Host localhost:4399 continua funcionando', r.status === 200, `status ${r.status}`);
+    r = await request('GET', '/api/cloud/status');
+    t.ok('GET com Host 127.0.0.1:4399 continua funcionando', r.status === 200, `status ${r.status}`);
+    r = await request('POST', '/api/runs/fake-run/rename', { headers: { ...J, Origin: 'http://localhost:4399', Host: 'localhost:4399' }, body: '{"name":"legit"}' });
+    t.ok('POST json da própria origem funciona (200) e grava', r.status === 200 && name() === 'legit', `status ${r.status}`);
+    r = await request('POST', '/api/runs/fake-run/rename', { headers: { ...J, Origin: 'http://127.0.0.1:4399' }, body: '{"name":"legit2"}' });
+    t.ok('POST json com Origin 127.0.0.1 funciona (200)', r.status === 200 && name() === 'legit2', `status ${r.status}`);
+  } finally { await stopServer(s); await cleanup(app); }
+  t.end();
+})();
