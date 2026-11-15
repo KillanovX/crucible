@@ -1048,6 +1048,10 @@ const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const LOCAL_ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]);
 function guardRequest(req, res) {
   if (!LOCAL_HOSTS.has(String(req.headers.host || '').toLowerCase())) { send(res, 403, { error: 'Host não permitido' }); return false; }
+  // Na API só aceita requisições da própria página (same-origin) ou digitadas na barra (none). Um <img>/<form> de qualquer site manda cross-site;
+  // a origem de preview (outra porta) manda same-site. Os arquivos de /runs/ ficam de fora: páginas sandboxadas carregam seus próprios assets como cross-site.
+  const sfs = req.headers['sec-fetch-site'];
+  if (String(req.url).startsWith('/api/') && sfs !== undefined && sfs !== 'same-origin' && sfs !== 'none') { send(res, 403, { error: 'Requisição de outra origem não permitida' }); return false; }
   const origin = req.headers.origin;
   if (origin !== undefined && !LOCAL_ORIGINS.has(origin)) { send(res, 403, { error: 'Origem não permitida' }); return false; }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -1156,6 +1160,8 @@ const server = http.createServer(async (req, res) => {
       const run = validId(instId) ? getRun(runId) : null;
       const inst = run?.instances.find((i) => i.id === instId);
       if (!inst) return send(res, 404, { error: 'not found' });
+      // Ações que alteram estado ou abrem programas: só POST (um GET simples, sem Origin, viria de <img> de qualquer site).
+      if (['cancel', 'open', 'rate', 'rerun', 'verify'].includes(action) && req.method !== 'POST') return send(res, 405, { error: 'Use POST' });
       const dir = path.join(RUNS_DIR, runId, instId);
       if (action === 'log') {
         const f = path.join(RUNS_DIR, runId, 'logs', `${instId}.log`);
