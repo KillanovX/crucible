@@ -360,6 +360,8 @@ const instTitle = (i) => (isBlind() ? i.blindLabel : `${i.modelLabel}${i.effort 
 const instSub = (i) => (isBlind() ? MODE_LABEL[i.mode] : `${i.providerLabel} · ${MODE_LABEL[i.mode]}${i.skills?.length ? ' (' + i.skills.map((s) => s.split('::')[1]).join(', ') + ')' : ''}`);
 const orderedInstances = () => [...currentRun.instances].sort((a, b) => (isBlind() ? a.blindOrder - b.blindOrder : 0));
 const fileUrl = (i, p) => `/runs/${encodeURIComponent(currentRun.id)}/${encodeURIComponent(i.id)}/${p.split('/').map(encodeURIComponent).join('/')}`;
+// Origem separada para HTML gerado pelo modelo (CR-01): iframes e "Abrir aba" usam previewOrigin; leitura de texto continua na origem do app.
+const previewUrl = (i, p) => ((typeof config !== 'undefined' && config && config.previewOrigin) || '') + fileUrl(i, p);
 const getText = (i) => (p) => fetch(fileUrl(i, p)).then((r) => { if (!r.ok) throw new Error(r.statusText); return r.text(); });
 const viewOf = (i) => MMOut.defaultView(i);
 const hasVerify = () => !!currentRun?.promptRef?.verify;
@@ -506,7 +508,7 @@ function testsText(i) {
 function cardHtml(i, deltas) {
   const view = viewOf(i);
   const thumb = view
-    ? MMOut.thumbHtml(i, (p) => fileUrl(i, p))
+    ? MMOut.thumbHtml(i, (p) => previewUrl(i, p))
     : `<div class="tail">${esc((logTails[i.id] || []).join('\n') || (i.status === 'done' ? 'Nenhuma saída visualizável. Veja os arquivos.' : 'Aguardando…'))}</div>`;
   const running = ACTIVE_ST.has(i.status);
   const dq = deltas[i.id];
@@ -537,7 +539,7 @@ function cardHtml(i, deltas) {
     </div>
     ${flags ? `<div class="flags">${flags}</div>` : ''}
     <div class="icard-actions">
-      ${tabPath ? `<a class="btn btn-text" href="${fileUrl(i, tabPath)}" target="_blank" rel="noopener">${ICON_EXT}Abrir aba</a>` : ''}
+      ${tabPath ? `<a class="btn btn-text" href="${previewUrl(i, tabPath)}" target="_blank" rel="noopener">${ICON_EXT}Abrir aba</a>` : ''}
       ${i.verify && view?.kind !== 'report' ? '<button type="button" class="btn btn-text" data-act="tests">Ver testes</button>' : ''}
       ${ck ? '<button type="button" class="btn btn-text" data-act="checklist">Avaliar</button>' : ''}
       <button type="button" class="btn btn-text" data-act="log">Ver log</button>
@@ -847,7 +849,7 @@ function openChecklist(idx) {
   const stage = $('#checkStage');
   if (stage.dataset.for !== `${inst.id}|${view?.kind}|${view?.path}`) {
     stage.dataset.for = `${inst.id}|${view?.kind}|${view?.path}`;
-    MMOut.renderStage(stage, inst, view, (p) => fileUrl(inst, p), getText(inst), { fmtDateTime });
+    MMOut.renderStage(stage, inst, view, (p) => previewUrl(inst, p), getText(inst), { fmtDateTime });
   }
   const checks = inst.checks || [];
   $('#checkList').innerHTML = '<p class="hint" style="padding: var(--s2)">Marque o que o resultado cumpre. Redimensione a janela e interaja com o preview ao lado.</p>' +
@@ -883,8 +885,8 @@ function renderPreviewStage() {
   const isHtml = view?.kind === 'html';
   $('#deviceSeg').classList.toggle('hidden', !isHtml);
   $('#previewNewTab').classList.toggle('hidden', !view?.path);
-  if (view?.path) $('#previewNewTab').href = fileUrl(inst, view.path);
-  MMOut.renderStage($('#previewStage'), inst, view, (p) => fileUrl(inst, p), getText(inst), { width: preview.width, reverify: hasVerify(), fmtDateTime });
+  if (view?.path) $('#previewNewTab').href = previewUrl(inst, view.path);
+  MMOut.renderStage($('#previewStage'), inst, view, (p) => previewUrl(inst, p), getText(inst), { width: preview.width, reverify: hasVerify(), fmtDateTime });
 }
 function openPreview(inst, view) {
   const list = previewList();
