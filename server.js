@@ -607,7 +607,7 @@ function startInstance(run, inst, p, onDone = () => {}) {
 
 // ---------- verificação automática ----------
 // Roda `node data/verify/<run>/<prompt>/verify.js <workspace>` (cópia feita no início do benchmark) e guarda o resultado.
-// O verificador pode executar o código gerado (ex.: subir o server.js da instância) — o mesmo código que o agente já rodou com as permissões do benchmark.
+// O verificador pode executar o código gerado (ex.: subir o server.js da instância) — com as permissões do usuário, mesmo no modo "Só editar" (o agente lá não executa código). Por isso o ambiente é mínimo (VERIFY_ENV_ALLOW) e não há isolamento de arquivos.
 const VERIFY_TIMEOUT_MS = 4 * 60000;
 // O verificador executa código gerado pelo modelo: recebe só um ambiente mínimo (lista de permitidos), nunca tokens/chaves do servidor (CR-05).
 const VERIFY_ENV_ALLOW = new Set(['PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'SYSTEMDRIVE', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH',
