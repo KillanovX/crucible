@@ -601,6 +601,15 @@ function startInstance(run, inst, p, onDone = () => {}) {
 // Roda `node data/verify/<run>/<prompt>/verify.js <workspace>` (cópia feita no início do benchmark) e guarda o resultado.
 // O verificador pode executar o código gerado (ex.: subir o server.js da instância) — o mesmo código que o agente já rodou com as permissões do benchmark.
 const VERIFY_TIMEOUT_MS = 4 * 60000;
+// O verificador executa código gerado pelo modelo: recebe só um ambiente mínimo (lista de permitidos), nunca tokens/chaves do servidor (CR-05).
+const VERIFY_ENV_ALLOW = new Set(['PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'SYSTEMDRIVE', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH',
+  'LOCALAPPDATA', 'APPDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'PROGRAMDATA', 'COMMONPROGRAMFILES', 'COMMONPROGRAMFILES(X86)', 'COMMONPROGRAMW6432',
+  'OS', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME', 'LANG', 'LC_ALL', 'TERM', 'MM_BROWSER', 'CHROME_PATH']);
+function verifyEnv() {
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) if (VERIFY_ENV_ALLOW.has(k.toUpperCase())) env[k] = v;
+  return { ...env, FORCE_COLOR: '0', NO_COLOR: '1' };
+}
 const verifying = new Map(); // `${runId}/${instId}` -> child
 function appendInstLog(run, inst, line) {
   try { fs.appendFileSync(path.join(RUNS_DIR, run.id, 'logs', `${inst.id}.log`), line + '\n'); } catch {}
@@ -617,7 +626,7 @@ function runVerify(run, inst) {
   updateInst(run, inst, { verify: { status: 'running', startedAt } });
   appendInstLog(run, inst, 'verificação: rodando os testes automáticos');
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'modelmark-verify-'));
-  const child = spawn(process.execPath, [script, dir], { cwd, windowsHide: true, detached: !IS_WIN, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
+  const child = spawn(process.execPath, [script, dir], { cwd, windowsHide: true, detached: !IS_WIN, env: verifyEnv() });
   verifying.set(key, child);
   let out = '', err = '';
   child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');

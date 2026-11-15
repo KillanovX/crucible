@@ -181,7 +181,7 @@ O `verify.js` recebe o workspace como argumento e imprime na última linha um JS
 leitura de CSV, decodificação de PNG, frames de vídeo via ffmpeg, subir `node server.js` numa porta livre e fazer requisições,
 e abrir um Edge/Chrome headless para interagir com a página com teclas reais (`openBrowser`; precisa de Node 22+, e `MM_BROWSER` aponta outro executável).
 No início de cada benchmark o prompt inteiro é copiado para `data/verify/<benchmark>/`: editar o prompt depois não muda resultados antigos.
-O verificador pode executar o código gerado (por exemplo, subir a API para testá-la), o mesmo código que o agente já rodou com as permissões do benchmark.
+O verificador pode executar o código gerado (por exemplo, subir a API para testá-la) com as permissões do seu usuário, mesmo no modo "Só editar" (onde o agente não executa código). Por isso ele roda com um ambiente mínimo de variáveis (sem tokens nem chaves do servidor), mas **sem isolamento de arquivos**: rode benchmarks só com prompts e modelos em que você confia.
 
 O tipo decide o que aparece na miniatura e no preview:
 
