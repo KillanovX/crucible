@@ -286,6 +286,8 @@ function saveRun(run) {
 }
 const allRuns = () => fs.readdirSync(RUNS_DIR).map(getRun).filter(Boolean).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
+// Roda só depois que a porta abriu (listen): se já existe outro servidor na porta, não podemos marcar como interrompidas as instâncias dele.
+function recoverAfterRestart() {
 for (const id of fs.readdirSync(RUNS_DIR)) {
   // Temporários que sobraram de uma queda anterior.
   try { for (const f of fs.readdirSync(path.join(RUNS_DIR, id))) if (f.endsWith('.tmp')) fs.rmSync(path.join(RUNS_DIR, id, f), { force: true }); } catch {}
@@ -297,6 +299,7 @@ for (const id of fs.readdirSync(RUNS_DIR)) {
     if (i.verify?.status === 'running') { i.verify = { status: 'error', at: new Date().toISOString(), error: 'Verificação interrompida: o servidor reiniciou. Use Verificar de novo.' }; changed = true; }
   }
   if (changed) saveRun(run);
+}
 }
 
 const slug = (s, n = 40) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -1251,4 +1254,9 @@ const previewServer = http.createServer((req, res) => {
 previewServer.on('error', (e) => { previewOrigin = null; console.error(`Origem de preview indisponível na porta ${PREVIEW_PORT}: ${e.message}. Os previews continuam em /runs/ com sandbox.`); });
 previewServer.listen(PREVIEW_PORT, '127.0.0.1', () => { previewOrigin = `http://127.0.0.1:${PREVIEW_PORT}`; });
 
-server.listen(PORT, '127.0.0.1', () => console.log(`ModelMark rodando em http://localhost:${PORT}`));
+// Porta ocupada (ex.: segundo clique em start.cmd) ou qualquer falha ao abrir a porta: sai com erro, sem tocar nos dados do outro servidor.
+server.on('error', (e) => {
+  console.error(e.code === 'EADDRINUSE' ? `A porta ${PORT} já está ocupada (EADDRINUSE). Provavelmente o ModelMark já está rodando; este processo vai encerrar sem alterar nada.` : `Não foi possível iniciar o servidor: ${e.message}`);
+  process.exit(1);
+});
+server.listen(PORT, '127.0.0.1', () => { recoverAfterRestart(); console.log(`ModelMark rodando em http://localhost:${PORT}`); });
