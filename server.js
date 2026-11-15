@@ -237,13 +237,18 @@ function resolveSkill(id) {
 const procs = new Map(); // `${runId}/${instId}` -> child
 const probes = new Set(); // sondas de cota em andamento
 // Encerra o processo e toda a árvore de filhos (CR-06). Fora do Windows os filhos nascem em grupo próprio (detached), então -pid atinge o grupo.
-function killTree(child, sync = false) {
+// soft (só fora do Windows, usado ao cancelar): SIGTERM no grupo e SIGKILL 3 s depois se ainda estiver vivo, para o CLI ter chance de gravar o resultado.
+function killTree(child, sync = false, soft = false) {
   const pid = child && child.pid;
   if (!pid) return;
   try {
     if (IS_WIN) {
       if (sync) spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 8000 });
       else execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, () => {});
+    } else if (soft) {
+      const send = (sig) => { try { process.kill(-pid, sig); } catch { process.kill(pid, sig); } };
+      send('SIGTERM');
+      setTimeout(() => { if (child.exitCode === null && child.signalCode === null) { try { send('SIGKILL'); } catch {} } }, 3000).unref();
     } else { try { process.kill(-pid, 'SIGKILL'); } catch { process.kill(pid, 'SIGKILL'); } }
   } catch {}
 }
@@ -843,7 +848,7 @@ function killInstance(run, inst, status) {
     return false;
   }
   updateInst(run, inst, { status });
-  killTree(child);
+  killTree(child, false, true);
   return true;
 }
 
@@ -1228,7 +1233,9 @@ const server = http.createServer(async (req, res) => {
 
 // Ao encerrar o servidor (Ctrl+C, fechar o terminal, queda), nenhum CLI filho nem processo que ele deixou rodando pode ficar órfão (CR-06).
 function killAllChildren() {
-  for (const c of [...procs.values(), ...verifying.values(), ...probes]) killTree(c, true);
+  const all = [...procs.values(), ...verifying.values(), ...probes];
+  procs.clear(); verifying.clear(); probes.clear(); // o handler de exit roda de novo depois do shutdown: não repetir o taskkill em pids já encerrados
+  for (const c of all) killTree(c, true);
 }
 let shuttingDown = false;
 function shutdown(sig) {
