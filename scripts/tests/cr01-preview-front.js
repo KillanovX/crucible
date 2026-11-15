@@ -29,10 +29,6 @@ Promise.resolve().then(async () => {
   const exe = findBrowser();
   if (!exe) { console.log('FALHOU  nenhum Edge/Chrome/Brave (defina MM_BROWSER)'); process.exit(1); }
   const app = makeCopy();
-  // Bug já existente na main (fora do CR-01): closeModals() chama o seletor simples onde deveria chamar o de lista e quebra o init.
-  // Corrigido só na CÓPIA de teste (o repositório não é alterado).
-  const ap = path.join(app, 'public', 'app.js'), bad = "$('.modal, .dialog-backdrop').forEach";
-  fs.writeFileSync(ap, fs.readFileSync(ap, 'utf8').split(bad).join('$' + bad));
   makeRun(app, 'run-f', { instances: [{ id: 'inst-1', status: 'done', provider: 'fake', mode: 'pure', skills: [], model: 'm', entry: 'index.html', outputs: [], fileCount: 1 }] });
   const dir = path.join(app, 'runs', 'run-f', 'inst-1'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'index.html'), PROBE);
@@ -52,7 +48,7 @@ Promise.resolve().then(async () => {
     const ev = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }); return r.result?.result?.value; };
     await send('Page.enable'); await send('Runtime.enable');
     // O pai guarda a mensagem do probe; o src do iframe ganha ?app=<origem do app> para o probe tentar ler a API.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__probe = null; window.rows = []; /* contorna bug já existente na main: renderPromptLib() usa a variável global rows (ver correcoes.md) */ addEventListener('message', (e) => { if (e.data && e.data.mmProbe) window.__probe = e.data.mmProbe; });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__probe = null; addEventListener('message', (e) => { if (e.data && e.data.mmProbe) window.__probe = e.data.mmProbe; });
       new MutationObserver(() => document.querySelectorAll('iframe').forEach((f) => { const u = f.getAttribute('src'); if (u && !/[?&]app=/.test(u)) f.setAttribute('src', u + (u.includes('?') ? '&' : '?') + 'app=' + encodeURIComponent('${appOrigin}')); })).observe(document, { childList: true, subtree: true });` });
     await send('Page.navigate', { url: `${appOrigin}/#/run/run-f` });
     let probe = null;
