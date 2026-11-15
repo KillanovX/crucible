@@ -1035,11 +1035,17 @@ function readBody(req) {
 function serveStatic(res, baseDir, rel, extraHeaders = {}) {
   const file = path.normalize(path.join(baseDir, rel));
   if (file !== baseDir && !file.startsWith(baseDir + path.sep)) return send(res, 403, 'forbidden', 'text/plain');
-  fs.stat(file, (err, st) => {
+  // realpath segue junctions/symlinks (um agente com shell cria uma no workspace): o destino real também precisa estar dentro de baseDir (CR-03).
+  fs.realpath(file, (rerr, real) => {
+    if (rerr) return send(res, 404, 'not found', 'text/plain');
+    let root; try { root = fs.realpathSync(baseDir); } catch { return send(res, 404, 'not found', 'text/plain'); }
+    if (real !== root && !real.startsWith(root + path.sep)) return send(res, 403, 'forbidden', 'text/plain');
+    fs.stat(real, (err, st) => {
     if (err) return send(res, 404, 'not found', 'text/plain');
     if (st.isDirectory()) return serveStatic(res, baseDir, path.join(rel, 'index.html'), extraHeaders);
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store', ...extraHeaders });
-    fs.createReadStream(file).pipe(res);
+    fs.createReadStream(real).pipe(res);
+    });
   });
 }
 
