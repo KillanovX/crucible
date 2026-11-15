@@ -6,7 +6,10 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 
-const PORT = 4399;
+const net = require('net');
+const state = { port: 4399 }; // preferida: 4399; se estiver ocupada (outro agente/teste), usa a próxima livre. Nunca a 4317.
+const origin = () => `http://127.0.0.1:${state.port}`;
+function freePort(p) { return new Promise((res) => { const s = net.createServer(); s.once('error', () => res(freePort(p + 1))); s.listen(p, '127.0.0.1', () => s.close(() => res(p))); }); }
 const REPO = path.resolve(__dirname, '..', '..');
 const SKIP = new Set(['.git', 'data', 'runs', 'shares', 'node_modules']);
 
@@ -19,9 +22,9 @@ function makeCopy() {
   });
   return dst;
 }
-function request(method, p, { headers = {}, body, port = PORT } = {}) {
+function request(method, p, { headers = {}, body } = {}) {
   return new Promise((resolve) => {
-    const r = http.request({ host: '127.0.0.1', port, method, path: p, headers }, (res) => {
+    const r = http.request({ host: '127.0.0.1', port: state.port, method, path: p, headers }, (res) => {
       let b = ''; res.on('data', (c) => (b += c)); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: b }));
     });
     r.on('error', (e) => resolve({ error: e.code || e.message }));
@@ -31,7 +34,8 @@ function request(method, p, { headers = {}, body, port = PORT } = {}) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function startServer(app, env = {}) {
-  const child = spawn(process.execPath, [path.join(app, 'server.js')], { cwd: app, env: { ...process.env, PORT: String(PORT), ...env } });
+  state.port = await freePort(4399);
+  const child = spawn(process.execPath, [path.join(app, 'server.js')], { cwd: app, env: { ...process.env, PORT: String(state.port), ...env } });
   const s = { child, out: '', exited: null };
   child.stdout.on('data', (c) => (s.out += c)); child.stderr.on('data', (c) => (s.out += c));
   child.on('exit', (code) => (s.exited = code));
@@ -54,4 +58,4 @@ function checker(title) {
   console.log(`# ${title} (alvo: ${process.env.MM_SRC || 'repo atual'})`);
   return { ok(name, cond, detail = '') { if (!cond) fails++; console.log(`${cond ? 'PASSOU' : 'FALHOU'}  ${name}${detail ? '  -> ' + detail : ''}`); }, end() { console.log(fails ? `RESULTADO: ${fails} falha(s)` : 'RESULTADO: tudo passou'); process.exitCode = fails ? 1 : 0; } };
 }
-module.exports = { cleanup, PORT, makeCopy, request, sleep, startServer, stopServer, makeRun, checker, fs, path };
+module.exports = { cleanup, state, origin, makeCopy, request, sleep, startServer, stopServer, makeRun, checker, fs, path };

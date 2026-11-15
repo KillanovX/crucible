@@ -240,10 +240,17 @@ function broadcast(evt) {
   const data = `data: ${JSON.stringify(evt)}\n\n`;
   for (const res of clients) res.write(data);
 }
+// Ids de benchmark/instância viram nome de pasta: só caracteres seguros, nunca `.`/`..` nem separadores (CR-03).
+const SAFE_ID = /^[A-Za-z0-9._-]+$/;
+const validId = (s) => typeof s === 'string' && SAFE_ID.test(s) && s !== '.' && s !== '..';
 const runFile = (runId) => path.join(RUNS_DIR, runId, 'run.json');
-function readRun(runId) { try { return readJson(runFile(runId)); } catch { return null; } }
+function readRun(runId) {
+  if (!validId(runId)) return null;
+  try { const r = readJson(runFile(runId)); return r && r.id === runId ? r : null; } catch { return null; }
+}
 const runCache = new Map();
 function getRun(runId) {
+  if (!validId(runId)) return null;
   if (!runCache.has(runId)) { const r = readRun(runId); if (!r) return null; runCache.set(runId, r); }
   return runCache.get(runId);
 }
@@ -261,7 +268,10 @@ function writeFileAtomic(file, data) {
     }
   }
 }
-function saveRun(run) { runCache.set(run.id, run); writeFileAtomic(runFile(run.id), JSON.stringify(run, null, 2)); }
+function saveRun(run) {
+  if (!validId(run.id)) throw new Error('id de benchmark inválido');
+  runCache.set(run.id, run); writeFileAtomic(runFile(run.id), JSON.stringify(run, null, 2));
+}
 const allRuns = () => fs.readdirSync(RUNS_DIR).map(getRun).filter(Boolean).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
 for (const id of fs.readdirSync(RUNS_DIR)) {
@@ -999,7 +1009,7 @@ function readBody(req) {
 }
 function serveStatic(res, baseDir, rel) {
   const file = path.normalize(path.join(baseDir, rel));
-  if (!file.startsWith(baseDir)) return send(res, 403, 'forbidden', 'text/plain');
+  if (file !== baseDir && !file.startsWith(baseDir + path.sep)) return send(res, 403, 'forbidden', 'text/plain');
   fs.stat(file, (err, st) => {
     if (err) return send(res, 404, 'not found', 'text/plain');
     if (st.isDirectory()) return serveStatic(res, baseDir, path.join(rel, 'index.html'));
@@ -1106,8 +1116,8 @@ const server = http.createServer(async (req, res) => {
         for (const i of run.instances) { const v = verifying.get(`${run.id}/${i.id}`); if (v) { if (IS_WIN) execFile('taskkill', ['/pid', String(v.pid), '/T', '/F'], () => {}); else v.kill('SIGKILL'); } }
         runCache.delete(run.id);
         setTimeout(() => {
-          fs.rm(path.join(RUNS_DIR, run.id), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }, () => {});
-          fs.rm(path.join(VERIFY_DIR, run.id), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }, () => {});
+          fs.rm(path.join(RUNS_DIR, m[1]), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }, () => {});
+          fs.rm(path.join(VERIFY_DIR, m[1]), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }, () => {});
         }, 800);
         return send(res, 200, { ok: true });
       }
@@ -1118,7 +1128,7 @@ const server = http.createServer(async (req, res) => {
     }
     if ((m = p.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/(log|files|cancel|open|rerun|rate|verify)$/))) {
       const [, runId, instId, action] = m;
-      const run = getRun(runId);
+      const run = validId(instId) ? getRun(runId) : null;
       const inst = run?.instances.find((i) => i.id === instId);
       if (!inst) return send(res, 404, { error: 'not found' });
       const dir = path.join(RUNS_DIR, runId, instId);
