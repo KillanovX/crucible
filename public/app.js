@@ -932,7 +932,7 @@ function openText(title, body, logRef = null) {
   $('#textBody').scrollTop = 1e9;
 }
 function closeModals() {
-  $('.modal, .dialog-backdrop').forEach((m) => m.classList.add('hidden'));
+  $$('.modal, .dialog-backdrop').forEach((m) => m.classList.add('hidden'));
   // Esvazia os palcos: para vídeo e descarrega a página.
   $('#previewStage').innerHTML = ''; $('#checkStage').innerHTML = ''; delete $('#checkStage').dataset.for;
   preview.inst = null;
