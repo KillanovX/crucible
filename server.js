@@ -1029,17 +1029,20 @@ function readBody(req) {
     let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch (e) { reject(e); } });
   });
 }
-function serveStatic(res, baseDir, rel) {
+function serveStatic(res, baseDir, rel, extraHeaders = {}) {
   const file = path.normalize(path.join(baseDir, rel));
   if (file !== baseDir && !file.startsWith(baseDir + path.sep)) return send(res, 403, 'forbidden', 'text/plain');
   fs.stat(file, (err, st) => {
     if (err) return send(res, 404, 'not found', 'text/plain');
-    if (st.isDirectory()) return serveStatic(res, baseDir, path.join(rel, 'index.html'));
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    if (st.isDirectory()) return serveStatic(res, baseDir, path.join(rel, 'index.html'), extraHeaders);
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store', ...extraHeaders });
     fs.createReadStream(file).pipe(res);
   });
 }
 
+// O HTML/JS gerado pelo modelo é código não confiável (CR-01). Em /runs/* da origem principal ele sai com CSP sandbox sem allow-same-origin:
+// origem opaca, sem acesso à API nem ao window.parent. Os previews da interface devem usar a origem separada (previewOrigin, abaixo).
+const RUNS_HEADERS = { 'Content-Security-Policy': 'sandbox allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock allow-downloads', 'X-Content-Type-Options': 'nosniff' };
 // Proteção contra CSRF e DNS rebinding (CR-02): o servidor só atende o próprio endereço local.
 const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const LOCAL_ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]);
@@ -1069,7 +1072,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/config' && req.method === 'GET') {
       return send(res, 200, {
         providers: loadProviders(), availability, diagnostics: diagnostics(), skills: listSkills(), pricing: loadPricing(), types: TYPES, tools: toolAvailability,
-        quota: latestQuota, rules: fs.readFileSync(path.join(ROOT, 'rules.default.md'), 'utf8'),
+        quota: latestQuota, rules: fs.readFileSync(path.join(ROOT, 'rules.default.md'), 'utf8'), previewOrigin,
       });
     }
     if (p === '/api/quota') return send(res, 200, latestQuota);
@@ -1200,7 +1203,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true });
       }
     }
-    if (p.startsWith('/runs/')) return serveStatic(res, RUNS_DIR, p.slice('/runs/'.length));
+    if (p.startsWith('/runs/')) return serveStatic(res, RUNS_DIR, p.slice('/runs/'.length), RUNS_HEADERS);
     return serveStatic(res, PUBLIC_DIR, p === '/' ? 'index.html' : p.slice(1));
   } catch (e) {
     console.error(e);
@@ -1226,5 +1229,20 @@ process.on('exit', killAllChildren);
 // Erro inesperado nunca derruba o servidor (os CLIs em andamento seriam interrompidos): só registra.
 process.on('unhandledRejection', (e) => console.error('unhandledRejection:', e));
 process.on('uncaughtException', (e) => console.error('uncaughtException:', e));
+
+// Origem separada só para os previews (outra porta = outra origem): serve apenas /runs/*, sem API nem interface.
+// Assim o JS gerado roda com localStorage etc. sem alcançar a API da origem principal (a API ainda exige Origin local, CR-02).
+const PREVIEW_PORT = Number(process.env.PREVIEW_PORT) || PORT + 1;
+let previewOrigin = null;
+const previewServer = http.createServer((req, res) => {
+  if (!new Set([`localhost:${PREVIEW_PORT}`, `127.0.0.1:${PREVIEW_PORT}`]).has(String(req.headers.host || '').toLowerCase())) return send(res, 403, 'forbidden', 'text/plain');
+  if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'method not allowed', 'text/plain');
+  let p;
+  try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { return send(res, 400, 'bad request', 'text/plain'); }
+  if (!p.startsWith('/runs/')) return send(res, 404, 'not found', 'text/plain');
+  return serveStatic(res, RUNS_DIR, p.slice('/runs/'.length), { 'X-Content-Type-Options': 'nosniff' });
+});
+previewServer.on('error', (e) => { previewOrigin = null; console.error(`Origem de preview indisponível na porta ${PREVIEW_PORT}: ${e.message}. Os previews continuam em /runs/ com sandbox.`); });
+previewServer.listen(PREVIEW_PORT, '127.0.0.1', () => { previewOrigin = `http://127.0.0.1:${PREVIEW_PORT}`; });
 
 server.listen(PORT, '127.0.0.1', () => console.log(`ModelMark rodando em http://localhost:${PORT}`));
