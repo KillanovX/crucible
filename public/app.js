@@ -774,13 +774,16 @@ function renderHistory() {
   const key = { score: (e) => e.score?.mean, check: (e) => e.ck?.mean, cost: (e) => e.cost?.mean, time: (e) => e.time?.mean }[rankBy];
   const dir = rankBy === 'cost' || rankBy === 'time' ? 1 : -1;
   entries.sort((a, b) => { const x = key(a), y = key(b); if (x == null && y == null) return b.n - a.n; if (x == null) return 1; if (y == null) return -1; return (x - y) * dir || b.n - a.n; });
-  $('#hRank').innerHTML = `<thead><tr><th class="r">Posição</th><th>Modelo</th><th>Ferramenta</th><th>Modo</th><th class="r">Amostras</th><th class="r">Sucesso</th>
-    <th class="r">Nota</th><th class="r">Checklist</th><th class="r">Custo</th><th class="r">Tempo</th><th>Aviso</th></tr></thead><tbody>` +
-    (entries.map((e, idx) => { const r0 = e.g[0]; return `<tr><td class="r">${key(e) != null ? idx + 1 : '—'}</td>
-      <td class="strong">${esc(r0.modelLabel)}${r0.effort ? ` <span class="c3">${esc(r0.effort)}</span>` : ''}</td><td>${esc(r0.providerLabel)}</td><td class="c2">${MODE_LABEL[r0.mode]}</td>
-      <td class="r">${e.n}</td><td class="r">${e.ok}/${e.n}</td><td class="r">${fmtStat(e.score, fmtScore)}</td><td class="r">${fmtStat(e.ck, fmtPctN)}</td>
-      <td class="r">${e.cost && e.est ? '~' : ''}${fmtStat(e.cost, fmtUsd)}</td><td class="r">${fmtStat(e.time, (x) => fmtDur(x))}</td><td class="text-warning">${[e.n < 3 ? 'poucas amostras' : '', e.prompts > 1 ? `${e.prompts} prompts misturados` : ''].filter(Boolean).join(', ')}</td></tr>`; }).join('') ||
-      '<tr class="empty-row"><td colspan="11">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
+  // Modo e aviso vão como segunda linha (Ferramenta e Modelo) e o total de amostras é o denominador de Sucesso: a tabela cabe a partir de 1280px.
+  $('#hRank').innerHTML = `<thead><tr><th class="r">Posição</th><th>Modelo</th><th>Ferramenta e modo</th><th class="r">Sucesso</th>
+    <th class="r">Nota</th><th class="r">Checklist</th><th class="r">Custo</th><th class="r">Tempo</th></tr></thead><tbody>` +
+    (entries.map((e, idx) => { const r0 = e.g[0];
+      const note = [e.n < 3 ? 'poucas amostras' : '', e.prompts > 1 ? `mistura ${e.prompts} prompts` : ''].filter(Boolean).join(', ');
+      return `<tr><td class="r">${key(e) != null ? idx + 1 : '—'}</td>
+      <td class="strong${note ? ' has-note' : ''}">${esc(r0.modelLabel)}${r0.effort ? ` <span class="c3">${esc(r0.effort)}</span>` : ''}${note ? `<span class="cell-note text-warning">${note}</span>` : ''}</td><td class="has-note">${esc(r0.providerLabel)}<span class="cell-note c2">${MODE_LABEL[r0.mode]}</span></td>
+      <td class="r">${e.ok}/${e.n}</td><td class="r">${fmtStat(e.score, fmtScore)}</td><td class="r">${fmtStat(e.ck, fmtPctN)}</td>
+      <td class="r">${e.cost && e.est ? '~' : ''}${fmtStat(e.cost, fmtUsd)}</td><td class="r">${fmtStat(e.time, (x) => fmtDur(x))}</td></tr>`; }).join('') ||
+      '<tr class="empty-row"><td colspan="8">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
 
   const groups = {};
   for (const r of rows) (groups[`${r.provider}|${r.model}|${r.effort}|${r.mode}`] ||= []).push(r);
@@ -1139,7 +1142,7 @@ function route() {
   config = await api('/api/config');
   config.quota ||= {};
   config.prompts = await api('/api/prompts');
-  ['promptLib', 'permissions', 'schedule', 'hProvider', 'hPrompt', 'hPeriod', 'previewView'].forEach((id) => enhanceSelect($('#' + id)));
+  ['promptLib', 'permissions', 'schedule', 'hProvider', 'hPrompt', 'hCategory', 'hPeriod', 'hRankBy', 'previewView'].forEach((id) => enhanceSelect($('#' + id)));
   renderPromptLib();
   $('#promptLib').onchange = (e) => selectLibPrompt(e.target.value);
   $('#prompt').addEventListener('input', updatePromptLibInfo);

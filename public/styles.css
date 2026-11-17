@@ -210,6 +210,9 @@ tbody tr:hover td { background: var(--elevated); }
 th.r, td.r { text-align: right; }
 td.r, td .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 td.strong { color: var(--text); font-size: var(--body-size); }
+/* Segunda linha numa célula (modo, aviso do ranking): 20 + 16 + 2×4 = 44px, dentro dos 36–52px do DNA, no lugar de uma coluna própria. */
+td.has-note { padding-block: var(--s1); }
+.cell-note { display: block; font-size: var(--caption-size); line-height: var(--caption-lh); }
 .empty-row td { color: var(--text-muted); }
 
 /* ---------- status: só texto ---------- */
