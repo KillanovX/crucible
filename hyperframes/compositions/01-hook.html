@@ -1,0 +1,202 @@
+<template>
+  <style>
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 400;
+      src: url('assets/fonts/geist-400.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 500;
+      src: url('assets/fonts/geist-500.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 600;
+      src: url('assets/fonts/geist-600.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist Mono';
+      font-style: normal;
+      font-weight: 400;
+      src: url('assets/fonts/geist-mono-400.woff2') format('woff2');
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: 'Geist', sans-serif;
+      color: #ededed;
+    }
+    #s1-stage {
+      position: absolute;
+      left: 128px;
+      top: 704px;
+      width: 644px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+    #s1-headline {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .s1-line-wrap {
+      overflow: hidden;
+      padding-bottom: 10px;
+      margin-bottom: -10px;
+    }
+    .s1-line {
+      display: block;
+      font-size: 64px;
+      line-height: 76px;
+      font-weight: 600;
+      letter-spacing: -0.035em;
+      color: #ededed;
+    }
+    .s1-line-muted {
+      color: #a3a3a3;
+    }
+    #s1-prompt-panel {
+      background: rgba(15, 15, 15, 0.92);
+      border: 1px solid #262626;
+      border-radius: 12px;
+      padding: 24px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    #s1-prompt-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 28px;
+      line-height: 32px;
+      font-weight: 500;
+      color: #a3a3a3;
+    }
+    #s1-prompt-meta {
+      font-family: 'Geist Mono', monospace;
+      font-size: 28px;
+      color: #858585;
+    }
+    #s1-prompt-text {
+      font-size: 30px;
+      line-height: 42px;
+      font-weight: 400;
+      color: #ededed;
+      min-height: 84px;
+    }
+    #s1-caret {
+      display: inline-block;
+      width: 3px;
+      height: 30px;
+      background: #ededed;
+      vertical-align: -4px;
+      margin-left: 4px;
+    }
+  </style>
+
+  <div id="root" data-composition-id="hook" data-width="1080" data-height="1920">
+    <div id="s1-stage" class="clip" data-start="0" data-duration="3" data-track-index="0">
+      <div id="s1-headline">
+        <div class="s1-line-wrap">
+          <span id="s1-l1" class="s1-line">Mesmo prompt.</span>
+        </div>
+        <div class="s1-line-wrap">
+          <span id="s1-l2" class="s1-line s1-line-muted">Qual modelo entrega</span>
+        </div>
+        <div class="s1-line-wrap">
+          <span id="s1-l3" class="s1-line">melhor?</span>
+        </div>
+      </div>
+
+      <div id="s1-prompt-panel">
+        <div id="s1-prompt-head">
+          <span>Prompt</span>
+          <span id="s1-prompt-meta">3 modelos</span>
+        </div>
+        <p id="s1-prompt-text">
+          <span id="s1-typed"></span><span id="s1-caret"></span>
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const fullPrompt = 'Landing page para cafeteria artesanal Grão Norte.';
+      const typedEl = document.getElementById('s1-typed');
+      const state = { chars: 0 };
+
+      const tl = gsap.timeline({ paused: true });
+
+      // Frame 0 is ALREADY strong & readable (no black frame!)
+      tl.fromTo(
+        '#s1-l1',
+        { opacity: 1, y: 0 },
+        { opacity: 1, y: 0, duration: 0.01 },
+        0,
+      );
+      tl.fromTo(
+        '#s1-l2',
+        { opacity: 0.92, y: 14 },
+        { opacity: 1, y: 0, duration: 0.35, ease: 'power3.out' },
+        0,
+      );
+      tl.fromTo(
+        '#s1-l3',
+        { opacity: 0.92, y: 20 },
+        { opacity: 1, y: 0, duration: 0.42, ease: 'power3.out' },
+        0.06,
+      );
+
+      // Prompt panel rises cleanly under the headline
+      tl.fromTo(
+        '#s1-prompt-panel',
+        { opacity: 0, y: 28 },
+        { opacity: 1, y: 0, duration: 0.48, ease: 'power3.out' },
+        0.55,
+      );
+
+      // Deterministic typing progression from 0.85s to 2.15s
+      tl.fromTo(
+        state,
+        { chars: 0 },
+        {
+          chars: fullPrompt.length,
+          duration: 1.3,
+          ease: 'none',
+          onUpdate: () => {
+            typedEl.textContent = fullPrompt.slice(0, Math.round(state.chars));
+          },
+        },
+        0.85,
+      );
+
+      // Subtle finite caret blink (no repeat: -1)
+      tl.fromTo('#s1-caret', { opacity: 1 }, { opacity: 0, duration: 0.25, repeat: 4, yoyo: true, ease: 'steps(1)' }, 0.9);
+
+      // Clean exit synced with 3D camera dive (2.45s -> 2.92s)
+      tl.fromTo(
+        '#s1-headline',
+        { opacity: 1, y: 0 },
+        { opacity: 0, y: -32, duration: 0.42, ease: 'power3.in', immediateRender: false },
+        2.45,
+      );
+      tl.fromTo(
+        '#s1-prompt-panel',
+        { opacity: 1, y: 0, scale: 1 },
+        { opacity: 0, y: -18, scale: 0.96, duration: 0.42, ease: 'power3.in', immediateRender: false },
+        2.48,
+      );
+
+      window.__timelines = window.__timelines || {};
+      window.__timelines['hook'] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

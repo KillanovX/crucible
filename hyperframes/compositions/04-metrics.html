@@ -1,0 +1,289 @@
+<template>
+  <style>
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 400;
+      src: url('assets/fonts/geist-400.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 500;
+      src: url('assets/fonts/geist-500.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 600;
+      src: url('assets/fonts/geist-600.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist Mono';
+      font-style: normal;
+      font-weight: 400;
+      src: url('assets/fonts/geist-mono-400.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist Mono';
+      font-style: normal;
+      font-weight: 500;
+      src: url('assets/fonts/geist-mono-500.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist Mono';
+      font-style: normal;
+      font-weight: 600;
+      src: url('assets/fonts/geist-mono-600.woff2') format('woff2');
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: 'Geist', sans-serif;
+      color: #ededed;
+    }
+    #s4-wrap {
+      position: absolute;
+      left: 128px;
+      top: 304px;
+      width: 644px;
+      display: flex;
+      flex-direction: column;
+      gap: 36px;
+    }
+    #s4-head {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #s4-title {
+      font-size: 56px;
+      line-height: 64px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      color: #ededed;
+    }
+    #s4-sub {
+      font-size: 28px;
+      line-height: 36px;
+      color: #a3a3a3;
+    }
+    /* DNA rule 1.2: Metrics without boxes — label / big mono value / 1 line context */
+    #s4-metrics-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      row-gap: 44px;
+      column-gap: 36px;
+      padding: 12px 0;
+    }
+    .s4-metric {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .s4-label {
+      font-size: 28px;
+      line-height: 32px;
+      font-weight: 500;
+      color: #a3a3a3;
+    }
+    .s4-val {
+      font-family: 'Geist Mono', monospace;
+      font-size: 52px;
+      line-height: 60px;
+      font-weight: 500;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      color: #ededed;
+    }
+    .s4-ctx {
+      font-size: 28px;
+      line-height: 34px;
+      color: #858585;
+    }
+    #s4-val-checks {
+      color: #ededed;
+    }
+    /* Single bordered summary panel (DNA: max 1 container level) */
+    #s4-table-panel {
+      background: rgba(15, 15, 15, 0.94);
+      border: 1px solid #262626;
+      border-radius: 12px;
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .s4-trow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 28px;
+      line-height: 36px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #262626;
+    }
+    .s4-trow:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+    .s4-tname {
+      color: #ededed;
+      font-weight: 500;
+    }
+    .s4-tnum {
+      font-family: 'Geist Mono', monospace;
+      color: #a3a3a3;
+      font-variant-numeric: tabular-nums;
+    }
+    .s4-tok {
+      font-family: 'Geist Mono', monospace;
+      color: #3dd68c;
+      font-weight: 500;
+    }
+  </style>
+
+  <div id="root" data-composition-id="metrics" data-width="1080" data-height="1920">
+    <div id="s4-wrap" class="clip" data-start="0" data-duration="4" data-track-index="0">
+      <div id="s4-head">
+        <h2 id="s4-title">Meça cada número.</h2>
+        <p id="s4-sub">Tokens, custo, cota e testes automáticos.</p>
+      </div>
+
+      <div id="s4-metrics-grid">
+        <div id="s4-m1" class="s4-metric">
+          <span class="s4-label">Tokens</span>
+          <span id="s4-val-tokens" class="s4-val">0,00M</span>
+          <span class="s4-ctx">entrada e saída</span>
+        </div>
+
+        <div id="s4-m2" class="s4-metric">
+          <span class="s4-label">Custo</span>
+          <span id="s4-val-cost" class="s4-val">$0,00</span>
+          <span class="s4-ctx">equivalente API</span>
+        </div>
+
+        <div id="s4-m3" class="s4-metric">
+          <span class="s4-label">Cota 5h</span>
+          <span id="s4-val-quota" class="s4-val">34 &gt; 34%</span>
+          <span id="s4-ctx-quota" class="s4-ctx">+0 pp</span>
+        </div>
+
+        <div id="s4-m4" class="s4-metric">
+          <span class="s4-label">Verificação</span>
+          <span id="s4-val-checks" class="s4-val">0/12</span>
+          <span id="s4-ctx-checks" class="s4-ctx">em execução</span>
+        </div>
+      </div>
+
+      <div id="s4-table-panel">
+        <div class="s4-trow">
+          <span class="s4-tname">Claude Opus 5.5</span>
+          <span class="s4-tok">12/12 ok</span>
+        </div>
+        <div class="s4-trow">
+          <span class="s4-tname">Gemini 4 Hydrogen</span>
+          <span class="s4-tnum">11/12 · 14,2s</span>
+        </div>
+        <div class="s4-trow">
+          <span class="s4-tname">GPT-5 Codex</span>
+          <span class="s4-tnum">10/12 · 21,7s</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const elTokens = document.getElementById('s4-val-tokens');
+      const elCost = document.getElementById('s4-val-cost');
+      const elQuota = document.getElementById('s4-val-quota');
+      const elQuotaCtx = document.getElementById('s4-ctx-quota');
+      const elChecks = document.getElementById('s4-val-checks');
+      const elChecksCtx = document.getElementById('s4-ctx-checks');
+
+      const nums = { tokens: 0, cost: 0, quota: 34, checks: 0 };
+      const tl = gsap.timeline({ paused: true });
+
+      tl.fromTo('#s4-head', { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.36, ease: 'power3.out' }, 0);
+      tl.fromTo('#s4-m1', { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.36, ease: 'power3.out' }, 0.14);
+      tl.fromTo('#s4-m2', { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.36, ease: 'power3.out' }, 0.24);
+      tl.fromTo('#s4-m3', { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.36, ease: 'power3.out' }, 0.34);
+      tl.fromTo('#s4-m4', { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.36, ease: 'power3.out' }, 0.44);
+      tl.fromTo('#s4-table-panel', { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.42, ease: 'power3.out' }, 0.85);
+
+      // Monospace counter animations with comma decimal (DNA 1.9)
+      tl.fromTo(
+        nums,
+        { tokens: 0 },
+        {
+          tokens: 1.24,
+          duration: 1.35,
+          ease: 'power2.out',
+          onUpdate: () => {
+            elTokens.textContent = `${nums.tokens.toFixed(2).replace('.', ',')}M`;
+          },
+        },
+        0.30,
+      );
+
+      tl.fromTo(
+        nums,
+        { cost: 0 },
+        {
+          cost: 0.84,
+          duration: 1.35,
+          ease: 'power2.out',
+          onUpdate: () => {
+            elCost.textContent = `$${nums.cost.toFixed(2).replace('.', ',')}`;
+          },
+        },
+        0.40,
+      );
+
+      tl.fromTo(
+        nums,
+        { quota: 34 },
+        {
+          quota: 41,
+          duration: 1.35,
+          ease: 'power2.out',
+          onUpdate: () => {
+            const q = Math.round(nums.quota);
+            elQuota.textContent = `34 > ${q}%`;
+            elQuotaCtx.textContent = `+${q - 34} pp`;
+          },
+        },
+        0.50,
+      );
+
+      // Checks hit 12/12 right at 2.15s local (14.65s global -> synced with chime & 3D emerald glint)
+      tl.fromTo(
+        nums,
+        { checks: 0 },
+        {
+          checks: 12,
+          duration: 1.55,
+          ease: 'power2.inOut',
+          onUpdate: () => {
+            const c = Math.round(nums.checks);
+            elChecks.textContent = c >= 12 ? '12/12' : `${c}/12`;
+            elChecks.style.color = c >= 12 ? '#3dd68c' : '#ededed';
+            elChecksCtx.textContent = c >= 12 ? 'todos aprovados' : 'verificando';
+            elChecksCtx.style.color = c >= 12 ? '#3dd68c' : '#858585';
+          },
+        },
+        0.60,
+      );
+
+      // Clean exit before 4.0s
+      tl.fromTo('#s4-head', { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.34, ease: 'power3.in', immediateRender: false }, 3.55);
+      tl.fromTo('#s4-metrics-grid', { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.36, ease: 'power3.in', immediateRender: false }, 3.58);
+      tl.fromTo('#s4-table-panel', { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.36, ease: 'power3.in', immediateRender: false }, 3.60);
+
+      window.__timelines = window.__timelines || {};
+      window.__timelines['metrics'] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

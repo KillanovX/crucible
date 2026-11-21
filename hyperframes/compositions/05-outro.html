@@ -1,0 +1,137 @@
+<template>
+  <style>
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 400;
+      src: url('assets/fonts/geist-400.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 500;
+      src: url('assets/fonts/geist-500.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 600;
+      src: url('assets/fonts/geist-600.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist Mono';
+      font-style: normal;
+      font-weight: 500;
+      src: url('assets/fonts/geist-mono-500.woff2') format('woff2');
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: 'Geist', sans-serif;
+      color: #ededed;
+    }
+    /* Upper area (y: 250..690) left open for the 3D Extruded Monolith Hero in Three.js */
+    #s5-wrap {
+      position: absolute;
+      left: 128px;
+      top: 756px;
+      width: 644px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    #s5-brand-row {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    #s5-mark {
+      width: 56px;
+      height: 56px;
+      flex-shrink: 0;
+      fill: #ededed;
+    }
+    #s5-wordmark {
+      font-size: 76px;
+      line-height: 80px;
+      font-weight: 600;
+      letter-spacing: -0.04em;
+      color: #ededed;
+    }
+    #s5-tagline {
+      font-size: 36px;
+      line-height: 46px;
+      font-weight: 400;
+      color: #a3a3a3;
+      letter-spacing: -0.015em;
+    }
+    #s5-cta-box {
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding: 20px 26px;
+      background: #ededed;
+      color: #0a0a0a;
+      border-radius: 10px;
+      width: 100%;
+    }
+    #s5-cta-cmd {
+      font-family: 'Geist Mono', monospace;
+      font-size: 32px;
+      line-height: 36px;
+      font-weight: 500;
+      letter-spacing: -0.02em;
+    }
+    #s5-cta-hint {
+      font-size: 28px;
+      line-height: 32px;
+      font-weight: 500;
+      color: #474747;
+    }
+    #s5-foot {
+      font-size: 28px;
+      line-height: 36px;
+      color: #858585;
+    }
+  </style>
+
+  <div id="root" data-composition-id="outro" data-width="1080" data-height="1920">
+    <div id="s5-wrap" class="clip" data-start="0" data-duration="3.5" data-track-index="0">
+      <div id="s5-brand-row">
+        <svg id="s5-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M4 5L10 11V27H4V5ZM13 14L16 17L19 14V27H13V14ZM22 11L28 5V27H22V11Z" />
+        </svg>
+        <h1 id="s5-wordmark">ModelMark</h1>
+      </div>
+
+      <p id="s5-tagline">Mesmo prompt. Vários modelos. Lado a lado.</p>
+
+      <div id="s5-cta-box">
+        <span id="s5-cta-cmd" data-var-text="ctaCommand">node server.js</span>
+        <span id="s5-cta-hint">Local</span>
+      </div>
+
+      <p id="s5-foot">Sem dependências · Compartilhe por link</p>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+
+      // Wordmark lands cleanly as the 3D monolith locks into place
+      tl.fromTo('#s5-brand-row', { opacity: 0, y: 28 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out' }, 0.24);
+      tl.fromTo('#s5-tagline', { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.42, ease: 'power3.out' }, 0.50);
+
+      // CTA command box + footer land early enough to hold > 2.2s cleanly
+      tl.fromTo('#s5-cta-box', { opacity: 0, y: 24, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.40, ease: 'power3.out' }, 0.80);
+      tl.fromTo('#s5-foot', { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.36, ease: 'power3.out' }, 1.00);
+
+      // Hold strong until end (3.5s)
+      window.__timelines = window.__timelines || {};
+      window.__timelines['outro'] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

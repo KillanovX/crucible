@@ -1,0 +1,328 @@
+<template>
+  <style>
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 400;
+      src: url('assets/fonts/geist-400.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 500;
+      src: url('assets/fonts/geist-500.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 600;
+      src: url('assets/fonts/geist-600.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist Mono';
+      font-style: normal;
+      font-weight: 400;
+      src: url('assets/fonts/geist-mono-400.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist Mono';
+      font-style: normal;
+      font-weight: 500;
+      src: url('assets/fonts/geist-mono-500.woff2') format('woff2');
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: 'Geist', sans-serif;
+      color: #ededed;
+    }
+    #s3-wrap {
+      position: absolute;
+      left: 128px;
+      top: 304px;
+      width: 644px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+    #s3-head {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #s3-title {
+      font-size: 56px;
+      line-height: 64px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      color: #ededed;
+    }
+    #s3-sub {
+      font-size: 28px;
+      line-height: 36px;
+      color: #a3a3a3;
+    }
+    #s3-toggle-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 24px;
+      background: rgba(15, 15, 15, 0.95);
+      border: 1px solid #262626;
+      border-radius: 12px;
+    }
+    #s3-check-row {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    #s3-checkbox {
+      width: 32px;
+      height: 32px;
+      border-radius: 6px;
+      border: 2px solid #666666;
+      background: #1a1a1a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #s3-check-mark {
+      opacity: 0;
+    }
+    #s3-toggle-label {
+      font-size: 30px;
+      line-height: 36px;
+      font-weight: 500;
+      color: #ededed;
+    }
+    #s3-toggle-state {
+      font-family: 'Geist Mono', monospace;
+      font-size: 28px;
+      color: #858585;
+    }
+    #s3-previews {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .s3-pcard {
+      background: rgba(15, 15, 15, 0.95);
+      border: 1px solid #262626;
+      border-radius: 12px;
+      padding: 20px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .s3-pinfo {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+    .s3-pname {
+      font-size: 32px;
+      line-height: 38px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: #ededed;
+    }
+    .s3-pmeta {
+      font-size: 28px;
+      line-height: 34px;
+      color: #a3a3a3;
+    }
+    /* Minimal architectural wireframe thumbnail representing each generated page */
+    .s3-thumb {
+      width: 148px;
+      height: 100px;
+      flex-shrink: 0;
+      border-radius: 6px;
+      border: 1px solid #2a2a2a;
+      background: #141416;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .s3-th-bar {
+      height: 8px;
+      background: #ededed;
+      border-radius: 2px;
+    }
+    .s3-th-sub {
+      height: 6px;
+      background: #525252;
+      border-radius: 2px;
+    }
+    .s3-th-grid {
+      display: flex;
+      gap: 6px;
+      flex: 1;
+      margin-top: 2px;
+    }
+    .s3-th-box {
+      flex: 1;
+      background: #1f1f22;
+      border: 1px solid #2e2e32;
+      border-radius: 3px;
+    }
+    #s3-note {
+      font-size: 28px;
+      line-height: 36px;
+      color: #a3a3a3;
+    }
+    #s3-cursor {
+      position: absolute;
+      left: 144px;
+      top: 472px;
+      width: 52px;
+      height: 52px;
+      z-index: 20;
+      pointer-events: none;
+    }
+  </style>
+
+  <div id="root" data-composition-id="blind" data-width="1080" data-height="1920">
+    <div id="s3-wrap" class="clip" data-start="0" data-duration="5" data-track-index="0">
+      <div id="s3-head">
+        <h2 id="s3-title">Avalie sem viés.</h2>
+        <p id="s3-sub">Previews lado a lado em tempo real.</p>
+      </div>
+
+      <div id="s3-toggle-bar">
+        <div id="s3-check-row">
+          <div id="s3-checkbox">
+            <svg id="s3-check-mark" viewBox="0 0 16 16" width="22" height="22" fill="none" stroke="#0A0A0A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3.5 8.5L6.5 11.5L12.5 4.5" />
+            </svg>
+          </div>
+          <span id="s3-toggle-label">Avaliação às cegas</span>
+        </div>
+        <span id="s3-toggle-state">Off</span>
+      </div>
+
+      <div id="s3-previews">
+        <div id="s3-p1" class="s3-pcard">
+          <div class="s3-pinfo">
+            <span id="s3-n1" class="s3-pname">Claude Code · Opus 5.5</span>
+            <span id="s3-m1" class="s3-pmeta">Preview web pronto</span>
+          </div>
+          <div class="s3-thumb" data-layout-ignore>
+            <div class="s3-th-bar" style="width: 68%"></div>
+            <div class="s3-th-sub" style="width: 48%"></div>
+            <div class="s3-th-grid">
+              <div class="s3-th-box"></div>
+              <div class="s3-th-box"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="s3-p2" class="s3-pcard">
+          <div class="s3-pinfo">
+            <span id="s3-n2" class="s3-pname">Antigravity · Gemini 4</span>
+            <span id="s3-m2" class="s3-pmeta">Preview web pronto</span>
+          </div>
+          <div class="s3-thumb" data-layout-ignore>
+            <div class="s3-th-bar" style="width: 52%"></div>
+            <div class="s3-th-sub" style="width: 74%"></div>
+            <div class="s3-th-grid">
+              <div class="s3-th-box"></div>
+              <div class="s3-th-box"></div>
+              <div class="s3-th-box"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="s3-p3" class="s3-pcard">
+          <div class="s3-pinfo">
+            <span id="s3-n3" class="s3-pname">Codex CLI · GPT-5</span>
+            <span id="s3-m3" class="s3-pmeta">Preview web pronto</span>
+          </div>
+          <div class="s3-thumb" data-layout-ignore>
+            <div class="s3-th-bar" style="width: 82%"></div>
+            <div class="s3-th-sub" style="width: 38%"></div>
+            <div class="s3-th-grid">
+              <div class="s3-th-box"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <p id="s3-note">Ordem sorteada. Nomes ocultos.</p>
+    </div>
+
+    <div id="s3-cursor" class="clip" data-start="0" data-duration="5" data-track-index="1" data-layout-ignore>
+      <svg viewBox="0 0 36 36" width="52" height="52" fill="none">
+        <path d="M7 4L29 16.5L18.5 19.5L14 29.5L7 4Z" fill="#EDEDED" stroke="#0A0A0A" stroke-width="2.2" stroke-linejoin="round" />
+      </svg>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const n1 = document.getElementById('s3-n1');
+      const n2 = document.getElementById('s3-n2');
+      const n3 = document.getElementById('s3-n3');
+      const m1 = document.getElementById('s3-m1');
+      const m2 = document.getElementById('s3-m2');
+      const m3 = document.getElementById('s3-m3');
+      const st = document.getElementById('s3-toggle-state');
+
+      const blindProxy = { v: 0 };
+      function applyBlind(v) {
+        const on = v >= 0.5;
+        st.textContent = on ? 'On' : 'Off';
+        st.style.color = on ? '#ededed' : '#858585';
+        n1.textContent = on ? 'Modelo B' : 'Claude Code · Opus 5.5';
+        n2.textContent = on ? 'Modelo A' : 'Antigravity · Gemini 4';
+        n3.textContent = on ? 'Modelo C' : 'Codex CLI · GPT-5';
+        m1.textContent = on ? 'Identidade oculta' : 'Preview web pronto';
+        m2.textContent = on ? 'Identidade oculta' : 'Preview web pronto';
+        m3.textContent = on ? 'Identidade oculta' : 'Preview web pronto';
+      }
+
+      const tl = gsap.timeline({ paused: true });
+
+      tl.fromTo('#s3-head', { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.36, ease: 'power3.out' }, 0);
+      tl.fromTo('#s3-toggle-bar', { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.36, ease: 'power3.out' }, 0.14);
+      tl.fromTo('#s3-p1', { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.36, ease: 'power3.out' }, 0.24);
+      tl.fromTo('#s3-p2', { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.36, ease: 'power3.out' }, 0.36);
+      tl.fromTo('#s3-p3', { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.36, ease: 'power3.out' }, 0.48);
+
+      // Cursor arrives to click "Avaliação às cegas" at t_local = 1.80s (9.30s global)
+      tl.fromTo('#s3-cursor', { opacity: 0, x: 260, y: 140 }, { opacity: 1, x: 18, y: 6, duration: 0.52, ease: 'power3.out' }, 1.24);
+      tl.fromTo('#s3-checkbox', { backgroundColor: '#1a1a1a', borderColor: '#666666' }, { backgroundColor: '#ededed', borderColor: '#ededed', duration: 0.14, ease: 'power2.out' }, 1.80);
+      tl.fromTo('#s3-check-mark', { opacity: 0, scale: 0.5 }, { opacity: 1, scale: 1, duration: 0.16, ease: 'power3.out' }, 1.82);
+      tl.fromTo('#s3-toggle-bar', { borderColor: '#262626' }, { borderColor: '#666666', duration: 0.2, ease: 'power2.out', immediateRender: false }, 1.80);
+      tl.fromTo('#s3-cursor', { opacity: 1, x: 18, y: 6 }, { opacity: 0, x: 120, y: 70, duration: 0.3, ease: 'power2.in', immediateRender: false }, 2.02);
+
+      // Deterministic blind-mode flip & visual shuffle pulse
+      tl.fromTo(
+        blindProxy,
+        { v: 0 },
+        { v: 1, duration: 0.08, ease: 'none', onUpdate: () => applyBlind(blindProxy.v) },
+        1.88,
+      );
+
+      tl.fromTo('#s3-p1', { x: 0, borderColor: '#262626' }, { x: 14, borderColor: '#525252', duration: 0.16, yoyo: true, repeat: 1, ease: 'power2.inOut', immediateRender: false }, 1.92);
+      tl.fromTo('#s3-p2', { x: 0, borderColor: '#262626' }, { x: -14, borderColor: '#ededed', duration: 0.18, yoyo: true, repeat: 1, ease: 'power2.inOut', immediateRender: false }, 2.04);
+      tl.fromTo('#s3-p3', { x: 0, borderColor: '#262626' }, { x: 14, borderColor: '#525252', duration: 0.16, yoyo: true, repeat: 1, ease: 'power2.inOut', immediateRender: false }, 2.16);
+
+      // Explanatory note fades in after flip
+      tl.fromTo('#s3-note', { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.36, ease: 'power3.out' }, 2.25);
+
+      // Clean exit before 5.0s
+      tl.fromTo('#s3-head', { opacity: 1, y: 0 }, { opacity: 0, y: -22, duration: 0.34, ease: 'power3.in', immediateRender: false }, 4.56);
+      tl.fromTo('#s3-toggle-bar', { opacity: 1, y: 0 }, { opacity: 0, y: -20, duration: 0.34, ease: 'power3.in', immediateRender: false }, 4.58);
+      tl.fromTo('#s3-previews', { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.36, ease: 'power3.in', immediateRender: false }, 4.60);
+      tl.fromTo('#s3-note', { opacity: 1 }, { opacity: 0, duration: 0.3, ease: 'power2.in', immediateRender: false }, 4.60);
+
+      applyBlind(0);
+      window.__timelines = window.__timelines || {};
+      window.__timelines['blind'] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

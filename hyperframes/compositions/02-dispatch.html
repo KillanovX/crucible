@@ -1,0 +1,249 @@
+<template>
+  <style>
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 400;
+      src: url('assets/fonts/geist-400.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 500;
+      src: url('assets/fonts/geist-500.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist';
+      font-style: normal;
+      font-weight: 600;
+      src: url('assets/fonts/geist-600.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist Mono';
+      font-style: normal;
+      font-weight: 400;
+      src: url('assets/fonts/geist-mono-400.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Geist Mono';
+      font-style: normal;
+      font-weight: 500;
+      src: url('assets/fonts/geist-mono-500.woff2') format('woff2');
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: 'Geist', sans-serif;
+      color: #ededed;
+    }
+    #s2-wrap {
+      position: absolute;
+      left: 128px;
+      top: 304px;
+      width: 644px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    #s2-head {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #s2-title {
+      font-size: 56px;
+      line-height: 64px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      color: #ededed;
+    }
+    #s2-sub {
+      font-size: 28px;
+      line-height: 36px;
+      font-weight: 400;
+      color: #a3a3a3;
+    }
+    #s2-action-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 24px;
+      background: rgba(15, 15, 15, 0.94);
+      border: 1px solid #262626;
+      border-radius: 12px;
+    }
+    #s2-action-label {
+      font-size: 28px;
+      line-height: 36px;
+      font-weight: 500;
+      color: #a3a3a3;
+    }
+    #s2-run-btn {
+      padding: 14px 26px;
+      border-radius: 8px;
+      background: #ededed;
+      color: #0a0a0a;
+      font-size: 28px;
+      line-height: 32px;
+      font-weight: 600;
+    }
+    #s2-cards {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .s2-card {
+      background: rgba(15, 15, 15, 0.94);
+      border: 1px solid #262626;
+      border-radius: 12px;
+      padding: 22px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .s2-card-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .s2-tool {
+      font-size: 32px;
+      line-height: 38px;
+      font-weight: 600;
+      color: #ededed;
+      letter-spacing: -0.015em;
+    }
+    .s2-status {
+      font-family: 'Geist Mono', monospace;
+      font-size: 28px;
+      line-height: 32px;
+      font-weight: 400;
+      color: #a3a3a3;
+    }
+    .s2-model {
+      font-size: 28px;
+      line-height: 34px;
+      font-weight: 400;
+      color: #a3a3a3;
+    }
+    .s2-track {
+      width: 100%;
+      height: 4px;
+      background: #262626;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .s2-fill {
+      width: 100%;
+      height: 100%;
+      background: #ededed;
+      transform-origin: left center;
+    }
+    #s2-cursor {
+      position: absolute;
+      left: 560px;
+      top: 470px;
+      width: 52px;
+      height: 52px;
+      z-index: 20;
+      pointer-events: none;
+    }
+  </style>
+
+  <div id="root" data-composition-id="dispatch" data-width="1080" data-height="1920">
+    <div id="s2-wrap" class="clip" data-start="0" data-duration="4.5" data-track-index="0">
+      <div id="s2-head">
+        <h2 id="s2-title">Dispare em paralelo.</h2>
+        <p id="s2-sub">Mesmas regras em cada pasta.</p>
+      </div>
+
+      <div id="s2-action-row">
+        <span id="s2-action-label">3 instâncias</span>
+        <div id="s2-run-btn">Rodar benchmark</div>
+      </div>
+
+      <div id="s2-cards">
+        <div id="s2-c1" class="s2-card">
+          <div class="s2-card-top">
+            <span class="s2-tool">Claude Code</span>
+            <span id="s2-st1" class="s2-status">Em curso</span>
+          </div>
+          <div class="s2-model">Opus 5.5 · Só o modelo</div>
+          <div class="s2-track"><div id="s2-bar1" class="s2-fill"></div></div>
+        </div>
+
+        <div id="s2-c2" class="s2-card">
+          <div class="s2-card-top">
+            <span class="s2-tool">Antigravity (agy)</span>
+            <span id="s2-st2" class="s2-status">Em curso</span>
+          </div>
+          <div class="s2-model">Gemini 4 Hydrogen · Local</div>
+          <div class="s2-track"><div id="s2-bar2" class="s2-fill"></div></div>
+        </div>
+
+        <div id="s2-c3" class="s2-card">
+          <div class="s2-card-top">
+            <span class="s2-tool">Codex CLI</span>
+            <span id="s2-st3" class="s2-status">Em curso</span>
+          </div>
+          <div class="s2-model">GPT-5 Codex · Local</div>
+          <div class="s2-track"><div id="s2-bar3" class="s2-fill"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="s2-cursor" class="clip" data-start="0" data-duration="4.5" data-track-index="1" data-layout-ignore>
+      <svg viewBox="0 0 36 36" width="52" height="52" fill="none">
+        <path d="M7 4L29 16.5L18.5 19.5L14 29.5L7 4Z" fill="#EDEDED" stroke="#0A0A0A" stroke-width="2.2" stroke-linejoin="round" />
+      </svg>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const st1 = document.getElementById('s2-st1');
+      const st2 = document.getElementById('s2-st2');
+      const st3 = document.getElementById('s2-st3');
+      const p = { a: 0, b: 0, c: 0 };
+
+      const fmtSec = (v, doneLabel) => (v >= 0.995 ? doneLabel : `${(v * 18.4).toFixed(1).replace('.', ',')}s`);
+
+      const tl = gsap.timeline({ paused: true });
+
+      // Head + action bar enter immediately
+      tl.fromTo('#s2-head', { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.36, ease: 'power3.out' }, 0);
+      tl.fromTo('#s2-action-row', { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.36, ease: 'power3.out' }, 0.12);
+
+      // Cursor arrives at "Rodar benchmark" and clicks at 0.55s (3.55s global)
+      tl.fromTo('#s2-cursor', { opacity: 0, x: 180, y: 120 }, { opacity: 1, x: 20, y: -10, duration: 0.42, ease: 'power3.out' }, 0.1);
+      tl.fromTo('#s2-run-btn', { backgroundColor: '#ededed', scale: 1 }, { backgroundColor: '#b3b3b3', scale: 0.97, duration: 0.08, ease: 'power2.out' }, 0.54);
+      tl.fromTo('#s2-run-btn', { backgroundColor: '#b3b3b3', scale: 0.97 }, { backgroundColor: '#ededed', scale: 1, duration: 0.16, ease: 'power2.out', immediateRender: false }, 0.64);
+      tl.fromTo('#s2-cursor', { opacity: 1, x: 20, y: -10 }, { opacity: 0, x: 90, y: 50, duration: 0.28, ease: 'power2.in', immediateRender: false }, 0.78);
+
+      // 3 model cards launch staggered at 1.05s, 1.35s, 1.65s (4.05s, 4.35s, 4.65s global)
+      tl.fromTo('#s2-c1', { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.4, ease: 'power3.out' }, 1.02);
+      tl.fromTo('#s2-c2', { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.4, ease: 'power3.out' }, 1.32);
+      tl.fromTo('#s2-c3', { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.4, ease: 'power3.out' }, 1.62);
+
+      // 4px progress bars run deterministically
+      tl.fromTo('#s2-bar1', { scaleX: 0.04 }, { scaleX: 1, duration: 1.9, ease: 'power2.inOut' }, 1.15);
+      tl.fromTo('#s2-bar2', { scaleX: 0.04 }, { scaleX: 1, duration: 1.6, ease: 'power2.inOut' }, 1.42);
+      tl.fromTo('#s2-bar3', { scaleX: 0.04 }, { scaleX: 1, duration: 1.95, ease: 'power2.inOut' }, 1.72);
+
+      tl.fromTo(p, { a: 0 }, { a: 1, duration: 1.9, ease: 'none', onUpdate: () => { st1.textContent = fmtSec(p.a, '18,4s'); } }, 1.15);
+      tl.fromTo(p, { b: 0 }, { b: 1, duration: 1.6, ease: 'none', onUpdate: () => { st2.textContent = p.b >= 0.995 ? '14,2s' : `${(p.b * 14.2).toFixed(1).replace('.', ',')}s`; } }, 1.42);
+      tl.fromTo(p, { c: 0 }, { c: 1, duration: 1.95, ease: 'none', onUpdate: () => { st3.textContent = p.c >= 0.995 ? '21,7s' : `${(p.c * 21.7).toFixed(1).replace('.', ',')}s`; } }, 1.72);
+
+      // Clean exit before 4.5s
+      tl.fromTo('#s2-head', { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.34, ease: 'power3.in', immediateRender: false }, 4.08);
+      tl.fromTo('#s2-action-row', { opacity: 1, y: 0 }, { opacity: 0, y: -20, duration: 0.34, ease: 'power3.in', immediateRender: false }, 4.10);
+      tl.fromTo('#s2-cards', { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.36, ease: 'power3.in', immediateRender: false }, 4.12);
+
+      window.__timelines = window.__timelines || {};
+      window.__timelines['dispatch'] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>
