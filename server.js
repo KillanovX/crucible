@@ -41,8 +41,16 @@ const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 // ---------- providers ----------
 const dynamicModels = {};
 const providerStats = {};
+function cleanChildEnv() {
+  const env = { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' };
+  for (const k of Object.keys(env)) if (k.startsWith('ANTIGRAVITY_')) delete env[k];
+  return env;
+}
 const loadProviders = () => {
   const ps = readJson(path.join(ROOT, 'providers.json'));
+  if (ps.antigravity && dynamicModels.antigravity?.length) {
+    ps.antigravity = { ...ps.antigravity, models: dynamicModels.antigravity };
+  }
   if (ps.opencode && !ps.opencode.models?.length && dynamicModels.opencode?.length) {
     ps.opencode = { ...ps.opencode, models: dynamicModels.opencode };
   }
@@ -53,7 +61,27 @@ for (const [key, p] of Object.entries(loadProviders())) {
   execFile(IS_WIN ? 'where' : 'which', [p.command], { shell: IS_WIN }, (err) => {
     availability[key] = !err;
     if (!err && key === 'opencode') refreshOpenCodeCache();
-    if (!err && key === 'antigravity') refreshAgyQuota();
+    if (!err && key === 'antigravity') { refreshAgyQuota(); refreshAgyModels(); }
+  });
+}
+
+let agyModelsInFlight = false;
+let agyModelsAt = 0;
+function refreshAgyModels() {
+  if (agyModelsInFlight) return;
+  agyModelsInFlight = true;
+  exec('agy models', { timeout: 15000, windowsHide: true, env: cleanChildEnv() }, (err, stdout) => {
+    agyModelsInFlight = false;
+    if (err || !stdout) return;
+    const list = [];
+    const seen = new Set();
+    for (const raw of stdout.split(/\r?\n/)) {
+      const m = raw.trim().match(/^([a-z0-9._-]+)\t+(.+)$/i);
+      if (!m || seen.has(m[1])) continue;
+      seen.add(m[1]);
+      list.push({ id: m[1], label: m[2].trim() });
+    }
+    if (list.length) { dynamicModels.antigravity = list; agyModelsAt = Date.now(); }
   });
 }
 
@@ -61,7 +89,7 @@ let agyQuotaInFlight = false;
 function refreshAgyQuota(ctx = {}) {
   if (agyQuotaInFlight) return;
   agyQuotaInFlight = true;
-  exec('agy -p "/quota" --output-format json', { timeout: 25000, windowsHide: true }, (err, stdout) => {
+  exec('agy -p "/quota" --output-format json', { timeout: 25000, windowsHide: true, env: cleanChildEnv() }, (err, stdout) => {
     agyQuotaInFlight = false;
     if (err || !stdout) return;
     let data;
@@ -137,13 +165,15 @@ function buildArgs(p, inst, prompt, permissions, runDir = '') {
     const settingsObj = {};
     if (opts.fast) settingsObj.fastMode = true;
     const allPlugins = listClaudePlugins();
-    if (inst.mode === 'full' && Array.isArray(inst.plugins)) {
-      settingsObj.enabledPlugins = Object.fromEntries(allPlugins.map((pl) => [pl.id, inst.plugins.includes(pl.id)]));
+    const selectedPlugins = Array.isArray(inst.plugins) ? inst.plugins : [];
+    // Desativa explicitamente qualquer plugin instalado não escolhido nesta instância (inclui presets/padrões globais).
+    if (allPlugins.length) {
+      settingsObj.enabledPlugins = Object.fromEntries(allPlugins.map((pl) => [pl.id, selectedPlugins.includes(pl.id)]));
     }
     if (Object.keys(settingsObj).length) extra.push('--settings', JSON.stringify(settingsObj));
-    if (inst.mode !== 'full' && Array.isArray(inst.plugins) && inst.plugins.length) {
+    if (inst.mode !== 'full' && selectedPlugins.length) {
       const byId = new Map(allPlugins.map((pl) => [pl.id, pl]));
-      for (const pid of inst.plugins) { const pl = byId.get(pid); if (pl) extra.push('--plugin-dir', pl.installPath); }
+      for (const pid of selectedPlugins) { const pl = byId.get(pid); if (pl) extra.push('--plugin-dir', pl.installPath); }
     }
   } else if (inst.provider === 'antigravity') {
     if (opts.sandbox) extra.push('--sandbox');
@@ -161,11 +191,15 @@ function buildArgs(p, inst, prompt, permissions, runDir = '') {
 
   const out = [];
   let placedExtra = false;
+  const hasExplicitPlugins = inst.provider === 'claude' && Array.isArray(inst.plugins) && inst.plugins.length > 0;
   for (const a of p.args) {
     if (a === '{modelArgs}') { if (inst.model) out.push(...(p.modelArgs || []).map(fill)); }
     else if (a === '{effortArgs}') { if (inst.effort) out.push(...(p.effortArgs || []).map(fill)); }
     else if (a === '{permissionArgs}') out.push(...permArgs.map(fill));
-    else if (a === '{modeArgs}') out.push(...(p.modeArgs?.[inst.mode] || []).map(fill));
+    else if (a === '{modeArgs}') {
+      const mArgs = (p.modeArgs?.[inst.mode] || []).filter((x) => !(hasExplicitPlugins && inst.mode === 'pure' && x === '--disable-slash-commands'));
+      out.push(...mArgs.map(fill));
+    }
     else if (a === '{extraArgs}') { out.push(...extra); placedExtra = true; }
     else out.push(fill(a));
   }
@@ -538,11 +572,15 @@ async function createRun({ prompt, rules, instances, settings, promptId }) {
       ...(rawOpts.thinking ? { thinking: true } : {}),
       ...(typeof rawOpts.agent === 'string' && /^[a-zA-Z0-9._-]{1,40}$/.test(rawOpts.agent.trim()) ? { agent: rawOpts.agent.trim() } : {}),
     };
-    const plugins = i.provider === 'claude' && Array.isArray(i.plugins)
-      ? i.plugins.filter((pid) => installedPluginIds.has(pid))
+    const plugins = i.provider === 'claude'
+      ? (Array.isArray(i.plugins) ? i.plugins.filter((pid) => installedPluginIds.has(pid)) : [])
       : null;
     const optTag = ['fast', 'plan', 'sandbox', 'thinking'].filter((k) => options[k]).join('-');
-    const modeTag = mode === 'skills' ? `skills-${skills.map((x) => x.split('::')[1]).join('+')}` : mode;
+    const skTag = skills.map((x) => x.split('::')[1]).join('+');
+    const plTag = (plugins || []).map((x) => x.split('@')[0]).join('+');
+    const modeTag = mode === 'skills'
+      ? `skills-${skTag || (plTag ? 'plugins-' + plTag : 'empty')}`
+      : (plTag ? `${mode}-plugins-${plTag}` : mode);
     let iid = slug(`${i.provider}--${i.model || 'default'}--${i.effort || 'default'}--${modeTag}${optTag ? '--' + optTag : ''}`, 90);
     const base = iid;
     // `group` identifica a configuração (mesmo modelo/esforço/modo/skills); as repetições dividem o mesmo group.
@@ -665,7 +703,8 @@ function startInstance(run, inst, p, onDone = () => {}) {
   try {
     // shell:true é necessário para .cmd/.ps1 no Windows; nesses casos o prompt vai por stdin, nunca pela linha de comando.
     const spawnArgs = p.shell ? args.map((a) => (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a)) : args;
-    child = spawn(p.command, spawnArgs, { cwd: dir, shell: !!p.shell, windowsHide: true, detached: !IS_WIN, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
+    const childEnv = inst.provider === 'antigravity' ? cleanChildEnv() : { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' };
+    child = spawn(p.command, spawnArgs, { cwd: dir, shell: !!p.shell, windowsHide: true, detached: !IS_WIN, env: childEnv });
   } catch (e) {
     writeLog(`Falha ao iniciar: ${e.message}`);
     updateInst(run, inst, { status: 'error', endedAt: new Date().toISOString() });
@@ -820,7 +859,7 @@ function claudeStreamParser({ run, inst, writeLog, tracker, onText, markAsked })
       const leaks = inst.mode === 'full' ? [] : [
         ...loaded.mcp.map((n) => `MCP ${n}`),
         ...loaded.plugins.filter((n) => !allowedPlugins.has(String(n).split('@')[0])).map((n) => `plugin ${n}`),
-        ...loaded.skills.filter((n) => !allowedSkills.has(n)).map((n) => `skill ${n}`),
+        ...loaded.skills.filter((n) => !allowedSkills.has(n) && !allowedPlugins.has(String(n).split(':')[0])).map((n) => `skill ${n}`),
       ];
       const missing = [...allowedSkills].filter((n) => !loaded.skills.includes(n));
       if (missing.length) writeLog(`aviso: skill pedida não carregou: ${missing.join(', ')}`);
@@ -1268,6 +1307,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (p === '/api/config' && req.method === 'GET') {
+      if (availability.antigravity && Date.now() - agyModelsAt > 60000) refreshAgyModels();
       return send(res, 200, {
         providers: loadProviders(), availability, diagnostics: diagnostics(), skills: listSkills(), plugins: listClaudePlugins(),
         pricing: loadPricing(), types: TYPES, tools: toolAvailability,

@@ -260,25 +260,80 @@ function addInstanceRow(inst = {}) {
   prov.innerHTML = providerOptions(inst.provider || Object.keys(config.providers)[0]);
   node.dataset.skills = JSON.stringify(inst.skills || []);
   node._opts = { ...(inst.options || {}) };
-  node._plugins = Array.isArray(inst.plugins) ? [...inst.plugins] : null;
-  node._pluginsOpen = false;
+  node._plugins = Array.isArray(inst.plugins) ? [...inst.plugins] : [];
+  node._openPanel = null;
   $('#instances').appendChild(node);
   [prov, effort, mode].forEach(enhanceSelect);
   enhanceCombobox(model, () => (config.providers[prov.value].models || []).map((m) => ({ value: m.id, label: m.label })));
 
+  const CHEV_ICO = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';
+
+  const syncPickerBadges = () => {
+    const skCount = JSON.parse(node.dataset.skills || '[]').length;
+    const skTot = config.skills?.length || 0;
+    const skBtn = $('.inst-opts [data-opt="skills"]', node);
+    if (skBtn) {
+      skBtn.classList.toggle('has-count', skCount > 0);
+      skBtn.setAttribute('aria-expanded', String(node._openPanel === 'skills'));
+      const lbl = skBtn.querySelector('.opt-lbl');
+      if (lbl) lbl.textContent = `Skills (${skCount}/${skTot})`;
+    }
+    const plCount = node._plugins?.length || 0;
+    const plTot = config.plugins?.length || 0;
+    const plBtn = $('.inst-opts [data-opt="plugins"]', node);
+    if (plBtn) {
+      plBtn.classList.toggle('has-count', plCount > 0);
+      plBtn.setAttribute('aria-expanded', String(node._openPanel === 'plugins'));
+      const lbl = plBtn.querySelector('.opt-lbl');
+      if (lbl) lbl.textContent = `Plugins (${plCount}/${plTot})`;
+    }
+  };
+
   const renderPluginsPick = () => {
     const pick = $('.plugins-pick', node);
     const list = config.plugins || [];
-    const show = prov.value === 'claude' && node._pluginsOpen && list.length > 0;
+    const show = prov.value === 'claude' && node._openPanel === 'plugins' && list.length > 0;
     pick.classList.toggle('hidden', !show);
     if (!show) return;
-    const chosen = new Set(node._plugins ?? (mode.value === 'full' ? list.filter((pl) => pl.enabled).map((pl) => pl.id) : []));
-    pick.innerHTML = list.map((pl) => `<label class="check" title="${esc(pl.id)}"><input type="checkbox" data-pid="${esc(pl.id)}" ${chosen.has(pl.id) ? 'checked' : ''}>${esc(pl.name)} <small>${esc(pl.marketplace || pl.version)}</small></label>`).join('');
+    const chosen = new Set(node._plugins);
+    pick.innerHTML = list.map((pl) => `<label class="pick-row" title="${esc(pl.id)}">
+      <span class="pick-meta"><span class="pick-name">${esc(pl.name)}</span><span class="pick-src">${esc(pl.marketplace || pl.version)}</span></span>
+      <input type="checkbox" role="switch" class="switch switch-sm" data-pid="${esc(pl.id)}" ${chosen.has(pl.id) ? 'checked' : ''}>
+    </label>`).join('');
     pick.onchange = (e) => {
       if (!e.target.matches('input[data-pid]')) return;
       e.target.checked ? chosen.add(e.target.dataset.pid) : chosen.delete(e.target.dataset.pid);
       node._plugins = [...chosen];
-      renderInstOpts();
+      syncPickerBadges();
+      renderNeutrality();
+    };
+  };
+
+  const renderSkillDrawer = () => {
+    const pick = $('.skills-pick', node);
+    const show = mode.value !== 'full' && node._openPanel === 'skills';
+    pick.classList.toggle('hidden', !show);
+    if (!show) return;
+    const chosen = new Set(JSON.parse(node.dataset.skills || '[]'));
+    if (!config.skills.length) {
+      pick.innerHTML = '<span class="hint">Nenhuma skill encontrada. Coloque pastas com SKILL.md em ModelMark/skills.</span>';
+      return;
+    }
+    pick.innerHTML = config.skills.map((s) => `<label class="pick-row" title="${esc(s.description)}">
+      <span class="pick-meta"><span class="pick-name">${esc(s.name)}</span><span class="pick-src">${esc(s.source)}</span></span>
+      <input type="checkbox" role="switch" class="switch switch-sm" data-id="${esc(s.id)}" ${chosen.has(s.id) ? 'checked' : ''}>
+    </label>`).join('');
+    pick.onchange = (e) => {
+      if (!e.target.matches('input[data-id]')) return;
+      e.target.checked ? chosen.add(e.target.dataset.id) : chosen.delete(e.target.dataset.id);
+      node.dataset.skills = JSON.stringify([...chosen]);
+      if (chosen.size && mode.value === 'pure') {
+        mode.value = 'skills';
+        mode._mm?.sync();
+        syncIso();
+      }
+      syncPickerBadges();
+      renderNeutrality();
     };
   };
 
@@ -288,33 +343,44 @@ function addInstanceRow(inst = {}) {
     const o = node._opts;
     const chip = (key, label, pressed, warn = false, title = '') =>
       `<button type="button" class="opt-chip${warn ? ' is-warn' : ''}" data-opt="${key}" aria-pressed="${!!pressed}"${title ? ` title="${esc(title)}"` : ''}>${esc(label)}</button>`;
-    let html = '';
+    const picker = (key, label, open, count, title = '') =>
+      `<button type="button" class="opt-chip opt-picker${count > 0 ? ' has-count' : ''}" data-opt="${key}" aria-expanded="${!!open}"${title ? ` title="${esc(title)}"` : ''}><span class="opt-lbl">${esc(label)}</span>${CHEV_ICO}</button>`;
+    const parts = [];
+    const skCount = JSON.parse(node.dataset.skills || '[]').length;
+    const skTot = config.skills?.length || 0;
     if (pr === 'claude') {
       const isOpusPlan = model.value.trim() === 'opusplan';
       const plCount = config.plugins?.length || 0;
-      const activePl = node._plugins ? node._plugins.length : (mode.value === 'full' ? (config.plugins || []).filter((pl) => pl.enabled).length : 0);
-      html = [
+      const activePl = node._plugins?.length || 0;
+      parts.push(
         chip('fast', 'Fast', o.fast, false, 'Ativa fastMode (--settings)'),
         chip('opusplan', 'OpusPlan', isOpusPlan, false, 'Usa modelo opusplan (planeja Opus, executa Sonnet)'),
         chip('plan', 'Plan (só texto)', o.plan, true, 'Modo somente leitura: gera apenas plano sem editar arquivos'),
-        plCount ? chip('plugins', `Plugins (${activePl}/${plCount})`, node._pluginsOpen, false, 'Habilitar ou desabilitar plugins nesta instância') : '',
-      ].join('');
+      );
+      if (mode.value !== 'full' && skTot) parts.push(picker('skills', `Skills (${skCount}/${skTot})`, node._openPanel === 'skills', skCount, 'Selecionar skills desta instância'));
+      if (plCount) parts.push(picker('plugins', `Plugins (${activePl}/${plCount})`, node._openPanel === 'plugins', activePl, 'Todos desligados por padrão; ative apenas os desejados nesta instância'));
     } else if (pr === 'antigravity') {
       const cur = model.value.trim();
-      html = [
-        chip('orq-neon', 'Orq. Neon', cur === 'gemini-pro-orchestrator-neon', false, 'Orchestrator (Neon)'),
-        chip('orq-carbon', 'Orq. Carbon', cur === 'gemini-pro-orchestrator', false, 'Orchestrator (Carbon)'),
-        chip('orq-argon', 'Orq. Argon', cur === 'gemini-pro-orchestrator-argon', false, 'Orchestrator (Argon)'),
+      const modelIds = new Set((config.providers.antigravity?.models || []).map((m) => m.id));
+      if (modelIds.has('gemini-pro-orchestrator-neon')) parts.push(chip('orq-neon', 'Orq. Neon', cur === 'gemini-pro-orchestrator-neon', false, 'Orchestrator (Neon)'));
+      if (modelIds.has('gemini-pro-orchestrator')) parts.push(chip('orq-carbon', 'Orq. Carbon', cur === 'gemini-pro-orchestrator', false, 'Orchestrator (Carbon)'));
+      if (modelIds.has('gemini-pro-orchestrator-argon')) parts.push(chip('orq-argon', 'Orq. Argon', cur === 'gemini-pro-orchestrator-argon', false, 'Orchestrator (Argon)'));
+      parts.push(
         chip('sandbox', 'Sandbox', o.sandbox, false, 'Restringe terminal com --sandbox'),
         chip('plan', 'Plan (só texto)', o.plan, true, 'Modo somente leitura: gera apenas plano sem editar arquivos'),
-      ].join('');
+      );
+      if (mode.value !== 'full' && skTot) parts.push(picker('skills', `Skills (${skCount}/${skTot})`, node._openPanel === 'skills', skCount, 'Selecionar skills desta instância'));
     } else if (pr === 'opencode') {
-      html = [
+      parts.push(
         chip('thinking', 'Thinking', o.thinking, false, 'Exibe blocos de raciocínio (--thinking)'),
         `<input type="text" class="opt-agent" data-opt-agent value="${esc(o.agent || '')}" placeholder="Agent (opcional)" aria-label="Agent do OpenCode">`,
-      ].join('');
+      );
+      if (mode.value !== 'full' && skTot) parts.push(picker('skills', `Skills (${skCount}/${skTot})`, node._openPanel === 'skills', skCount, 'Selecionar skills desta instância'));
+    } else if (mode.value !== 'full' && skTot) {
+      parts.push(picker('skills', `Skills (${skCount}/${skTot})`, node._openPanel === 'skills', skCount, 'Selecionar skills desta instância'));
     }
-    box.innerHTML = html;
+    box.innerHTML = parts.join('');
+    renderSkillDrawer();
     renderPluginsPick();
   };
 
@@ -322,7 +388,13 @@ function addInstanceRow(inst = {}) {
     const b = e.target.closest('[data-opt]');
     if (!b) return;
     const k = b.dataset.opt;
-    if (k === 'plugins') { node._pluginsOpen = !node._pluginsOpen; renderInstOpts(); return; }
+    if (k === 'plugins' || k === 'skills') {
+      node._openPanel = node._openPanel === k ? null : k;
+      syncPickerBadges();
+      renderSkillDrawer();
+      renderPluginsPick();
+      return;
+    }
     if (k === 'opusplan') {
       if (model.value.trim() === 'opusplan') model.value = config.providers.claude.models?.[0]?.id || 'claude-opus-5-5';
       else model.value = 'opusplan';
@@ -340,6 +412,14 @@ function addInstanceRow(inst = {}) {
     if (e.target.matches('[data-opt-agent]')) node._opts.agent = e.target.value.trim();
   });
 
+  const syncIso = () => {
+    const p = config.providers[prov.value];
+    const iso = mode.value === 'full' ? 'none' : (p.isolation?.[mode.value] || 'partial');
+    const isoEl = $('.iso', node);
+    isoEl.className = `iso ${iso}`;
+    isoEl.textContent = iso === 'strict' ? 'Verificável' : iso === 'partial' ? 'Parcial' : 'Livre';
+    isoEl.title = iso === 'strict' ? 'Flags de isolamento aplicadas; o app confere na sessão o que de fato carregou' : iso === 'partial' ? 'Esta ferramenta não tem flags para bloquear contexto global' : 'Usa tudo que o usuário tem instalado';
+  };
   const refresh = () => {
     const p = config.providers[prov.value];
     model.value = p.models?.[0]?.id || '';
@@ -347,18 +427,13 @@ function addInstanceRow(inst = {}) {
       ? `<option value="">Padrão</option>` + p.efforts.map((e) => `<option>${e}</option>`).join('')
       : `<option value="">No modelo</option>`;
     effort.disabled = !p.efforts?.length;
-    if (prov.value !== 'claude') node._pluginsOpen = false;
+    if (prov.value !== 'claude' && node._openPanel === 'plugins') node._openPanel = null;
     refreshMode();
   };
   const refreshMode = () => {
     const p = config.providers[prov.value];
-    const iso = mode.value === 'full' ? 'none' : (p.isolation?.[mode.value] || 'partial');
-    const isoEl = $('.iso', node);
-    isoEl.className = `iso ${iso}`;
-    isoEl.textContent = iso === 'strict' ? 'Verificável' : iso === 'partial' ? 'Parcial' : 'Livre';
-    isoEl.title = iso === 'strict' ? 'Flags de isolamento aplicadas; o app confere na sessão o que de fato carregou' : iso === 'partial' ? 'Esta ferramenta não tem flags para bloquear contexto global' : 'Usa tudo que o usuário tem instalado';
-    $('.skills-pick', node).classList.toggle('hidden', mode.value !== 'skills');
-    if (mode.value === 'skills') renderSkillPick(node);
+    syncIso();
+    if (mode.value === 'full' && node._openPanel === 'skills') node._openPanel = null;
     renderInstOpts();
     const notes = [];
     if (config.availability[prov.value] === false) notes.push(`"${p.command}" não foi encontrado no PATH.`);
@@ -368,7 +443,8 @@ function addInstanceRow(inst = {}) {
   };
   prov.onchange = () => {
     node.dataset.skills = '[]';
-    node._plugins = null;
+    node._plugins = [];
+    node._openPanel = null;
     refresh();
   };
   mode.onchange = refreshMode;
@@ -380,18 +456,6 @@ function addInstanceRow(inst = {}) {
   if (inst.effort != null) effort.value = inst.effort;
   if (inst.mode) mode.value = inst.mode;
   refreshMode();
-}
-
-function renderSkillPick(node) {
-  const pick = $('.skills-pick', node);
-  const chosen = new Set(JSON.parse(node.dataset.skills || '[]'));
-  if (!config.skills.length) { pick.innerHTML = '<span class="hint">Nenhuma skill encontrada. Coloque pastas com SKILL.md em ModelMark/skills.</span>'; return; }
-  pick.innerHTML = config.skills.map((s) => `<label class="check" title="${esc(s.description)}"><input type="checkbox" data-id="${esc(s.id)}" ${chosen.has(s.id) ? 'checked' : ''}>${esc(s.name)} <small>${esc(s.source)}</small></label>`).join('');
-  pick.onchange = (e) => {
-    if (!e.target.matches('input[data-id]')) return;
-    e.target.checked ? chosen.add(e.target.dataset.id) : chosen.delete(e.target.dataset.id);
-    node.dataset.skills = JSON.stringify([...chosen]);
-  };
 }
 
 // ---------------- REORDENAR INSTÂNCIAS ----------------
@@ -447,12 +511,13 @@ function renderSkillPick(node) {
 
 function readInstances() {
   return $$('#instances .inst-row').map((n) => {
+    const provider = $('.f-provider', n).value;
     const mode = $('.f-mode', n).value;
     return {
-      provider: $('.f-provider', n).value, model: $('.f-model', n).value.trim(), effort: $('.f-effort', n).value,
+      provider, model: $('.f-model', n).value.trim(), effort: $('.f-effort', n).value,
       mode, skills: mode === 'skills' ? JSON.parse(n.dataset.skills || '[]') : [],
       options: { ...(n._opts || {}) },
-      ...(Array.isArray(n._plugins) ? { plugins: [...n._plugins] } : {}),
+      ...(provider === 'claude' ? { plugins: [...(n._plugins || [])] } : {}),
     };
   });
 }
@@ -520,7 +585,7 @@ async function submitRun() {
   };
   if (!body.prompt.trim()) return ($('#formError').textContent = 'Escreva um prompt.');
   if (!body.instances.length) return ($('#formError').textContent = 'Adicione ao menos uma instância.');
-  if (body.instances.find((i) => i.mode === 'skills' && !i.skills.length)) return ($('#formError').textContent = 'Selecione ao menos uma skill nas instâncias com skills.');
+  if (body.instances.find((i) => i.mode === 'skills' && !i.skills.length && !(i.plugins?.length))) return ($('#formError').textContent = 'Selecione ao menos uma skill ou plugin nas instâncias com skills.');
   store.set('mm.lastForm', { instances: body.instances, settings: body.settings });
   $('#runBtn').disabled = true; $('#runBtn').textContent = 'Iniciando…';
   try {
@@ -560,8 +625,8 @@ function showNew(prefill) {
     const baseInsts = prefill?.instances?.length
       ? prefill.instances
       : last?.instances?.length
-        ? last.instances.map((i) => ({ provider: i.provider, model: i.model, effort: i.effort, mode: i.mode === 'full' ? 'full' : 'pure', skills: [] }))
-        : [{ provider: 'claude', model: 'claude-opus-5-5', effort: 'medium', mode: 'pure', skills: [] }];
+        ? last.instances.map((i) => ({ provider: i.provider, model: i.model, effort: i.effort, mode: i.mode === 'full' ? 'full' : 'pure', skills: [], plugins: [] }))
+        : [{ provider: 'claude', model: 'claude-opus-5-5', effort: 'medium', mode: 'pure', skills: [], plugins: [] }];
     baseInsts.forEach(addInstanceRow);
   }
 }
@@ -1701,13 +1766,13 @@ function route() {
   $('#resetRules').onclick = () => { $('#rules').value = config.rules; };
   $('#addInstBtn').onclick = () => {
     const last = readInstances().at(-1);
-    addInstanceRow(last ? { provider: last.provider, model: last.model, effort: last.effort, mode: last.mode === 'full' ? 'full' : 'pure', skills: [] } : {});
+    addInstanceRow(last ? { provider: last.provider, model: last.model, effort: last.effort, mode: last.mode === 'full' ? 'full' : 'pure', skills: [], plugins: [] } : {});
   };
   $('#tripleBtn').onclick = () => {
     const last = readInstances().at(-1);
     if (!last) return;
     $$('#instances .inst-row').at(-1).remove();
-    ['pure', 'skills', 'full'].forEach((mode) => addInstanceRow({ ...last, mode, skills: mode === 'skills' ? last.skills : [] }));
+    ['pure', 'skills', 'full'].forEach((mode) => addInstanceRow({ ...last, mode, skills: mode === 'skills' ? last.skills : [], plugins: last.plugins || [] }));
   };
   $('#runBtn').onclick = submitRun;
   ['permissions', 'timeoutMin', 'schedule'].forEach((id) => $('#' + id).addEventListener('change', renderNeutrality));
