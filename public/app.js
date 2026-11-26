@@ -59,30 +59,97 @@ const fmtReset = (ts) => {
 const deltaPP = (a, b) => (a == null || b == null ? null : Math.round((b - a) * 100));
 const fmtDelta = (d, resetBetween) => (d == null ? '—' : resetBetween ? '<span title="A janela reiniciou no meio">reiniciou</span>' : `${d > 0 ? '+' : ''}${d} pp`);
 const statusHtml = (s) => `<span class="st ${STATUS_CLASS[s] ?? ''}">${STATUS_LABEL[s] || esc(s)}</span>`;
-function metricHtml(label, value, ctx) {
-  return `<div class="metric"><span class="label">${label}</span><span class="value">${value}</span>${ctx ? `<span class="ctx">${ctx}</span>` : ''}</div>`;
+function metricHtml(label, value, ctx, opts = {}) {
+  const scale = opts.bar ? (Math.max(0, Math.min(100, opts.bar.pct)) / 100).toFixed(3) : 0;
+  const bar = opts.bar ? `<div class="quota-bar" aria-hidden="true" title="${esc(ctx || '')}"><i class="${opts.bar.over ? 'over' : ''}" style="transform:scaleX(${scale})"></i></div>` : '';
+  return `<div class="metric"><div class="metric-top"><span class="label">${label}</span>${opts.topRight || ''}</div><span class="value">${value}</span>${bar || (ctx ? `<span class="ctx">${ctx}</span>` : '')}</div>`;
+}
+
+// ---------------- TOAST E CONFIRMACAO INLINE ----------------
+function toast(msg, kind = 'default') {
+  const host = $('#toaster');
+  if (!host) return;
+  while (host.children.length >= 3) host.firstElementChild.remove();
+  const el = document.createElement('div');
+  el.className = `toast${kind === 'error' ? ' is-error' : ''}`;
+  el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+  el.textContent = msg;
+  host.appendChild(el);
+  const ttl = kind === 'error' ? 4200 : 2600;
+  let timer = null, remaining = ttl, started = Date.now(), paused = false;
+  const close = () => {
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', onVis);
+    if (el.classList.contains('is-leaving')) return;
+    el.classList.add('is-leaving');
+    setTimeout(() => el.remove(), 220);
+  };
+  const start = () => { if (paused || remaining <= 0) return; started = Date.now(); timer = setTimeout(close, remaining); };
+  const pause = () => { if (paused) return; paused = true; clearTimeout(timer); remaining -= Date.now() - started; };
+  const resume = () => { if (!paused) return; paused = false; if (remaining <= 0) close(); else start(); };
+  const onVis = () => { document.hidden ? pause() : resume(); };
+  el.addEventListener('pointerenter', pause);
+  el.addEventListener('pointerleave', resume);
+  el.addEventListener('click', close);
+  document.addEventListener('visibilitychange', onVis);
+  start();
+}
+
+function armConfirm(btn, label = 'Confirmar?') {
+  if (btn.dataset.armed === '1') {
+    clearTimeout(btn._armTimer);
+    delete btn.dataset.armed;
+    btn.classList.remove('is-armed');
+    if (btn.dataset.origLabel != null) btn.textContent = btn.dataset.origLabel;
+    return true;
+  }
+  btn.dataset.origLabel ??= btn.textContent;
+  btn.dataset.armed = '1';
+  btn.classList.add('is-armed');
+  btn.textContent = label;
+  const reset = () => {
+    clearTimeout(btn._armTimer);
+    delete btn.dataset.armed;
+    btn.classList.remove('is-armed');
+    if (btn.dataset.origLabel != null) btn.textContent = btn.dataset.origLabel;
+  };
+  btn._armTimer = setTimeout(reset, 4000);
+  btn.addEventListener('blur', reset, { once: true });
+  return false;
 }
 
 // ---------------- TEMA ----------------
-function renderThemeBtn() {
+function renderThemeBtn(animate = false) {
   const dark = MMUI.theme.effective() === 'dark';
-  $('#themeBtn').innerHTML = dark
-    ? '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg>Usar modo claro'
-    : '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A5.5 5.5 0 1 1 6.5 2.5a4.5 4.5 0 0 0 7 7z"/></svg>Usar modo escuro';
+  const label = dark ? 'Usar modo claro' : 'Usar modo escuro';
+  const btn = $('#themeBtn');
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+  const svg = dark
+    ? '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg>'
+    : '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A5.5 5.5 0 1 1 6.5 2.5a4.5 4.5 0 0 0 7 7z"/></svg>';
+  btn.innerHTML = `<span class="ico-swap${animate ? ' is-swapping' : ''}">${svg}</span>`;
+  if (animate) requestAnimationFrame(() => btn.querySelector('.ico-swap')?.classList.remove('is-swapping'));
 }
 
 // ---------------- COTA (lateral) ----------------
+const ringHue = (u) => Math.round(140 - Math.min(1, Math.max(0, u)) * 100);
 function renderQuotaBox() {
   const q = config.quota?.claude;
-  if (!q) { $('#quotaBox').innerHTML = '<div class="quota-row"><span class="c3">Cota Claude</span><span class="c3">sem leitura</span></div>'; return; }
+  if (!q) {
+    $('#quotaBox').innerHTML = `<svg class="ring" viewBox="0 0 48 48" role="img" aria-label="Cota Claude: sem leitura"><circle class="t" cx="24" cy="24" r="22"></circle><circle class="t" cx="24" cy="24" r="17"></circle><svg x="16" y="16" width="16" height="16" viewBox="-8 -8 16 16"><path d="M1.58 0.22L6.93 0.97M1.26 0.99L4.41 3.45M0.60 1.48L2.62 6.49M-0.22 1.58L-0.78 5.55M-0.99 1.26L-4.31 5.52M-1.48 0.60L-5.19 2.10M-1.58 -0.22L-6.93 -0.97M-1.26 -0.99L-4.41 -3.45M-0.60 -1.48L-2.62 -6.49M0.22 -1.58L0.78 -5.55M0.99 -1.26L4.31 -5.52M1.48 -0.60L5.19 -2.10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"></path></svg></svg><div class="quota-meta"><div>Cota Claude</div><div class="c3">sem leitura</div></div>`;
+    return;
+  }
+  const w5 = q.windows?.five_hour, w7 = q.windows?.seven_day;
+  const u5 = w5?.utilization ?? 0, u7 = w7?.utilization ?? 0;
+  const rem5 = Math.max(0, Math.round((1 - u5) * 100));
+  const rem7 = Math.max(0, Math.round((1 - u7) * 100));
+  const s5 = u5 > 0.8 ? 'var(--danger)' : `oklch(var(--ql) var(--qc) ${ringHue(u5)})`;
+  const s7 = u7 > 0.8 ? 'var(--danger)' : `oklch(var(--ql) var(--qc) ${ringHue(u7)})`;
   const ago = Math.round((Date.now() - new Date(q.at)) / 60000);
   const when = ago < 1 ? 'agora' : `há ${ago < 60 ? ago + ' min' : Math.round(ago / 60) + ' h'}`;
-  $('#quotaBox').innerHTML = Object.entries(q.windows || {}).map(([k, w]) => {
-    const u = w.utilization ?? 0;
-    return `<div class="stack-sm" title="${esc(fmtReset(w.resetsAt))}">
-      <div class="quota-row"><span class="c3">Cota ${esc(WINDOW_LABEL[k] || k)}</span><span class="num">${pct(w.utilization)}</span></div>
-      <div class="meter"><i class="${u > 0.8 ? 'over' : ''}" style="width:${Math.min(100, u * 100)}%"></i></div></div>`;
-  }).join('') + `<div class="quota-row"><span class="c3">${esc(fmtReset(q.windows?.five_hour?.resetsAt))}</span><span class="c3">${when}</span></div>`;
+  const label = `Cota Claude: 5 horas ${pct(w5?.utilization)}${w7 ? `, semanal ${pct(w7.utilization)}` : ''}`;
+  $('#quotaBox').innerHTML = `<svg class="ring" viewBox="0 0 48 48" role="img" aria-label="${esc(label)}" title="${esc(fmtReset(w5?.resetsAt))}"><circle class="t" cx="24" cy="24" r="22"></circle><circle class="a" cx="24" cy="24" r="22" pathLength="100" transform="rotate(-90 24 24)" style="stroke:${s5};stroke-dasharray:${rem5} 100"></circle>${w7 ? `<circle class="t" cx="24" cy="24" r="17"></circle><circle class="a" cx="24" cy="24" r="17" pathLength="100" transform="rotate(-90 24 24)" style="stroke:${s7};stroke-dasharray:${rem7} 100"></circle>` : ''}<svg x="16" y="16" width="16" height="16" viewBox="-8 -8 16 16"><path d="M1.58 0.22L6.93 0.97M1.26 0.99L4.41 3.45M0.60 1.48L2.62 6.49M-0.22 1.58L-0.78 5.55M-0.99 1.26L-4.31 5.52M-1.48 0.60L-5.19 2.10M-1.58 -0.22L-6.93 -0.97M-1.26 -0.99L-4.41 -3.45M-0.60 -1.48L-2.62 -6.49M0.22 -1.58L0.78 -5.55M0.99 -1.26L4.31 -5.52M1.48 -0.60L5.19 -2.10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"></path></svg></svg><div class="quota-meta" title="${esc(fmtReset(w5?.resetsAt))}"><div>5h <span class="num">${pct(w5?.utilization)}</span>${w7 ? ` · 7d <span class="num">${pct(w7.utilization)}</span>` : ''}</div><div class="c3">${esc(fmtReset(w5?.resetsAt) || when)}</div></div>`;
 }
 
 // ---------------- NOVO BENCHMARK ----------------
@@ -337,7 +404,19 @@ const isBlind = () => currentRun && store.get(`mm.blindOn.${currentRun.id}`, fal
 const repTag = (i) => (i.repTotal > 1 ? ` #${i.rep}` : '');
 const instTitle = (i) => (isBlind() ? i.blindLabel : `${i.modelLabel}${i.effort ? ' · ' + i.effort : ''}${repTag(i)}`);
 const instSub = (i) => (isBlind() ? MODE_LABEL[i.mode] : `${i.providerLabel} · ${MODE_LABEL[i.mode]}${i.skills?.length ? ' (' + i.skills.map((s) => s.split('::')[1]).join(', ') + ')' : ''}`);
+let runViewMode = 'cards';
+function applyRunViewMode() {
+  $$('#runViewSeg button[data-run-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.runView === runViewMode)));
+  $('#cards').classList.toggle('hidden', runViewMode !== 'cards');
+  $('#comparePanel').classList.toggle('hidden', runViewMode !== 'table');
+  if (runViewMode === 'cards') scaleThumbs();
+}
 const orderedInstances = () => [...currentRun.instances].sort((a, b) => (isBlind() ? a.blindOrder - b.blindOrder : 0));
+function visibleRunInstances() {
+  const q = ($('#runSearch')?.value || '').trim().toLowerCase();
+  const base = orderedInstances().filter((i) => !q || `${instTitle(i)} ${instSub(i)} ${i.model} ${i.providerLabel} ${MODE_LABEL[i.mode]}`.toLowerCase().includes(q));
+  return sortedRows(base);
+}
 const fileUrl = (i, p) => `/runs/${encodeURIComponent(currentRun.id)}/${encodeURIComponent(i.id)}/${p.split('/').map(encodeURIComponent).join('/')}`;
 // Origem separada para HTML gerado pelo modelo (CR-01): iframes e "Abrir aba" usam previewOrigin; leitura de texto continua na origem do app.
 const previewUrl = (i, p) => ((typeof config !== 'undefined' && config && config.previewOrigin) || '') + fileUrl(i, p);
@@ -378,6 +457,11 @@ async function showRun(id) {
   showView('run');
   try { currentRun = await api(`/api/runs/${id}`); } catch { location.hash = '#/'; return; }
   markHistory();
+  if ($('#runSearch')) $('#runSearch').value = '';
+  sortState = null;
+  if ($('#runSort')) $('#runSort').value = '';
+  runViewMode = 'cards';
+  applyRunViewMode();
   $('#runTitle').textContent = runName(currentRun);
   $('#runDate').textContent = fmtDate(currentRun.createdAt);
   $('#runPromptText').textContent = currentRun.prompt;
@@ -401,7 +485,7 @@ async function showRun(id) {
     const txt = await api(`/api/runs/${id}/${i.id}/log`).catch(() => '');
     logTails[i.id] = txt.trim().split('\n').slice(-8);
   }));
-  renderCards();
+  renderCards(true);
   // Voltando de Configurações depois de conectar a Cloudflare: reabre o Compartilhar.
   if (reopenShare === id) { reopenShare = null; $('#shareBtn').click(); }
 }
@@ -460,19 +544,24 @@ function renderRunTotals() {
   const q = currentRun.quota || {};
   const w5a = q.start?.windows?.five_hour, w5b = q.end?.windows?.five_hour;
   const w7a = q.start?.windows?.seven_day, w7b = q.end?.windows?.seven_day;
-  let quotaCtx = '';
+  let quotaCtx = '', quotaDelta = '';
   if (w5a || w5b) {
     const reset = w5a && w5b && w5a.resetsAt !== w5b.resetsAt;
     const d = deltaPP(w5a?.utilization, w5b?.utilization);
+    quotaDelta = reset ? 'reiniciou' : d != null ? `${d > 0 ? '+' : ''}${d} pp` : '';
     quotaCtx = reset ? 'Janela reiniciou no meio' : d != null ? `${d > 0 ? '+' : ''}${d} pp neste benchmark` : running ? 'Aguardando leitura final' : '';
     if (w7a || w7b) quotaCtx += `${quotaCtx ? ' · ' : ''}7 dias: ${fromTo(w7a?.utilization, w7b?.utilization)}`;
   }
+  const w5u = w5b?.utilization ?? w5a?.utilization;
+  const costGo = '<button type="button" class="metric-go" data-go-cost aria-label="Ver custo na tabela" title="Ver custo na tabela"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 10.5l5-5M6 5.5h4.5V10"/></svg></button>';
   $('#runTotals').innerHTML =
     metricHtml(running ? 'Tokens de entrada, ao vivo' : 'Tokens de entrada', fmtTok(sum((i) => i.tokensIn)), `${fmtTok(sum((i) => i.usage?.cacheRead))} lidos do cache`) +
     metricHtml('Tokens de saída', fmtTok(sum((i) => i.tokensOut)), `${sum((i) => i.usage?.calls)} chamadas`) +
     metricHtml('Custo', costs.length ? (anyEst ? '~' : '') + fmtUsd(costs.reduce((a, c) => a + c.v, 0)) : '—',
-      unpriced ? `${unpriced} sem preço em pricing.json` : anyEst ? 'Parte estimada' : currentRun.probe?.costUsd ? `Inclui leitura de cota de ${fmtUsd(currentRun.probe.costUsd)}` : 'Informado pelos CLIs') +
-    metricHtml('Cota 5 horas', w5a || w5b ? fromTo(w5a?.utilization, w5b?.utilization) : '—', quotaCtx || (insts.some((i) => i.provider === 'claude') ? 'Sem leitura ainda' : 'Só o Claude Code informa'));
+      unpriced ? `${unpriced} sem preço em pricing.json` : anyEst ? 'Parte estimada' : currentRun.probe?.costUsd ? `Inclui leitura de cota de ${fmtUsd(currentRun.probe.costUsd)}` : 'Informado pelos CLIs',
+      { topRight: costGo }) +
+    metricHtml('Cota 5 horas', w5a || w5b ? fromTo(w5a?.utilization, w5b?.utilization) : '—', quotaCtx || (insts.some((i) => i.provider === 'claude') ? 'Sem leitura ainda' : 'Só o Claude Code informa'),
+      { topRight: quotaDelta ? `<span class="c3 num">${esc(quotaDelta)}</span>` : '', bar: w5u != null ? { pct: Math.round(w5u * 100), over: w5u > 0.8 } : null });
 }
 
 const ACTIVE_ST = new Set(['running', 'queued']);
@@ -504,7 +593,7 @@ function cardHtml(i, deltas) {
       <div><div class="icard-title">${esc(instTitle(i))}</div><div class="icard-sub">${esc(instSub(i))}</div></div>
       ${statusHtml(i.status)}
     </div>
-    <div class="thumb" data-act="preview" data-view="${esc(view ? `${view.kind}|${view.path || ''}` : '')}" role="button" aria-label="Abrir preview" tabindex="${view ? 0 : -1}">${thumb}</div>
+    <div class="thumb" data-act="preview" data-view="${esc(view ? `${view.kind}|${view.path || ''}` : '')}" role="button" aria-label="Abrir preview" tabindex="${view ? 0 : -1}">${thumb}${view ? '<span class="thumb-cta" aria-hidden="true"><svg class="ico" viewBox="0 0 16 16"><path d="M9.5 3H13v3.5M6.5 13H3V9.5M13 3L8.5 7.5M3 13l4.5-4.5"/></svg>Expandir preview</span>' : ''}</div>
     <div class="stats">
       <div><span class="k">Tempo</span><span class="v" data-timer>${fmtDur(i.durationMs ?? (i.startedAt ? Date.now() - new Date(i.startedAt) : null))}</span></div>
       <div title="Inclui cache: ${fmtTok(i.usage?.cacheRead)} lidos, ${fmtTok((i.usage?.cacheWrite5m || 0) + (i.usage?.cacheWrite1h || 0))} gravados"><span class="k">Entrada</span><span class="v">${fmtTok(i.tokensIn)}</span></div>
@@ -533,9 +622,16 @@ function cardHtml(i, deltas) {
   </article>`;
 }
 
-function renderCards() {
+const STAGGER_MS = [0, 45, 80, 105, 125, 140];
+function renderCards(animate = false) {
   const deltas = quotaDeltas(currentRun);
-  $('#cards').innerHTML = orderedInstances().map((i) => cardHtml(i, deltas)).join('');
+  const list = visibleRunInstances();
+  $('#cards').innerHTML = list.length
+    ? list.map((i, idx) => {
+        const html = cardHtml(i, deltas);
+        return animate ? html.replace('<article class="panel icard"', `<article class="panel icard anim-in" style="--d:${STAGGER_MS[Math.min(idx, STAGGER_MS.length - 1)]}ms"`) : html;
+      }).join('')
+    : '<section class="panel"><p class="c3">Nenhuma instância corresponde ao filtro atual.</p></section>';
   hydrateThumbs();
   scaleThumbs();
   renderCompare();
@@ -614,7 +710,7 @@ function sortTh(key) {
   return `<th class="r" aria-sort="${aria}"><button type="button" class="th-sort" data-sort="${key}" title="Ordenar: ${next}">${SORT_KEYS[key].label}${SORT_ICON.replace('__D__', d)}</button></th>`;
 }
 function renderCompare() {
-  const rows = sortedRows(orderedInstances());
+  const rows = visibleRunInstances();
   const blind = isBlind();
   const deltas = quotaDeltas(currentRun);
   const hasDelta = Object.keys(deltas).length > 0;
@@ -641,6 +737,7 @@ $('#compare').addEventListener('click', (e) => {
   if (!b) return;
   const key = b.dataset.sort;
   sortState = sortState?.key !== key ? { key, dir: 1 } : sortState.dir === 1 ? { key, dir: -1 } : null;
+  if ($('#runSort')) $('#runSort').value = sortState?.key || '';
   renderCompare();
   const wrap = $('#compare').parentElement, left = wrap.scrollLeft;
   const again = $(`#compare [data-sort="${key}"]`); if (again) again.focus({ preventScroll: true }); // mantém o foco sem rolar a tabela
@@ -649,6 +746,7 @@ $('#compare').addEventListener('click', (e) => {
 
 // Renomear o benchmark: edição no próprio título. Enter salva, Esc cancela, vazio volta ao nome padrão.
 $('#renameBtn').onclick = () => {
+  $('#main').scrollTo({ top: 0, behavior: 'smooth' });
   const h = $('#runTitle');
   if ($('#renameInput')) return;
   const input = document.createElement('input');
@@ -667,7 +765,8 @@ $('#renameBtn').onclick = () => {
       if (r.name) currentRun.name = r.name; else delete currentRun.name;
       h.textContent = runName(currentRun);
       loadHistory();
-    } catch (e) { alert(`Não foi possível renomear: ${e.message}`); }
+      toast('Nome atualizado');
+    } catch (e) { toast(`Não foi possível renomear: ${e.message}`, 'error'); }
   };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } });
   input.addEventListener('blur', () => finish(true));
@@ -691,7 +790,7 @@ $('#cards').addEventListener('click', async (e) => {
     }
     case 'open': api(`${base}/open`, { method: 'POST' }); break;
     case 'cancel': api(`${base}/cancel`, { method: 'POST' }); break;
-    case 'rerun': if (confirm('Apagar os arquivos desta instância e rodar de novo?')) { logTails[id] = []; await api(`${base}/rerun`, { method: 'POST' }); } break;
+    case 'rerun': if (armConfirm(btn, 'Confirmar?')) { logTails[id] = []; await api(`${base}/rerun`, { method: 'POST' }); toast('Instância reiniciada'); } break;
   }
 });
 $('#cards').addEventListener('keydown', (e) => {
@@ -708,16 +807,106 @@ $('#cards').addEventListener('input', (e) => {
   }, 400);
 });
 $('#blindToggle').onchange = (e) => { store.set(`mm.blindOn.${currentRun.id}`, e.target.checked); renderCards(); };
-$('#deleteRunBtn').onclick = async () => {
-  if (!confirm('Excluir este benchmark e todos os arquivos gerados?')) return;
-  await api(`/api/runs/${currentRun.id}`, { method: 'DELETE' });
-  location.hash = '#/'; loadHistory();
-};
+(function initHoldDelete() {
+  const btn = $('#deleteRunBtn');
+  const HOLD_MS = 1400;
+  let timer = null, startAt = 0, active = false;
+  const reset = () => {
+    clearTimeout(timer); timer = null;
+    if (!active) return;
+    active = false;
+    btn.classList.remove('is-holding');
+    btn.dataset.tip = 'Segure para excluir';
+  };
+  const commit = async () => {
+    clearTimeout(timer); timer = null; active = false;
+    btn.classList.remove('is-holding');
+    btn.dataset.tip = 'Segure para excluir';
+    if (!currentRun) return;
+    try {
+      await api(`/api/runs/${currentRun.id}`, { method: 'DELETE' });
+      location.hash = '#/';
+      loadHistory();
+      toast('Benchmark excluído');
+    } catch (e) { toast(`Não foi possível excluir: ${e.message}`, 'error'); }
+  };
+  const begin = () => {
+    if (active || !currentRun) return;
+    active = true; startAt = Date.now();
+    btn.classList.add('is-holding');
+    btn.dataset.tip = 'Segurando… solte para cancelar';
+    timer = setTimeout(commit, HOLD_MS);
+  };
+  const cancel = () => {
+    if (!active) return;
+    const held = Date.now() - startAt;
+    reset();
+    if (held < 260) toast('Segure o botão para excluir');
+  };
+  btn.addEventListener('pointerdown', (e) => { if (e.button === 0) { begin(); try { btn.setPointerCapture?.(e.pointerId); } catch {} } });
+  btn.addEventListener('pointerup', cancel);
+  btn.addEventListener('pointercancel', reset);
+  btn.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); begin(); } });
+  btn.addEventListener('keyup', (e) => { if (e.key === 'Enter' || e.key === ' ') cancel(); });
+  btn.addEventListener('blur', reset);
+})();
+(function initDockTooltips() {
+  const dock = $('#runDock');
+  let openTimer = null, closeTimer = null;
+  dock.addEventListener('pointerover', (e) => {
+    if (!e.target.closest('.round')) return;
+    clearTimeout(closeTimer);
+    if (!dock.dataset.instant && !openTimer) {
+      openTimer = setTimeout(() => { dock.dataset.instant = '1'; openTimer = null; }, 230);
+    }
+  });
+  dock.addEventListener('pointerleave', () => {
+    clearTimeout(openTimer); openTimer = null;
+    closeTimer = setTimeout(() => { delete dock.dataset.instant; }, 180);
+  });
+})();
 $('#reuseBtn').onclick = () => {
   const r = currentRun;
   location.hash = '#/';
   showNew({ prompt: r.prompt, promptId: r.promptRef?.id, rules: r.rules, settings: r.settings, instances: r.instances.filter((i) => !i.rep || i.rep === 1).map((i) => ({ provider: i.provider, model: i.model, effort: i.effort, mode: i.mode, skills: i.skills })) });
 };
+$('#runCsvBtn').onclick = () => {
+  if (!currentRun) return;
+  const blind = isBlind();
+  const cols = blind
+    ? ['label', 'mode', 'status', 'durationMs', 'turns', 'tokensIn', 'tokensOut', 'verifyPassed', 'verifyTotal', 'checkScore', 'score']
+    : ['provider', 'model', 'effort', 'mode', 'status', 'durationMs', 'turns', 'tokensIn', 'cacheRead', 'tokensOut', 'costUsd', 'costEstimate', 'verifyPassed', 'verifyTotal', 'checkScore', 'score', 'cliVersion'];
+  const val = (i, c) => c === 'label' ? instTitle(i)
+    : c === 'cacheRead' ? i.usage?.cacheRead
+    : c === 'verifyPassed' ? i.verify?.passed
+    : c === 'verifyTotal' ? i.verify?.total
+    : i[c];
+  const csv = [cols.join(','), ...visibleRunInstances().map((i) => cols.map((c) => { const v = val(i, c); return v == null ? '' : `"${String(v).replace(/"/g, '""')}"`; }).join(','))].join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `modelmark-${currentRun.id}.csv`;
+  a.click();
+  toast('CSV baixado');
+};
+$('#runTotals').addEventListener('click', (e) => {
+  if (!e.target.closest('[data-go-cost]')) return;
+  runViewMode = 'table';
+  sortState = { key: 'custo', dir: 1 };
+  if ($('#runSort')) $('#runSort').value = 'custo';
+  applyRunViewMode();
+  renderCompare();
+  $('#comparePanel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+});
+$('#runSearch').addEventListener('input', renderCards);
+$('#runSort').addEventListener('change', (e) => {
+  const key = e.target.value;
+  sortState = key ? { key, dir: key === 'nota' || key === 'testes' ? -1 : 1 } : null;
+  renderCards(true);
+});
+$$('#runViewSeg button[data-run-view]').forEach((b) => b.onclick = () => {
+  runViewMode = b.dataset.runView;
+  applyRunViewMode();
+});
 
 // ---------------- HISTÓRICO E USO ----------------
 let historyData = null;
@@ -759,7 +948,8 @@ function renderHistory() {
     metricHtml('Benchmarks', String(runIds.size), `${rows.length} instâncias`) +
     metricHtml('Tokens de entrada', fmtTok(sum((r) => r.tokensIn)), `${fmtTok(sum((r) => r.tokensOut))} de saída`) +
     metricHtml('Custo', costs.length ? (anyEst ? '~' : '') + fmtUsd(costs.reduce((a, c) => a + c.v, 0) + probeCost) : '—', anyEst ? 'Inclui estimativas' : 'Informado pelos CLIs') +
-    metricHtml('Cota 5 horas agora', w5 ? pct(w5.utilization) : '—', w5 ? `${w7 ? `7 dias: ${pct(w7.utilization)} · ` : ''}${fmtReset(w5.resetsAt)}` : 'Sem leitura ainda');
+    metricHtml('Cota 5 horas agora', w5 ? pct(w5.utilization) : '—', w5 ? `${w7 ? `7 dias: ${pct(w7.utilization)} · ` : ''}${fmtReset(w5.resetsAt)}` : 'Sem leitura ainda',
+      { topRight: w5 && w7 ? `<span class="c3 num">7d ${pct(w7.utilization)}</span>` : '', bar: w5 ? { pct: Math.round((w5.utilization ?? 0) * 100), over: (w5.utilization ?? 0) > 0.8 } : null });
 
   // Ranking: uma linha por configuração (ferramenta, modelo, esforço, modo, skills), agregando todos os benchmarks do filtro.
   // Cada repetição conta como uma amostra, então o desvio mostra a instabilidade do modelo.
@@ -837,6 +1027,7 @@ $('#csvBtn').onclick = () => {
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
   a.download = `modelmark-historico-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
+  toast('CSV baixado');
 };
 
 // ---------------- CHECKLIST ----------------
@@ -925,7 +1116,7 @@ $('#previewStage').addEventListener('click', async (e) => {
   if (!b || !preview.inst) return;
   b.disabled = true; b.textContent = 'Verificando…';
   try { await api(`/api/runs/${currentRun.id}/${preview.inst.id}/verify`, { method: 'POST' }); }
-  catch (err) { b.disabled = false; b.textContent = 'Verificar de novo'; alert(err.message); }
+  catch (err) { b.disabled = false; b.textContent = 'Verificar de novo'; toast(err.message, 'error'); }
 });
 function openText(title, body, logRef = null) {
   $('#textTitle').textContent = title;
@@ -1013,9 +1204,9 @@ const via = () => $('input[name="shareVia"]:checked').value;
 enhanceSelect($('#shareDays'));
 $('#shareList').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-revoke]');
-  if (!b || !confirm('Revogar este link? Quem tiver o endereço deixa de conseguir abri-lo.')) return;
+  if (!b || !armConfirm(b, 'Confirmar?')) return;
   b.disabled = true; b.textContent = 'Revogando…';
-  try { await api(`/api/runs/${currentRun.id}/shares/${b.dataset.revoke}/revoke`, { method: 'POST' }); $('#shareResult').textContent = 'Link revogado.'; await refreshRun(); }
+  try { await api(`/api/runs/${currentRun.id}/shares/${b.dataset.revoke}/revoke`, { method: 'POST' }); $('#shareResult').textContent = 'Link revogado.'; toast('Link revogado'); await refreshRun(); }
   catch (err) { $('#shareResult').innerHTML = `<span class="text-danger">${esc(err.message)}</span>`; b.disabled = false; b.textContent = 'Revogar'; }
 });
 function syncShareUi() {
@@ -1069,8 +1260,9 @@ async function showSettings() {
 $('#cfChange').onclick = () => { cfEditing = true; $('#cfResult').textContent = ''; renderSettings(); $('#cfToken').focus(); };
 $('#cfCancel').onclick = () => { cfEditing = false; $('#cfResult').textContent = ''; $('#cfAccountField').classList.add('hidden'); renderSettings(); };
 $('#cfDisconnect').onclick = async () => {
-  if (!confirm('Desconectar a Cloudflare? Os links já publicados continuam funcionando até vencer e ainda podem ser revogados. Novos links só depois de conectar de novo.')) return;
-  try { cloud = await api('/api/cloud/reset', { method: 'POST' }); $('#cfResult').textContent = 'Cloudflare desconectada.'; }
+  const btn = $('#cfDisconnect');
+  if (!armConfirm(btn, 'Confirmar desconexão?')) return;
+  try { cloud = await api('/api/cloud/reset', { method: 'POST' }); $('#cfResult').textContent = 'Cloudflare desconectada.'; toast('Cloudflare desconectada'); }
   catch (e) { $('#cfResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`; }
   renderSettings();
 };
@@ -1099,7 +1291,7 @@ $('#cfResult').addEventListener('click', (e) => {
   if (!e.target.closest('#cfBack')) return;
   reopenShare = settingsReturn; location.hash = `#/run/${encodeURIComponent(settingsReturn)}`;
 });
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) { navigator.clipboard?.writeText(b.dataset.copy); b.textContent = 'Copiado'; setTimeout(() => (b.textContent = 'Copiar link'), 1500); } });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) { navigator.clipboard?.writeText(b.dataset.copy); b.textContent = 'Copiado'; toast('Link copiado'); setTimeout(() => (b.textContent = 'Copiar link'), 1500); } });
 $$('[data-dialog-close]').forEach((b) => b.onclick = () => $('#shareModal').classList.add('hidden'));
 $$('input[name="shareType"]').forEach((r) => r.onchange = () => { const open = $('input[name="shareType"]:checked').value === 'open'; $('#shareLogs').disabled = !open; if (!open) $('#shareLogs').checked = false; });
 $('#shareGo').onclick = async () => {
@@ -1118,7 +1310,7 @@ $('#shareGo').onclick = async () => {
 $('#shareResult').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-copy-link]'); if (!b) return;
   const n = b.querySelector('.note');
-  try { await navigator.clipboard.writeText(b.dataset.copyLink); n.textContent = 'Copiado'; } catch { n.textContent = 'Não foi possível copiar. Selecione e copie manualmente.'; }
+  try { await navigator.clipboard.writeText(b.dataset.copyLink); n.textContent = 'Copiado'; toast('Link copiado'); } catch { n.textContent = 'Não foi possível copiar. Selecione e copie manualmente.'; }
 });
 $('#shareList').addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) api('/api/shares/open', { method: 'POST', body: { name: b.dataset.open } }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#shareModal').classList.add('hidden'); });
@@ -1135,14 +1327,16 @@ function route() {
 
 (async function init() {
   renderThemeBtn();
-  $('#themeBtn').onclick = () => MMUI.theme.toggle();
-  document.addEventListener('mm-theme', renderThemeBtn);
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderThemeBtn);
+  $('#themeBtn').onclick = () => { MMUI.theme.toggle(); renderThemeBtn(true); };
+  document.addEventListener('mm-theme', () => renderThemeBtn(false));
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => renderThemeBtn(false));
 
   config = await api('/api/config');
   config.quota ||= {};
   config.prompts = await api('/api/prompts');
-  ['promptLib', 'permissions', 'schedule', 'hProvider', 'hPrompt', 'hCategory', 'hPeriod', 'hRankBy', 'previewView'].forEach((id) => enhanceSelect($('#' + id)));
+  ['promptLib', 'permissions', 'schedule', 'runSort', 'hProvider', 'hPrompt', 'hCategory', 'hPeriod', 'hRankBy', 'previewView'].forEach((id) => enhanceSelect($('#' + id)));
+  MMUI.enhanceSegmented($('#runViewSeg'));
+  MMUI.enhanceSegmented($('#deviceSeg'));
   renderPromptLib();
   $('#promptLib').onchange = (e) => selectLibPrompt(e.target.value);
   $('#prompt').addEventListener('input', updatePromptLibInfo);

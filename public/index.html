@@ -28,7 +28,7 @@
     </div>
     <div class="side-foot">
       <div class="quota" id="quotaBox"></div>
-      <nav class="nav"><button type="button" id="themeBtn"></button></nav>
+      <button type="button" class="btn-round theme-btn" id="themeBtn" aria-label="Alternar tema"></button>
     </div>
   </aside>
 
@@ -37,7 +37,7 @@
     <section id="newView" class="view">
       <header class="page-head"><h1>Novo benchmark</h1></header>
 
-      <div class="stack">
+      <section class="panel stack">
         <div class="lib-row">
           <div class="field"><label for="promptLib">Biblioteca</label>
             <select id="promptLib"><option value="">Prompt livre</option></select></div>
@@ -48,7 +48,7 @@
           <textarea id="prompt" rows="6" placeholder="Construa uma landing page para uma cafeteria artesanal chamada Grão Norte."></textarea>
           <span class="hint">Enviado sem alteração para todas as instâncias.</span>
         </div>
-      </div>
+      </section>
 
       <div class="stack">
         <div class="section-head">
@@ -112,31 +112,53 @@
           <p class="sub" id="runDate"></p>
         </div>
         <div class="row">
-          <label class="check"><input type="checkbox" id="blindToggle"> Avaliação às cegas</label>
-          <button type="button" class="btn btn-text" id="renameBtn">Renomear</button>
-          <button type="button" class="btn btn-text danger" id="deleteRunBtn">Excluir</button>
-          <button type="button" class="btn btn-secondary" id="reuseBtn">Reusar configuração</button>
-          <button type="button" class="btn btn-secondary" id="shareBtn">Compartilhar</button>
+          <button type="button" class="btn btn-primary" id="shareBtn">Compartilhar</button>
         </div>
       </header>
+      <div class="tools" id="runTools">
+        <label class="field-pill"><span>Buscar</span><input id="runSearch" class="pill-input" type="search" placeholder="Modelo ou ferramenta" aria-label="Buscar instância"></label>
+        <div class="field-pill field-pill-select"><span>Ordenar por</span>
+          <select id="runSort" aria-label="Ordenar instâncias">
+            <option value="">Original</option>
+            <option value="tempo">Tempo</option>
+            <option value="custo">Custo</option>
+            <option value="nota">Nota</option>
+            <option value="entrada">Entrada</option>
+            <option value="saida">Saída</option>
+            <option value="testes">Testes</option>
+          </select>
+        </div>
+        <label class="pill-toggle"><input type="checkbox" id="blindToggle"><span>Avaliação às cegas</span></label>
+        <div class="spacer"></div>
+        <div class="seg" id="runViewSeg" role="group" aria-label="Visualização">
+          <button type="button" data-run-view="cards" aria-pressed="true">Cards</button>
+          <button type="button" data-run-view="table" aria-pressed="false">Tabela</button>
+        </div>
+      </div>
       <section class="metrics" id="runTotals" aria-label="Totais"></section>
-      <section class="panel">
-        <div class="panel-head"><h2>Prompt enviado</h2></div>
-        <pre class="prompt-text prompt-open" id="runPromptText"></pre>
+      <div id="cards" class="cards"></div>
+      <section class="panel hidden" id="comparePanel">
+        <div class="panel-head"><h2>Comparativo</h2></div>
+        <div class="table-wrap"><table id="compare"></table></div>
       </section>
       <section class="panel hidden" id="repeatsPanel">
         <div class="panel-head"><h2>Repetições</h2><span class="t-small c3" id="repeatsNote"></span></div>
         <div class="table-wrap"><table id="repeatsTable"></table></div>
       </section>
-      <div id="cards" class="cards"></div>
-      <section class="panel">
-        <div class="panel-head"><h2>Comparativo</h2></div>
-        <div class="table-wrap"><table id="compare"></table></div>
+      <section class="panel" id="runPromptPanel">
+        <div class="panel-head"><h2>Prompt enviado</h2></div>
+        <pre class="prompt-text prompt-open" id="runPromptText"></pre>
       </section>
-      <section class="panel">
+      <section class="panel" id="runConfigPanel">
         <div class="panel-head"><h2>Configuração</h2></div>
         <dl class="config-list" id="runConfig"></dl>
       </section>
+      <div class="dock" id="runDock" role="toolbar" aria-label="Ações do benchmark">
+        <button type="button" class="round" id="reuseBtn" aria-label="Reusar configuração" data-tip="Reusar configuração"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3"/></svg></button>
+        <button type="button" class="round" id="runCsvBtn" aria-label="Baixar CSV" data-tip="Baixar CSV"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/></svg></button>
+        <button type="button" class="round" id="renameBtn" aria-label="Renomear" data-tip="Renomear"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z"/></svg></button>
+        <button type="button" class="round danger hold-btn" id="deleteRunBtn" aria-label="Segure para excluir benchmark" data-tip="Segure para excluir"><span class="hold-fill" aria-hidden="true"></span><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5"/></svg></button>
+      </div>
     </section>
 
     <!-- HISTÓRICO E USO -->
@@ -145,12 +167,12 @@
         <h1>Histórico e uso</h1>
         <button type="button" class="btn btn-secondary" id="csvBtn">Exportar CSV</button>
       </header>
-      <div class="row" role="search">
-        <input id="hSearch" type="search" placeholder="Buscar prompt ou modelo" aria-label="Buscar" style="width: 240px">
-        <select id="hProvider" aria-label="Ferramenta" style="width: 200px"><option value="">Todas as ferramentas</option></select>
-        <select id="hPrompt" aria-label="Prompt" style="width: 260px"><option value="">Todos os prompts</option></select>
-        <select id="hCategory" aria-label="Tipo de prompt" style="width: 200px"><option value="">Todos os tipos</option></select>
-        <select id="hPeriod" aria-label="Período" style="width: 160px">
+      <div class="tools history-tools" role="search">
+        <label class="field-pill"><span class="sr-only">Buscar</span><svg class="ico c3" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg><input id="hSearch" class="pill-input" type="search" placeholder="Buscar prompt ou modelo" aria-label="Buscar"></label>
+        <select id="hProvider" aria-label="Ferramenta"><option value="">Todas as ferramentas</option></select>
+        <select id="hPrompt" aria-label="Prompt"><option value="">Todos os prompts</option></select>
+        <select id="hCategory" aria-label="Tipo de prompt"><option value="">Todos os tipos</option></select>
+        <select id="hPeriod" aria-label="Período">
           <option value="">Todo o período</option><option value="1">Hoje</option><option value="7">7 dias</option><option value="30">30 dias</option>
         </select>
       </div>
@@ -173,7 +195,7 @@
     <!-- CONFIGURAÇÕES -->
     <section id="settingsView" class="view hidden">
       <header class="page-head"><h1>Configurações</h1></header>
-      <section class="panel" aria-labelledby="cfTitle">
+      <section class="panel settings-panel" aria-labelledby="cfTitle">
         <div class="panel-head"><h2 id="cfTitle">Links públicos na Cloudflare</h2></div>
         <div class="stack form-narrow">
           <p class="t-small c3">O botão Compartilhar pode publicar um benchmark como link, com validade e revogação. Os links ficam na
@@ -336,6 +358,8 @@
       <div class="inst-note"></div>
     </div>
   </template>
+
+  <div id="toaster" class="toaster" aria-live="polite" aria-atomic="false"></div>
 
   <script src="/app.js"></script>
 </body>
