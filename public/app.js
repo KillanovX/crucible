@@ -366,7 +366,11 @@ function addInstanceRow(inst = {}) {
     $('.inst-note', node).textContent = notes.join(' ');
     renderNeutrality();
   };
-  prov.onchange = refresh;
+  prov.onchange = () => {
+    node.dataset.skills = '[]';
+    node._plugins = null;
+    refresh();
+  };
   mode.onchange = refreshMode;
   model.oninput = () => { renderInstOpts(); renderNeutrality(); };
   $('.f-remove', node).onclick = () => { node.remove(); renderNeutrality(); };
@@ -442,12 +446,15 @@ function renderSkillPick(node) {
 })();
 
 function readInstances() {
-  return $$('#instances .inst-row').map((n) => ({
-    provider: $('.f-provider', n).value, model: $('.f-model', n).value.trim(), effort: $('.f-effort', n).value,
-    mode: $('.f-mode', n).value, skills: JSON.parse(n.dataset.skills || '[]'),
-    options: { ...(n._opts || {}) },
-    ...(Array.isArray(n._plugins) ? { plugins: [...n._plugins] } : {}),
-  }));
+  return $$('#instances .inst-row').map((n) => {
+    const mode = $('.f-mode', n).value;
+    return {
+      provider: $('.f-provider', n).value, model: $('.f-model', n).value.trim(), effort: $('.f-effort', n).value,
+      mode, skills: mode === 'skills' ? JSON.parse(n.dataset.skills || '[]') : [],
+      options: { ...(n._opts || {}) },
+      ...(Array.isArray(n._plugins) ? { plugins: [...n._plugins] } : {}),
+    };
+  });
 }
 
 function renderNeutrality() {
@@ -550,7 +557,12 @@ function showNew(prefill) {
   }
   if (prefill || !$('#instances').children.length) {
     $('#instances').innerHTML = '';
-    (last?.instances?.length ? last.instances : [{ provider: 'claude', model: 'claude-opus-5-5', effort: 'medium', mode: 'pure' }]).forEach(addInstanceRow);
+    const baseInsts = prefill?.instances?.length
+      ? prefill.instances
+      : last?.instances?.length
+        ? last.instances.map((i) => ({ provider: i.provider, model: i.model, effort: i.effort, mode: i.mode === 'full' ? 'full' : 'pure', skills: [] }))
+        : [{ provider: 'claude', model: 'claude-opus-5-5', effort: 'medium', mode: 'pure', skills: [] }];
+    baseInsts.forEach(addInstanceRow);
   }
 }
 
@@ -1687,12 +1699,15 @@ function route() {
   renderQuotaBox();
   $('#rules').value = config.rules;
   $('#resetRules').onclick = () => { $('#rules').value = config.rules; };
-  $('#addInstBtn').onclick = () => { const last = readInstances().at(-1); addInstanceRow(last ? { ...last } : {}); };
+  $('#addInstBtn').onclick = () => {
+    const last = readInstances().at(-1);
+    addInstanceRow(last ? { provider: last.provider, model: last.model, effort: last.effort, mode: last.mode === 'full' ? 'full' : 'pure', skills: [] } : {});
+  };
   $('#tripleBtn').onclick = () => {
     const last = readInstances().at(-1);
     if (!last) return;
     $$('#instances .inst-row').at(-1).remove();
-    ['pure', 'skills', 'full'].forEach((mode) => addInstanceRow({ ...last, mode }));
+    ['pure', 'skills', 'full'].forEach((mode) => addInstanceRow({ ...last, mode, skills: mode === 'skills' ? last.skills : [] }));
   };
   $('#runBtn').onclick = submitRun;
   ['permissions', 'timeoutMin', 'schedule'].forEach((id) => $('#' + id).addEventListener('change', renderNeutrality));
