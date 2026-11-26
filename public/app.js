@@ -119,17 +119,10 @@ function armConfirm(btn, label = 'Confirmar?') {
 }
 
 // ---------------- TEMA ----------------
-function renderThemeBtn(animate = false) {
-  const dark = MMUI.theme.effective() === 'dark';
-  const label = dark ? 'Usar modo claro' : 'Usar modo escuro';
-  const btn = $('#themeBtn');
-  btn.setAttribute('aria-label', label);
-  btn.title = label;
-  const svg = dark
-    ? '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg>'
-    : '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A5.5 5.5 0 1 1 6.5 2.5a4.5 4.5 0 0 0 7 7z"/></svg>';
-  btn.innerHTML = `<span class="ico-swap${animate ? ' is-swapping' : ''}">${svg}</span>`;
-  if (animate) requestAnimationFrame(() => btn.querySelector('.ico-swap')?.classList.remove('is-swapping'));
+function renderThemeSeg(instant = false) {
+  const cur = MMUI.theme.stored() || 'system';
+  $$('#themeSeg button[data-theme-opt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeOpt === cur)));
+  if (instant) $('#themeSeg')?._mm?.sync(true);
 }
 
 // ---------------- PREFERENCIAS ----------------
@@ -194,21 +187,24 @@ function providerRingHtml(key) {
     }
   } else if (key === 'antigravity') {
     const q = config.quota?.antigravity;
-    const pools = [
-      ['gemini-5h', 'Gemini · 5 horas'],
-      ['gemini-weekly', 'Gemini · Semanal'],
-      ['gemini-argon-wtu-weekly', 'Gemini Argon · Semanal'],
-      ['3p-5h', 'Claude / GPT (3P) · 5 horas'],
-      ['3p-weekly', 'Claude / GPT (3P) · Semanal'],
-    ];
+    const AGY_POOL_LABEL = {
+      'gemini-5h': 'Gemini · 5 horas',
+      'gemini-weekly': 'Gemini · Semanal',
+      'gemini-argon-wtu-weekly': 'Gemini Argon · Semanal',
+      '3p-5h': 'Claude / GPT (3P) · 5 horas',
+      '3p-weekly': 'Claude / GPT (3P) · Semanal',
+    };
     if (q?.pools) {
       remOuter = q.pools['gemini-5h']?.remaining_fraction ?? null;
       remInner = q.pools['gemini-weekly']?.remaining_fraction ?? null;
-      rows = pools.map(([pk, label]) => popBarRow(label, q.pools[pk]?.remaining_fraction ?? null)).join('');
-      footer = sumNote;
+      const list = q.groups?.length ? q.groups.flatMap((g) => g.buckets || []) : Object.values(q.pools);
+      rows = list.map((b) => popBarRow(AGY_POOL_LABEL[b.id] || b.name || b.id, b.remaining_fraction ?? null, b.resetsAt ? fmtReset(b.resetsAt) : '')).join('');
+      const ago = q.at ? Math.round((Date.now() - new Date(q.at)) / 60000) : null;
+      const when = ago == null ? '' : ago < 1 ? 'agora' : `há ${ago < 60 ? ago + ' min' : Math.round(ago / 60) + ' h'}`;
+      footer = `${when ? `Última leitura ${when}. ` : ''}${sumNote}`;
     } else {
-      rows = pools.map(([, label]) => `<div class="rp-row-top"><span>${esc(label)}</span><span class="c3">—</span></div>`).join('');
-      footer = `O CLI agy em modo benchmark (-p) não expõe cota na saída. ${sumNote}`;
+      rows = Object.values(AGY_POOL_LABEL).map((label) => `<div class="rp-row-top"><span>${esc(label)}</span><span class="c3">—</span></div>`).join('');
+      footer = `Sem leitura de cota do agy ainda. ${sumNote}`;
     }
   } else if (key === 'opencode') {
     const st = config.providerStats?.opencode;
@@ -584,14 +580,48 @@ function runName(r, words = 6) {
 const isBlind = () => currentRun && store.get(`mm.blindOn.${currentRun.id}`, false);
 const repTag = (i) => (i.repTotal > 1 ? ` #${i.rep}` : '');
 const instTitle = (i) => (isBlind() ? i.blindLabel : `${i.modelLabel}${i.effort ? ' · ' + i.effort : ''}${repTag(i)}`);
-const instSub = (i) => {
-  if (isBlind()) return MODE_LABEL[i.mode];
-  const opts = Object.entries(i.options || {}).filter(([, v]) => v).map(([k, v]) => (v === true ? k : `${k}:${v}`));
-  const sk = i.skills?.length ? ' (' + i.skills.map((s) => s.split('::')[1]).join(', ') + ')' : '';
-  return `${i.providerLabel} · ${MODE_LABEL[i.mode]}${sk}${opts.length ? ` · ${opts.join(', ')}` : ''}`;
-};
+const instSub = (i) => (isBlind() ? MODE_LABEL[i.mode] : `${i.providerLabel} · ${MODE_LABEL[i.mode]}`);
+function instTagsHtml(i) {
+  if (isBlind()) return '';
+  const tags = [];
+  for (const s of i.skills || []) {
+    const name = s.split('::')[1] || s;
+    tags.push(`<span class="icard-tag" title="${esc(s)}"><span class="tk">skill</span>${esc(name)}</span>`);
+  }
+  for (const pid of i.plugins || []) {
+    const name = String(pid).split('@')[0];
+    tags.push(`<span class="icard-tag" title="${esc(pid)}"><span class="tk">plugin</span>${esc(name)}</span>`);
+  }
+  for (const [k, v] of Object.entries(i.options || {})) {
+    if (!v) continue;
+    const label = k === 'fast' ? 'Fast' : k === 'sandbox' ? 'Sandbox' : k === 'thinking' ? 'Thinking' : k === 'plan' ? 'Plan' : k === 'agent' ? `Agent: ${v}` : v === true ? k : `${k}: ${v}`;
+    tags.push(`<span class="icard-tag">${esc(label)}</span>`);
+  }
+  return tags.length ? `<div class="icard-tags">${tags.join('')}</div>` : '';
+}
+function leaksHtml(i) {
+  const leaks = i.leaks || [];
+  if (!leaks.length) return '';
+  if (isBlind()) return `<div class="text-warning">Fora do modo · ${leaks.length} ${leaks.length === 1 ? 'item' : 'itens'}</div>`;
+  let mcps = 0, plugs = 0, sks = 0, other = 0;
+  for (const l of leaks) {
+    if (/^MCP\s/i.test(l)) mcps++;
+    else if (/^plugin\s/i.test(l)) plugs++;
+    else if (/^skill\s/i.test(l)) sks++;
+    else other++;
+  }
+  const parts = [
+    mcps ? `${mcps} MCP` : '',
+    plugs ? `${plugs} ${plugs === 1 ? 'plugin' : 'plugins'}` : '',
+    sks ? `${sks} ${sks === 1 ? 'skill' : 'skills'}` : '',
+    other ? `${other} outros` : '',
+  ].filter(Boolean);
+  const head = `Fora do modo · ${leaks.length} ${leaks.length === 1 ? 'item' : 'itens'}${parts.length ? ` (${parts.join(', ')})` : ''}`;
+  return `<details class="leak-box"><summary><span>${esc(head)}</span><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary><div class="leak-list">${leaks.map((l) => `<span class="leak-chip">${esc(l)}</span>`).join('')}</div></details>`;
+}
 let runViewMode = 'cards';
 function applyRunViewMode() {
+  if ($('#runView')) $('#runView').dataset.view = runViewMode;
   $$('#runViewSeg button[data-run-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.runView === runViewMode)));
   $('#cards').classList.toggle('hidden', runViewMode !== 'cards');
   $('#comparePanel').classList.toggle('hidden', runViewMode !== 'table');
@@ -601,7 +631,7 @@ function applyRunViewMode() {
   if (runViewMode === 'compare') renderCompareSide();
 }
 const EYE_OPEN = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>';
-const EYE_OFF = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2l12 12M6.5 3.7A6.5 6.5 0 0 1 14.5 8s-.9 1.6-2.4 2.8M9.9 10A2 2 0 0 1 6 8c0-.4.1-.7.3-1M3.8 5.2C2.3 6.4 1.5 8 1.5 8s2.5 4.5 6.5 4.5c.8 0 1.5-.1 2.2-.4"/></svg>';
+const EYE_OFF = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/><path d="M2.5 13.5L13.5 2.5"/></svg>';
 function renderBlindBtn(animate = false) {
   const btn = $('#blindBtn');
   if (!btn) return;
@@ -805,13 +835,14 @@ function cardHtml(i, deltas) {
     i.verify?.status === 'error' ? `<div class="text-danger" title="${esc(i.verify.error || '')}">Verificação automática falhou</div>` : '',
     i.permissionDenials ? `<div class="text-warning">${i.permissionDenials} ${i.permissionDenials > 1 ? 'ações bloqueadas' : 'ação bloqueada'} por permissão</div>` : '',
     i.askedQuestion ? '<div class="text-warning">Perguntou em vez de concluir</div>' : '',
-    i.leaks?.length ? `<div class="text-warning" title="${esc(i.leaks.join(', '))}">Carregou fora do modo: ${esc(i.leaks.slice(0, 3).join(', '))}${i.leaks.length > 3 ? ` e mais ${i.leaks.length - 3}` : ''}</div>` : '',
+    leaksHtml(i),
   ].join('');
   return `<article class="panel icard" data-id="${i.id}">
     <div class="icard-head">
       <div><div class="icard-title">${esc(instTitle(i))}</div><div class="icard-sub">${esc(instSub(i))}</div></div>
       ${statusHtml(i.status)}
     </div>
+    ${instTagsHtml(i)}
     <div class="thumb" data-act="preview" data-view="${esc(view ? `${view.kind}|${view.path || ''}` : '')}"${lazyAttr} role="button" aria-label="Abrir preview" tabindex="${view ? 0 : -1}">${thumb}${view ? '<span class="thumb-cta" aria-hidden="true"><svg class="ico" viewBox="0 0 16 16"><path d="M9.5 3H13v3.5M6.5 13H3V9.5M13 3L8.5 7.5M3 13l4.5-4.5"/></svg>Expandir preview</span>' : ''}</div>
     <div class="stats">
       <div><span class="k">Tempo</span><span class="v" data-timer>${fmtDur(i.durationMs ?? (i.startedAt ? Date.now() - new Date(i.startedAt) : null))}</span></div>
@@ -941,6 +972,7 @@ function renderCompareSide() {
         <div><div class="icard-title">${esc(instTitle(i))}</div><div class="icard-sub">${esc(instSub(i))}</div></div>
         ${statusHtml(i.status)}
       </div>
+      ${instTagsHtml(i)}
       <div class="cmp-kv">
         <div><span class="k">Tempo</span><span class="v">${fmtDur(i.durationMs)}</span></div>
         <div><span class="k">Custo</span><span class="v">${fmtCost(i)}</span></div>
@@ -1556,6 +1588,7 @@ $('#prefPreviewHover').onchange = (e) => { setPrefs({ previewHover: e.target.che
 async function showSettings() {
   showView('settings');
   currentRun = null; markHistory();
+  renderThemeSeg(true);
   renderPerfPrefs();
   cfEditing = false; $('#cfResult').textContent = ''; $('#cfToken').value = ''; $('#cfAccountField').classList.add('hidden');
   try { cloud = await api('/api/cloud/status'); } catch { cloud = { configured: false }; }
@@ -1631,10 +1664,16 @@ function route() {
 }
 
 (async function init() {
-  renderThemeBtn();
-  $('#themeBtn').onclick = () => { MMUI.theme.toggle(); renderThemeBtn(true); };
-  document.addEventListener('mm-theme', () => renderThemeBtn(false));
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => renderThemeBtn(false));
+  MMUI.enhanceSegmented($('#themeSeg'));
+  renderThemeSeg(true);
+  $$('#themeSeg button[data-theme-opt]').forEach((b) => b.onclick = () => {
+    const opt = b.dataset.themeOpt;
+    MMUI.theme.set(opt === 'system' ? null : opt);
+    renderThemeSeg();
+    toast('Tema atualizado');
+  });
+  document.addEventListener('mm-theme', () => renderThemeSeg());
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => renderThemeSeg());
 
   config = await api('/api/config');
   config.quota ||= {};

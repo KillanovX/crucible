@@ -28,7 +28,6 @@
     </div>
     <div class="side-foot">
       <div class="quota" id="quotaBox"></div>
-      <button type="button" class="btn-round theme-btn" id="themeBtn" aria-label="Alternar tema"></button>
     </div>
   </aside>
 
@@ -169,7 +168,6 @@
 
       <div class="dock" id="runDock" role="toolbar" aria-label="Ações do benchmark">
         <button type="button" class="round" id="blindBtn" aria-pressed="false" aria-label="Avaliação às cegas" data-tip="Avaliação às cegas"><span class="ico-swap"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg></span></button>
-        <span class="dock-sep" aria-hidden="true"></span>
         <button type="button" class="round" id="reuseBtn" aria-label="Reusar configuração" data-tip="Reusar configuração"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3"/></svg></button>
         <button type="button" class="round" id="runCsvBtn" aria-label="Baixar CSV" data-tip="Baixar CSV"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/></svg></button>
         <button type="button" class="round" id="renameBtn" aria-label="Renomear" data-tip="Renomear"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z"/></svg></button>
@@ -211,6 +209,19 @@
     <!-- CONFIGURAÇÕES -->
     <section id="settingsView" class="view hidden">
       <header class="page-head"><h1>Configurações</h1></header>
+      <section class="panel settings-panel" aria-labelledby="themeTitle">
+        <div class="panel-head"><h2 id="themeTitle">Aparência</h2></div>
+        <div class="stack form-narrow">
+          <p class="t-small c3">Escolha o tema da interface ou acompanhe a preferência do sistema.</p>
+          <div>
+            <div class="seg" id="themeSeg" role="group" aria-label="Tema da interface">
+              <button type="button" data-theme-opt="system" aria-pressed="true">Sistema</button>
+              <button type="button" data-theme-opt="light" aria-pressed="false">Claro</button>
+              <button type="button" data-theme-opt="dark" aria-pressed="false">Escuro</button>
+            </div>
+          </div>
+        </div>
+      </section>
       <section class="panel settings-panel" aria-labelledby="perfTitle">
         <div class="panel-head"><h2 id="perfTitle">Desempenho e previews</h2></div>
         <div class="stack form-narrow">

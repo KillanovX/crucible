@@ -252,5 +252,16 @@
   }
   if (stored()) document.documentElement.dataset.theme = stored();
 
-  window.MMUI = { enhanceSelect, enhanceCombobox, enhanceSegmented, closeAll, theme: { effective, toggle: () => applyTheme(effective() === 'dark' ? 'light' : 'dark') } };
+  window.MMUI = {
+    enhanceSelect,
+    enhanceCombobox,
+    enhanceSegmented,
+    closeAll,
+    theme: {
+      effective,
+      stored,
+      set: (t) => applyTheme(t === 'light' || t === 'dark' ? t : null),
+      toggle: () => applyTheme(effective() === 'dark' ? 'light' : 'dark'),
+    },
+  };
 })();

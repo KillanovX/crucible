@@ -53,6 +53,34 @@ for (const [key, p] of Object.entries(loadProviders())) {
   execFile(IS_WIN ? 'where' : 'which', [p.command], { shell: IS_WIN }, (err) => {
     availability[key] = !err;
     if (!err && key === 'opencode') refreshOpenCodeCache();
+    if (!err && key === 'antigravity') refreshAgyQuota();
+  });
+}
+
+let agyQuotaInFlight = false;
+function refreshAgyQuota(ctx = {}) {
+  if (agyQuotaInFlight) return;
+  agyQuotaInFlight = true;
+  exec('agy -p "/quota" --output-format json', { timeout: 25000, windowsHide: true }, (err, stdout) => {
+    agyQuotaInFlight = false;
+    if (err || !stdout) return;
+    let data;
+    try { data = JSON.parse(stdout)?.command?.data; } catch { return; }
+    if (!data?.groups) return;
+    const pools = {};
+    const groups = [];
+    for (const g of data.groups) {
+      const buckets = [];
+      for (const b of g.buckets || []) {
+        const ms = b.reset_time ? Date.parse(b.reset_time) : NaN;
+        const resetsAt = Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : null;
+        const item = { id: b.id, name: b.name, window: b.window, remaining_fraction: b.remaining_fraction, reset_time: b.reset_time, resetsAt };
+        if (b.id) pools[b.id] = item;
+        buckets.push(item);
+      }
+      groups.push({ name: g.name, description: g.description || '', buckets });
+    }
+    if (Object.keys(pools).length) recordQuota('antigravity', { at: new Date().toISOString(), pools, groups }, ctx);
   });
 }
 
@@ -966,6 +994,8 @@ const QUOTA_PROBE_ARGS = ['-p', '--model', 'claude-haiku-5-5', '--effort', 'low'
 function onRunFinished(run) {
   if (run.finishedAt) return;
   updateRun(run, { finishedAt: new Date().toISOString() });
+  if (run.instances.some((i) => i.provider === 'antigravity')) refreshAgyQuota({ runId: run.id });
+  if (run.instances.some((i) => i.provider === 'opencode')) refreshOpenCodeCache();
   if (!run.settings.measureQuota || !run.instances.some((i) => i.provider === 'claude')) return;
   // Uma chamada mínima ao Haiku só para ler a cota DEPOIS do benchmark (a leitura das instâncias acontece no início de cada uma).
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'modelmark-probe-'));
@@ -1418,7 +1448,7 @@ const previewServer = http.createServer((req, res) => {
   const [runId, instId, ...restParts] = p.slice('/runs/'.length).split('/');
   const run = validId(runId) && validId(instId) ? getRun(runId) : null;
   if (!run || !run.instances.some((i) => i.id === instId)) return send(res, 404, 'not found', 'text/plain');
-  return serveStatic(res, path.join(RUNS_DIR, runId, instId), restParts.join('/'), { 'Content-Security-Policy': 'sandbox allow-scripts allow-forms allow-popups allow-modals', 'X-Content-Type-Options': 'nosniff' });
+  return serveStatic(res, path.join(RUNS_DIR, runId, instId), restParts.join('/'), { 'Content-Security-Policy': 'sandbox allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-pointer-lock allow-downloads', 'X-Content-Type-Options': 'nosniff' });
 });
 previewServer.on('error', (e) => { previewOrigin = null; console.error(`Origem de preview indisponível na porta ${PREVIEW_PORT}: ${e.message}. Os previews continuam em /runs/ com sandbox.`); });
 previewServer.listen(PREVIEW_PORT, '127.0.0.1', () => { previewOrigin = `http://127.0.0.1:${PREVIEW_PORT}`; });
