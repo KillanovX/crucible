@@ -39,10 +39,58 @@ const short = (s, n = 160) => { s = String(s ?? '').replace(/\s+/g, ' ').trim();
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 
 // ---------- providers ----------
-const loadProviders = () => readJson(path.join(ROOT, 'providers.json'));
+const dynamicModels = {};
+const providerStats = {};
+const loadProviders = () => {
+  const ps = readJson(path.join(ROOT, 'providers.json'));
+  if (ps.opencode && !ps.opencode.models?.length && dynamicModels.opencode?.length) {
+    ps.opencode = { ...ps.opencode, models: dynamicModels.opencode };
+  }
+  return ps;
+};
 const availability = {};
 for (const [key, p] of Object.entries(loadProviders())) {
-  execFile(IS_WIN ? 'where' : 'which', [p.command], { shell: IS_WIN }, (err) => { availability[key] = !err; });
+  execFile(IS_WIN ? 'where' : 'which', [p.command], { shell: IS_WIN }, (err) => {
+    availability[key] = !err;
+    if (!err && key === 'opencode') refreshOpenCodeCache();
+  });
+}
+
+function refreshOpenCodeCache() {
+  exec('opencode stats --days 7 --json', { timeout: 5000, windowsHide: true }, (err, stdout) => {
+    if (err || !stdout) return;
+    try { providerStats.opencode = JSON.parse(stdout); } catch {}
+  });
+  exec('opencode models', { timeout: 8000, windowsHide: true }, (err, stdout) => {
+    if (err || !stdout) return;
+    const seen = new Set();
+    const list = [];
+    for (const raw of stdout.split(/\r?\n/)) {
+      const id = raw.trim();
+      if (!/^[a-z0-9._-]+\/[a-z0-9._:@#-]+$/i.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      list.push({ id, label: id });
+      if (list.length >= 60) break;
+    }
+    if (list.length) dynamicModels.opencode = list;
+  });
+}
+
+function listClaudePlugins() {
+  const installedPath = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json');
+  const settingsPath = path.join(os.homedir(), '.claude', 'settings.json');
+  let installed = {};
+  try { installed = readJson(installedPath).plugins || {}; } catch { return []; }
+  let enabledMap = {};
+  try { enabledMap = readJson(settingsPath).enabledPlugins || {}; } catch {}
+  const out = [];
+  for (const [id, entries] of Object.entries(installed)) {
+    const entry = Array.isArray(entries) ? entries[0] : entries;
+    if (!entry?.installPath || !fs.existsSync(entry.installPath)) continue;
+    const [name, marketplace = ''] = id.split('@');
+    out.push({ id, name, marketplace, version: entry.version || '', installPath: entry.installPath, enabled: enabledMap[id] !== false });
+  }
+  return out;
 }
 
 function cliVersion(p) {
@@ -53,16 +101,47 @@ function cliVersion(p) {
   });
 }
 
-function buildArgs(p, inst, prompt, permissions) {
+function buildArgs(p, inst, prompt, permissions, runDir = '') {
   const fill = (s) => s.replaceAll('{model}', inst.model || '').replaceAll('{effort}', inst.effort || '').replaceAll('{prompt}', prompt);
+  const opts = inst.options || {};
+  const extra = [];
+  if (inst.provider === 'claude') {
+    const settingsObj = {};
+    if (opts.fast) settingsObj.fastMode = true;
+    const allPlugins = listClaudePlugins();
+    if (inst.mode === 'full' && Array.isArray(inst.plugins)) {
+      settingsObj.enabledPlugins = Object.fromEntries(allPlugins.map((pl) => [pl.id, inst.plugins.includes(pl.id)]));
+    }
+    if (Object.keys(settingsObj).length) extra.push('--settings', JSON.stringify(settingsObj));
+    if (inst.mode !== 'full' && Array.isArray(inst.plugins) && inst.plugins.length) {
+      const byId = new Map(allPlugins.map((pl) => [pl.id, pl]));
+      for (const pid of inst.plugins) { const pl = byId.get(pid); if (pl) extra.push('--plugin-dir', pl.installPath); }
+    }
+  } else if (inst.provider === 'antigravity') {
+    if (opts.sandbox) extra.push('--sandbox');
+  } else if (inst.provider === 'opencode') {
+    if (opts.thinking) extra.push('--thinking');
+    if (opts.agent && /^[a-zA-Z0-9._-]{1,40}$/.test(opts.agent)) extra.push('--agent', opts.agent);
+    if (p.promptVia === 'file-or-arg' && runDir) {
+      extra.push('-f', path.join(runDir, 'prompt.md'), 'Execute todas as instrucoes descritas no arquivo prompt.md anexado.');
+    }
+  }
+
+  const permArgs = opts.plan
+    ? (inst.provider === 'claude' ? ['--permission-mode', 'plan'] : inst.provider === 'antigravity' ? ['--mode', 'plan'] : (p.permissionArgs?.[permissions] || []))
+    : (p.permissionArgs?.[permissions] || []);
+
   const out = [];
+  let placedExtra = false;
   for (const a of p.args) {
     if (a === '{modelArgs}') { if (inst.model) out.push(...(p.modelArgs || []).map(fill)); }
     else if (a === '{effortArgs}') { if (inst.effort) out.push(...(p.effortArgs || []).map(fill)); }
-    else if (a === '{permissionArgs}') out.push(...(p.permissionArgs?.[permissions] || []).map(fill));
+    else if (a === '{permissionArgs}') out.push(...permArgs.map(fill));
     else if (a === '{modeArgs}') out.push(...(p.modeArgs?.[inst.mode] || []).map(fill));
+    else if (a === '{extraArgs}') { out.push(...extra); placedExtra = true; }
     else out.push(fill(a));
   }
+  if (!placedExtra && extra.length) out.push(...extra);
   return out;
 }
 
@@ -414,6 +493,7 @@ async function createRun({ prompt, rules, instances, settings, promptId }) {
     versions[key] = await cliVersion(providers[key]);
   }
 
+  const installedPluginIds = new Set(listClaudePlugins().map((pl) => pl.id));
   const used = new Set();
   // Repetições: cada instância vira N execuções independentes (pasta própria), ligadas por `group`.
   const expanded = instances.flatMap((i, gi) => Array.from({ length: s.repeats }, (_, k) => ({ ...i, gi, rep: k + 1 })));
@@ -422,8 +502,20 @@ async function createRun({ prompt, rules, instances, settings, promptId }) {
     const p = providers[i.provider];
     const mode = MODES.includes(i.mode) ? i.mode : 'pure';
     const skills = mode === 'skills' ? (i.skills || []).filter((x) => resolveSkill(x)) : [];
+    const rawOpts = i.options && typeof i.options === 'object' ? i.options : {};
+    const options = {
+      ...(rawOpts.fast ? { fast: true } : {}),
+      ...(rawOpts.plan ? { plan: true } : {}),
+      ...(rawOpts.sandbox ? { sandbox: true } : {}),
+      ...(rawOpts.thinking ? { thinking: true } : {}),
+      ...(typeof rawOpts.agent === 'string' && /^[a-zA-Z0-9._-]{1,40}$/.test(rawOpts.agent.trim()) ? { agent: rawOpts.agent.trim() } : {}),
+    };
+    const plugins = i.provider === 'claude' && Array.isArray(i.plugins)
+      ? i.plugins.filter((pid) => installedPluginIds.has(pid))
+      : null;
+    const optTag = ['fast', 'plan', 'sandbox', 'thinking'].filter((k) => options[k]).join('-');
     const modeTag = mode === 'skills' ? `skills-${skills.map((x) => x.split('::')[1]).join('+')}` : mode;
-    let iid = slug(`${i.provider}--${i.model || 'default'}--${i.effort || 'default'}--${modeTag}`, 90);
+    let iid = slug(`${i.provider}--${i.model || 'default'}--${i.effort || 'default'}--${modeTag}${optTag ? '--' + optTag : ''}`, 90);
     const base = iid;
     // `group` identifica a configuração (mesmo modelo/esforço/modo/skills); as repetições dividem o mesmo group.
     if (!groupById.has(i.gi)) { let g = base; for (let n = 2; usedGroups.has(g); n++) g = `${base}-${n}`; usedGroups.add(g); groupById.set(i.gi, g); }
@@ -433,7 +525,8 @@ async function createRun({ prompt, rules, instances, settings, promptId }) {
     const modelLabel = p.models?.find((m) => m.id === i.model)?.label || i.model || 'default';
     return {
       id: iid, group, rep: i.rep, repTotal: s.repeats, provider: i.provider, providerLabel: p.label, model: i.model || '', modelLabel, effort: i.effort || '',
-      mode, skills, isolation: mode === 'full' ? 'none' : (p.isolation?.[mode] || 'partial'), isolationVerified: false, leaks: [],
+      mode, skills, options, ...(plugins !== null ? { plugins } : {}),
+      isolation: mode === 'full' ? 'none' : (p.isolation?.[mode] || 'partial'), isolationVerified: false, leaks: [],
       cliVersion: versions[i.provider], status: 'queued',
       ...(p.billing ? { billing: p.billing } : {}), // agy: cota de assinatura, não cobrança por token
     };
@@ -527,7 +620,8 @@ function startInstance(run, inst, p, onDone = () => {}) {
   const rawPath = path.join(RUNS_DIR, run.id, 'logs', `${inst.id}.raw.log`);
   const log = fs.createWriteStream(logPath, { flags: 'a' });
   const raw = fs.createWriteStream(rawPath, { flags: 'a' });
-  const args = buildArgs(p, inst, run.prompt, run.settings.permissions);
+  const runDir = path.join(RUNS_DIR, run.id);
+  const args = buildArgs(p, inst, run.prompt, run.settings.permissions, runDir);
   const writeLog = (line) => {
     line = String(line).replace(/\s+$/, '');
     if (!line) return;
@@ -536,7 +630,8 @@ function startInstance(run, inst, p, onDone = () => {}) {
   };
   const shownCmd = `${p.command} ${args.map((a) => (a.includes(run.prompt) ? a.replace(run.prompt, '<prompt>') : a)).join(' ')}`;
   writeLog(`$ ${shownCmd}${p.promptVia === 'stdin' ? '  < prompt via stdin' : ''}`);
-  writeLog(`· modo: ${inst.mode}${inst.skills.length ? ` (${inst.skills.join(', ')})` : ''} · isolamento: ${inst.isolation} · permissões: ${run.settings.permissions} · CLI ${inst.cliVersion}`);
+  const activeOpts = Object.entries(inst.options || {}).filter(([, v]) => v).map(([k, v]) => (v === true ? k : `${k}=${v}`));
+  writeLog(`· modo: ${inst.mode}${inst.skills.length ? ` (${inst.skills.join(', ')})` : ''}${activeOpts.length ? ` · flags: ${activeOpts.join(', ')}` : ''} · isolamento: ${inst.isolation} · permissões: ${run.settings.permissions} · CLI ${inst.cliVersion}`);
 
   let child;
   try {
@@ -567,7 +662,7 @@ function startInstance(run, inst, p, onDone = () => {}) {
     onText: (t) => { if (t && t.trim()) lastText = t.slice(-800); },
     markAsked: (why) => { if (!asked) { asked = true; writeLog(`pergunta: tentou perguntar ao usuário (${why})`); } },
   };
-  const parser = { 'claude-stream': claudeStreamParser, 'agy-stream': agyStreamParser, 'codex-json': codexJsonParser }[p.parser];
+  const parser = { 'claude-stream': claudeStreamParser, 'agy-stream': agyStreamParser, 'codex-json': codexJsonParser, 'opencode-json': opencodeJsonParser }[p.parser];
   const parse = parser ? parser(ctx) : (line) => { ctx.onText(line); writeLog(line); };
   const lineSplitter = (onLine) => {
     let buf = '';
@@ -693,9 +788,10 @@ function claudeStreamParser({ run, inst, writeLog, tracker, onText, markAsked })
     if (msg.type === 'system' && msg.subtype === 'init') {
       const loaded = { mcp: (msg.mcp_servers || []).map((m) => m.name), skills: msg.skills || [], plugins: (msg.plugins || []).map((x) => x.name || x), tools: (msg.tools || []).length };
       const allowedSkills = new Set(inst.skills.map((s) => s.split('::')[1]));
+      const allowedPlugins = new Set((inst.plugins || []).map((pid) => pid.split('@')[0]));
       const leaks = inst.mode === 'full' ? [] : [
         ...loaded.mcp.map((n) => `MCP ${n}`),
-        ...loaded.plugins.map((n) => `plugin ${n}`),
+        ...loaded.plugins.filter((n) => !allowedPlugins.has(String(n).split('@')[0])).map((n) => `plugin ${n}`),
         ...loaded.skills.filter((n) => !allowedSkills.has(n)).map((n) => `skill ${n}`),
       ];
       const missing = [...allowedSkills].filter((n) => !loaded.skills.includes(n));
@@ -809,6 +905,60 @@ function codexJsonParser({ run, inst, writeLog, tracker, onText }) {
     if (msg.type === 'turn.failed' || msg.type === 'error') return writeLog(`aviso: ${short(msg.error?.message || msg.message || line, 400)}`);
     if (!/^(thread|turn)\.started$|^item\.(started|updated)$/.test(msg.type)) writeLog(short(line, 300));
   };
+}
+
+function opencodeJsonParser({ run, inst, writeLog, tracker, onText }) {
+  let turns = 0, costSum = 0, hasCost = false;
+  return (line) => {
+    let msg; try { msg = JSON.parse(line); } catch { return writeLog(line); }
+    const part = msg.part || {};
+    if (msg.type === 'text' || part.type === 'text') {
+      const txt = part.text || msg.text || '';
+      if (txt.trim()) { writeLog(`modelo: ${short(txt, 300)}`); onText(txt); }
+      return;
+    }
+    if (msg.type === 'tool_use' || part.type === 'tool') {
+      const name = part.tool || msg.tool || msg.name || 'tool';
+      const inp = part.state?.input || part.input || msg.input || {};
+      writeLog(`ferramenta: ${name} ${short(inp.filePath || inp.path || inp.command || inp.pattern || JSON.stringify(inp))}`);
+      return;
+    }
+    if (msg.type === 'step_finish' || part.tokens || msg.tokens || msg.usage) {
+      const tok = part.tokens || msg.tokens || msg.usage || {};
+      const c = tok.cache || {};
+      turns++;
+      tracker.set(`step-${turns}`, {
+        input: tok.input || 0,
+        cacheRead: c.read || tok.cacheRead || 0,
+        cacheWrite5m: c.write || tok.cacheWrite || 0,
+        cacheWrite1h: 0,
+        output: tok.output || 0,
+        thinking: tok.reasoning || 0,
+      });
+      const patch = { turns };
+      const stepCost = part.cost ?? msg.cost;
+      if (typeof stepCost === 'number' && stepCost > 0) { costSum += stepCost; hasCost = true; patch.costUsd = costSum; }
+      updateInst(run, inst, patch);
+      return;
+    }
+    if (msg.type === 'error') return writeLog(`aviso: ${short(msg.error?.message || msg.message || line, 400)}`);
+    if (msg.type && !/^(step_start|session)/.test(msg.type)) writeLog(short(line, 300));
+  };
+}
+
+function localProviderSummary() {
+  const out = {};
+  for (const r of allRuns()) {
+    for (const i of r.instances) {
+      const s = (out[i.provider] ||= { runs: 0, instances: 0, tokensIn: 0, tokensOut: 0, cost: 0 });
+      s.instances++;
+      s.tokensIn += i.tokensIn || 0;
+      s.tokensOut += i.tokensOut || 0;
+      s.cost += i.costUsd ?? i.costEstimate ?? 0;
+    }
+    for (const p of new Set(r.instances.map((i) => i.provider))) out[p].runs++;
+  }
+  return out;
 }
 
 // ---------- fim do benchmark: leitura final de cota ----------
@@ -1089,8 +1239,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/config' && req.method === 'GET') {
       return send(res, 200, {
-        providers: loadProviders(), availability, diagnostics: diagnostics(), skills: listSkills(), pricing: loadPricing(), types: TYPES, tools: toolAvailability,
-        quota: latestQuota, rules: fs.readFileSync(path.join(ROOT, 'rules.default.md'), 'utf8'), previewOrigin,
+        providers: loadProviders(), availability, diagnostics: diagnostics(), skills: listSkills(), plugins: listClaudePlugins(),
+        pricing: loadPricing(), types: TYPES, tools: toolAvailability,
+        quota: latestQuota, providerStats, providerSummary: localProviderSummary(),
+        rules: fs.readFileSync(path.join(ROOT, 'rules.default.md'), 'utf8'), previewOrigin,
       });
     }
     if (p === '/api/quota') return send(res, 200, latestQuota);

@@ -106,37 +106,43 @@
 
     <!-- EXECUÇÃO -->
     <section id="runView" class="view hidden">
-      <header class="page-head">
+      <div class="run-topbar">
+        <div class="seg" id="runViewSeg" role="group" aria-label="Visualização">
+          <button type="button" data-run-view="cards" aria-pressed="true">Cards</button>
+          <button type="button" data-run-view="table" aria-pressed="false">Tabela</button>
+          <button type="button" data-run-view="compare" aria-pressed="false">Comparar</button>
+        </div>
+        <div class="run-topbar-right">
+          <div class="search-pill">
+            <svg class="ico c3" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg>
+            <input id="runSearch" class="pill-input" type="search" placeholder="Buscar instância" aria-label="Buscar instância">
+            <div class="search-pill-sort">
+              <select id="runSort" aria-label="Ordenar instâncias">
+                <option value="">Original</option>
+                <option value="tempo">Tempo</option>
+                <option value="custo">Custo</option>
+                <option value="nota">Nota</option>
+                <option value="entrada">Entrada</option>
+                <option value="saida">Saída</option>
+                <option value="testes">Testes</option>
+              </select>
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary" id="shareBtn">Compartilhar</button>
+        </div>
+      </div>
+
+      <header class="page-head run-hero">
         <div>
           <h1 id="runTitle"></h1>
           <p class="sub" id="runDate"></p>
         </div>
-        <div class="row">
-          <button type="button" class="btn btn-primary" id="shareBtn">Compartilhar</button>
-        </div>
       </header>
-      <div class="tools" id="runTools">
-        <label class="field-pill"><span>Buscar</span><input id="runSearch" class="pill-input" type="search" placeholder="Modelo ou ferramenta" aria-label="Buscar instância"></label>
-        <div class="field-pill field-pill-select"><span>Ordenar por</span>
-          <select id="runSort" aria-label="Ordenar instâncias">
-            <option value="">Original</option>
-            <option value="tempo">Tempo</option>
-            <option value="custo">Custo</option>
-            <option value="nota">Nota</option>
-            <option value="entrada">Entrada</option>
-            <option value="saida">Saída</option>
-            <option value="testes">Testes</option>
-          </select>
-        </div>
-        <label class="pill-toggle"><input type="checkbox" id="blindToggle"><span>Avaliação às cegas</span></label>
-        <div class="spacer"></div>
-        <div class="seg" id="runViewSeg" role="group" aria-label="Visualização">
-          <button type="button" data-run-view="cards" aria-pressed="true">Cards</button>
-          <button type="button" data-run-view="table" aria-pressed="false">Tabela</button>
-        </div>
-      </div>
+
       <section class="metrics" id="runTotals" aria-label="Totais"></section>
+
       <div id="cards" class="cards"></div>
+
       <section class="panel hidden" id="comparePanel">
         <div class="panel-head"><h2>Comparativo</h2></div>
         <div class="table-wrap"><table id="compare"></table></div>
@@ -145,15 +151,25 @@
         <div class="panel-head"><h2>Repetições</h2><span class="t-small c3" id="repeatsNote"></span></div>
         <div class="table-wrap"><table id="repeatsTable"></table></div>
       </section>
-      <section class="panel" id="runPromptPanel">
-        <div class="panel-head"><h2>Prompt enviado</h2></div>
-        <pre class="prompt-text prompt-open" id="runPromptText"></pre>
-      </section>
-      <section class="panel" id="runConfigPanel">
-        <div class="panel-head"><h2>Configuração</h2></div>
-        <dl class="config-list" id="runConfig"></dl>
-      </section>
+
+      <div id="compareTabView" class="stack hidden">
+        <section class="panel" id="compareSidePanel">
+          <div class="panel-head"><h2>Comparação lado a lado</h2><span class="t-small c3" id="compareSideNote"></span></div>
+          <div id="compareSide" class="compare-side"></div>
+        </section>
+        <section class="panel" id="runPromptPanel">
+          <div class="panel-head"><h2>Prompt enviado</h2></div>
+          <pre class="prompt-text prompt-open" id="runPromptText"></pre>
+        </section>
+        <section class="panel" id="runConfigPanel">
+          <div class="panel-head"><h2>Configuração</h2></div>
+          <dl class="config-list" id="runConfig"></dl>
+        </section>
+      </div>
+
       <div class="dock" id="runDock" role="toolbar" aria-label="Ações do benchmark">
+        <button type="button" class="round" id="blindBtn" aria-pressed="false" aria-label="Avaliação às cegas" data-tip="Avaliação às cegas"><span class="ico-swap"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg></span></button>
+        <span class="dock-sep" aria-hidden="true"></span>
         <button type="button" class="round" id="reuseBtn" aria-label="Reusar configuração" data-tip="Reusar configuração"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3"/></svg></button>
         <button type="button" class="round" id="runCsvBtn" aria-label="Baixar CSV" data-tip="Baixar CSV"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/></svg></button>
         <button type="button" class="round" id="renameBtn" aria-label="Renomear" data-tip="Renomear"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z"/></svg></button>
@@ -195,6 +211,20 @@
     <!-- CONFIGURAÇÕES -->
     <section id="settingsView" class="view hidden">
       <header class="page-head"><h1>Configurações</h1></header>
+      <section class="panel settings-panel" aria-labelledby="perfTitle">
+        <div class="panel-head"><h2 id="perfTitle">Desempenho e previews</h2></div>
+        <div class="stack form-narrow">
+          <p class="t-small c3">Miniaturas em tempo real carregam páginas e vídeos dentro dos cards. Em máquinas mais simples ou com muitos benchmarks, limitar esse carregamento reduz o uso de memória e CPU.</p>
+          <label class="pref-row">
+            <input type="checkbox" id="prefPreviewRealtime" checked>
+            <span><span class="strong-text">Preview em tempo real nos cards</span><br><span class="c3 t-small">Exibe as páginas e mídias geradas diretamente nas miniaturas da grade.</span></span>
+          </label>
+          <label class="pref-row pref-sub" id="prefPreviewHoverRow">
+            <input type="checkbox" id="prefPreviewHover">
+            <span><span class="strong-text">Carregar preview apenas ao passar o mouse na miniatura</span><br><span class="c3 t-small">Mantém o card leve até o cursor passar sobre a área de preview.</span></span>
+          </label>
+        </div>
+      </section>
       <section class="panel settings-panel" aria-labelledby="cfTitle">
         <div class="panel-head"><h2 id="cfTitle">Links públicos na Cloudflare</h2></div>
         <div class="stack form-narrow">
@@ -354,6 +384,8 @@
       </select>
       <span class="iso"></span>
       <button type="button" class="btn btn-text btn-icon f-remove" aria-label="Remover instância"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      <div class="inst-opts"></div>
+      <div class="plugins-pick hidden"></div>
       <div class="skills-pick hidden"></div>
       <div class="inst-note"></div>
     </div>
