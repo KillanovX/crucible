@@ -1,4 +1,4 @@
-/* ModelMark — visualização das saídas por tipo (página, imagem, vídeo, tabela, JSON, texto e testes automáticos).
+/* Crucible — visualização das saídas por tipo (página, imagem, vídeo, tabela, JSON, texto e testes automáticos).
    Usado pelo app e pela página compartilhada. Um "item" tem: preview {kind, path}, outputs [{path, kind, size}],
    verify {status, passed, total, checks, error}, e opcionalmente texts {path: conteúdo} (pacote compartilhado). */
 (() => {

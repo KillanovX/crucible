@@ -1,0 +1,102 @@
+<title>Crucible Traço puro</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@500&family=League+Script&family=Sacramento&display=swap">
+<style>
+/* Layout: coluna única à esquerda; palco claro + escuro do nome, depois favicon, ícone e sidebar. */
+:root { --pg: #F3F3F5; --surface: #FFFFFF; --ink: #111111; --muted: #6B6B6B; --line: #E4E4E8;
+  --f-ui: "Geist", system-ui, sans-serif; --f-num: "Geist Mono", ui-monospace, monospace; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --pg: #09090B; --surface: #131316; --ink: #EDEDED; --muted: #8A8A8A; --line: #26262C; color-scheme: dark } }
+:root[data-theme="dark"] { --pg: #09090B; --surface: #131316; --ink: #EDEDED; --muted: #8A8A8A; --line: #26262C; color-scheme: dark }
+.palL, .pal { --bg:#FFFFFF;--a:#111111 }
+.palD { --bg:#09090B;--a:#EDEDED }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pal { --bg:#09090B;--a:#EDEDED } }
+:root[data-theme="dark"] .pal { --bg:#09090B;--a:#EDEDED }
+body { background: var(--pg); color: var(--ink); font: 400 15px/24px var(--f-ui); }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 48px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 40px; }
+h1 { font: 600 32px/40px var(--f-ui); margin: 0; text-wrap: balance; }
+h3 { font: 500 13px/20px var(--f-ui); margin: 0; color: var(--muted); }
+p { margin: 0; max-width: 68ch; }
+.muted { color: var(--muted); } .small { font-size: 13px; line-height: 20px; }
+header { display: grid; gap: 12px; }
+.stage { border-radius: 12px; display: grid; place-items: center; padding: 48px 24px; background: var(--bg); overflow: hidden; border: 1px solid var(--line); }
+.stage.hero { min-height: 320px; }
+.stages { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.stages .stage { min-height: 200px; }
+svg.lt { display: block; height: 160px; width: auto; max-width: 100%; overflow: visible; }
+.hero svg.lt { height: 220px; }
+.stages svg.lt { height: 110px; }
+.details { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 12px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: grid; gap: 16px; align-content: start; min-width: 0; }
+.tabs { display: grid; gap: 8px; }
+.tab { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px; background: var(--pg); font-size: 12px; max-width: 220px; }
+.tab.dk { background: #202124; color: #e8eaed; }
+.fav { width: 16px; height: 16px; border-radius: 4px; background: var(--bg); display: grid; place-items: center; flex: none; overflow: hidden; }
+.fav svg.lt, .sz svg.lt, .app svg.lt { height: 86%; width: 86%; }
+.sizes { display: flex; align-items: end; gap: 16px; }
+.sizes figure { margin: 0; display: grid; justify-items: center; gap: 4px; }
+.sizes figcaption { font: 500 11px/16px var(--f-num); color: var(--muted); }
+.sz, .app { display: grid; place-items: center; background: var(--bg); overflow: hidden; }
+.sz { border-radius: 22%; }
+.app { border-radius: 22%; }
+.apps { display: flex; align-items: end; gap: 16px; flex-wrap: wrap; }
+.mock { display: grid; grid-template-columns: 176px 1fr; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); min-height: 152px; background: var(--pg); }
+.mock aside { background: var(--surface); padding: 12px; display: grid; gap: 4px; align-content: start; border-right: 1px solid var(--line); }
+.mock .brand { height: 40px; margin-bottom: 8px; display: flex; align-items: center; }
+.mock .brand .chip { background: var(--bg); border-radius: 8px; padding: 4px 8px; height: 40px; display: flex; align-items: center; }
+.mock .brand svg.lt { height: 32px; }
+.mock .nav { font-size: 12px; line-height: 24px; color: var(--muted); padding: 0 8px; border-radius: 4px; }
+.mock .nav.on { color: var(--ink); background: var(--pg); }
+.mock main { padding: 16px; display: grid; gap: 8px; align-content: start; }
+.mock .bar { height: 8px; border-radius: 4px; background: var(--line); }
+.notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 24px; }
+.notes div { display: grid; gap: 4px; align-content: start; } .notes b { font-weight: 500; }
+@media (max-width: 860px) { .details, .notes { grid-template-columns: 1fr; } }
+@media (max-width: 620px) { .stages { grid-template-columns: 1fr; } .hero svg.lt { height: 120px; } .stages svg.lt { height: 80px; } .mock { grid-template-columns: 150px 1fr; } }
+</style>
+<div class="wrap">
+  <header>
+    <p class="muted small">Crucible · variação 5 de 5 · lettering noodle</p>
+    <h1>Crucible: traço puro</h1>
+    <p class="muted">O fio sem efeito nenhum: um traço redondo, de espessura constante, numa cor só. É a mais discreta e a que mais combina com a Geist da interface.</p>
+  </header>
+  <div class="stage hero pal"><svg class="lt " viewBox="0 -90 420 140" role="img" aria-label="Crucible"><g style="font-family:"League Script", "Brush Script MT", cursive;font-size:100px;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke"><text x="0" y="0" transform="translate(0.0 0.0)" style="stroke:var(--a);stroke-width:7.0;fill:var(--a);">Crucible</text></g></svg></div>
+  <div class="stages">
+    <div class="stage palL"><svg class="lt " viewBox="0 -90 420 140" role="img" aria-label="Crucible"><g style="font-family:"League Script", "Brush Script MT", cursive;font-size:100px;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke"><text x="0" y="0" transform="translate(0.0 0.0)" style="stroke:var(--a);stroke-width:7.0;fill:var(--a);">Crucible</text></g></svg></div>
+    <div class="stage palD"><svg class="lt " viewBox="0 -90 420 140" role="img" aria-label="Crucible"><g style="font-family:"League Script", "Brush Script MT", cursive;font-size:100px;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke"><text x="0" y="0" transform="translate(0.0 0.0)" style="stroke:var(--a);stroke-width:7.0;fill:var(--a);">Crucible</text></g></svg></div>
+  </div>
+  <div class="details">
+    <div class="panel"><h3>Favicon em tamanho real</h3>
+      <div class="tabs"><div class="tab"><span class="fav pal"><svg class="lt ico" viewBox="0 -90 420 140" role="img" aria-label="C"><g style="font-family:"League Script", "Brush Script MT", cursive;font-size:100px;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke"><text x="0" y="0" transform="translate(0.0 0.0)" style="stroke:var(--a);stroke-width:7.0;fill:var(--a);">C</text></g></svg></span>Crucible</div><div class="tab dk"><span class="fav palD"><svg class="lt ico" viewBox="0 -90 420 140" role="img" aria-label="C"><g style="font-family:"League Script", "Brush Script MT", cursive;font-size:100px;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke"><text x="0" y="0" transform="translate(0.0 0.0)" style="stroke:var(--a);stroke-width:7.0;fill:var(--a);">C</text></g></svg></span>Crucible</div></div>
+      <div class="sizes"><figure><span class="sz pal" style="width:16px;height:16px"><svg class="lt " viewBox="0 -90 420 140" role="img" aria-label="C"><g style="font-family:"League Script", "Brush Script MT", cursive;font-size:100px;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke"><text x="0" y="0" transform="translate(0.0 0.0)" style="stroke:var(--a);stroke-width:7.0;fill:var(--a);">C</text></g></svg></span><figcaption>16</figcaption></figure><figure><span class="sz pal" style="width:32px;height:32px"><svg class="lt " viewBox="0 -90 420 140" role="img" aria-label="C"><g style="font-family:"League Script", "Brush Script MT", cursive;font-size:100px;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke"><text x="0" y="0" transform="translate(0.0 0.0)" style="stroke:var(--a);stroke-width:7.0;fill:var(--a);">C</text></g></svg></span><figcaption>32</figcaption></figure><figure><span class="sz pal" style="width:48px;height:48px"><svg class="lt " viewBox="0 -90 420 140" role="img" aria-label="C"><g style="font-family:"League Script", "Brush Script MT", cursive;font-size:100px;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke"><text x="0" y="0" transform="translate(0.0 0.0)" style="stroke:var(--a);stroke-width:7.0;fill:var(--a);">C</text></g></svg></span><figcaption>48</figcaption></figure></div>
+    </div>
+    <div class="panel"><h3>Ícone de app</h3>
+      <div class="apps"><span class="app palL" style="width:96px;height:96px"><svg class="lt " viewBox="0 -90 420 140" role="img" aria-label="C"><g style="font-family:"League Script", "Brush Script MT", cursive;font-size:100px;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke"><text x="0" y="0" transform="translate(0.0 0.0)" style="stroke:var(--a);stroke-width:7.0;fill:var(--a);">C</text></g></svg></span><span class="app palD" style="width:96px;height:96px"><svg class="lt " viewBox="0 -90 420 140" role="img" aria-label="C"><g style="font-family:"League Script", "Brush Script MT", cursive;font-size:100px;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke"><text x="0" y="0" transform="translate(0.0 0.0)" style="stroke:var(--a);stroke-width:7.0;fill:var(--a);">C</text></g></svg></span><span class="app pal" style="width:48px;height:48px"><svg class="lt " viewBox="0 -90 420 140" role="img" aria-label="C"><g style="font-family:"League Script", "Brush Script MT", cursive;font-size:100px;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke"><text x="0" y="0" transform="translate(0.0 0.0)" style="stroke:var(--a);stroke-width:7.0;fill:var(--a);">C</text></g></svg></span></div>
+    </div>
+    <div class="panel"><h3>Na sidebar do app</h3>
+      <div class="mock"><aside><div class="brand"><span class="chip pal"><svg class="lt " viewBox="0 -90 420 140" role="img" aria-label="Crucible"><g style="font-family:"League Script", "Brush Script MT", cursive;font-size:100px;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke"><text x="0" y="0" transform="translate(0.0 0.0)" style="stroke:var(--a);stroke-width:7.0;fill:var(--a);">Crucible</text></g></svg></span></div><div class="nav on">Benchmarks</div><div class="nav">Prompts</div><div class="nav">Configurações</div></aside><main><div class="bar" style="width:60%"></div><div class="bar" style="width:85%"></div><div class="bar" style="width:40%"></div></main></div>
+    </div>
+  </div>
+  <div class="notes">
+    <div><b>Cores</b><p class="muted">Só preto, branco e os cinzas do app, os mesmos de public/styles.css. Nenhuma cor nova.</p></div>
+    <div><b>Letra</b><p class="muted">Script monolinear mais vertical (League Script) com traço redondo grosso e miolo vazado. Na versão final o fio é redesenhado à mão.</p></div>
+    <div><b>Ícone</b><p class="muted">A inicial C no mesmo fio. Em 16 px ela vira um laço simples, que é o que precisa ser lido.</p></div>
+  </div>
+</div>
+<script>
+// Ajusta o viewBox de cada lettering à caixa real do texto, depois que as fontes carregam.
+function fit() {
+  document.querySelectorAll('svg.lt').forEach(s => {
+    const g = s.querySelector('g'); let b; try { b = g.getBBox(); } catch (e) { return; }
+    if (!b.width) return;
+    const ts = [...g.querySelectorAll('text')];
+    const pad = Math.max(...ts.map(t => parseFloat(t.style.strokeWidth) || 0)) / 2 + 2;
+    const off = ts.map(t => { const m = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(t.getAttribute('transform')); return m ? [+m[1], +m[2]] : [0, 0]; });
+    const minX = Math.min(0, ...off.map(o => o[0])), maxX = Math.max(0, ...off.map(o => o[0]));
+    const minY = Math.min(0, ...off.map(o => o[1])), maxY = Math.max(0, ...off.map(o => o[1]));
+    let x = b.x + minX - pad, y = b.y + minY - pad, w = b.width + maxX - minX + pad * 2, h = b.height + maxY - minY + pad * 2;
+    if (s.closest('.fav,.sz,.app')) { const m = Math.max(w, h); x -= (m - w) / 2; y -= (m - h) / 2; w = h = m; }
+    s.setAttribute('viewBox', [x, y, w, h].map(n => n.toFixed(1)).join(' '));
+  });
+}
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(fit);
+</script>

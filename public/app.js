@@ -316,7 +316,7 @@ function addInstanceRow(inst = {}) {
     if (!show) return;
     const chosen = new Set(JSON.parse(node.dataset.skills || '[]'));
     if (!config.skills.length) {
-      pick.innerHTML = '<span class="hint">Nenhuma skill encontrada. Coloque pastas com SKILL.md em ModelMark/skills.</span>';
+      pick.innerHTML = '<span class="hint">Nenhuma skill encontrada. Coloque pastas com SKILL.md na pasta skills do Crucible.</span>';
       return;
     }
     pick.innerHTML = config.skills.map((s) => `<label class="pick-row" title="${esc(s.description)}">
@@ -1288,7 +1288,7 @@ $('#runCsvBtn').onclick = () => {
   const csv = [cols.join(','), ...visibleRunInstances().map((i) => cols.map((c) => { const v = val(i, c); return v == null ? '' : `"${String(v).replace(/"/g, '""')}"`; }).join(','))].join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = `modelmark-${currentRun.id}.csv`;
+  a.download = `crucible-${currentRun.id}.csv`;
   a.click();
   toast('CSV baixado');
 };
@@ -1429,7 +1429,7 @@ $('#csvBtn').onclick = () => {
   const csv = [cols.join(','), ...filteredRows().map((r) => cols.map((c) => { const v = val(r, c); return v == null ? '' : `"${String(v).replace(/"/g, '""')}"`; }).join(','))].join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = `modelmark-historico-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `crucible-historico-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   toast('CSV baixado');
 };
@@ -1669,7 +1669,7 @@ async function showSettings() {
   renderPerfPrefs();
   cfEditing = false; $('#cfResult').textContent = ''; $('#cfToken').value = ''; $('#cfAccountField').classList.add('hidden');
   try { cloud = await api('/api/cloud/status'); } catch { cloud = { configured: false }; }
-  $('#cfProject').value = cloud.projectName || 'modelmark-shares';
+  $('#cfProject').value = cloud.projectName || 'crucible-shares';
   renderSettings();
 }
 $('#cfChange').onclick = () => { cfEditing = true; $('#cfResult').textContent = ''; renderSettings(); $('#cfToken').focus(); };

@@ -54,7 +54,9 @@ Pare depois de entregar e espere eu escolher uma variação. Não refine nem ava
 
 ## DNA de design (obrigatório)
 
-Versão 1.2 · 14 nov 2026 · implementação de referência: ModelMark, direção "Monocromo" (os tokens completos estão na seção 4 abaixo)
+Versão 1.3 · 27 nov 2026 · implementação de referência: Crucible (antes ModelMark), direção "Monocromo" (os tokens completos estão na seção 4 abaixo)
+
+Mudanças da 1.3: o app passou a se chamar Crucible; a família sans de referência é a Sora (Geist Mono continua nos números). A marca é o símbolo "Par" (duas lâminas inclinadas, `public/logo.svg`) com o nome em Sora 600.
 
 Mudanças da 1.2: campos e botão secundário preenchidos, sem borda; foco de campo com borda fina em `--text-muted` no lugar do anel (1.5, 1.6, 1.8, 4). Escolhidos entre 5 opções de campo comparadas lado a lado.
 
@@ -223,9 +225,9 @@ Toda regra é verificável: tem um número ou uma condição de sim/não. Quando
 
 Cada produto escolhe um valor dentro da faixa e usa esse valor em todas as telas.
 
-| Variável | Regra | Referência (ModelMark) |
+| Variável | Regra | Referência (Crucible) |
 |---|---|---|
-| Família sans | neo-grotesca ou geométrica do Google Fonts, com pesos 400/500/600 e números tabulares. Proibido: serifada, slab, script, display decorativa, condensada | Geist |
+| Família sans | neo-grotesca ou geométrica do Google Fonts, com pesos 400/500/600 e números tabulares. Proibido: serifada, slab, script, display decorativa, condensada | Sora |
 | Família mono | monoespaçada do Google Fonts com 400/500, usada só em números e código | Geist Mono |
 | Body | 14/20 ou 16/24 px | 14/20 |
 | Small | 1–2px abaixo do body, line-height 16 ou 20 | 13/20 |
@@ -262,13 +264,13 @@ Cada produto escolhe um valor dentro da faixa e usa esse valor em todas as telas
 
 ---
 
-### 4. Implementação de referência (tokens do ModelMark)
+### 4. Implementação de referência (tokens do Crucible)
 
 ```css
-/* Fontes: https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap */
+/* Fontes: https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap */
 :root {
   /* tipografia */
-  --font-sans: 'Geist', system-ui, sans-serif;
+  --font-sans: 'Sora', system-ui, sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, monospace;
   --font-num: var(--font-mono);
   --display-size: 44px; --display-lh: 48px; --display-w: 500; --display-ls: -0.035em;

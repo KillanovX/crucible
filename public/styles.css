@@ -1,9 +1,9 @@
 /* =====================================================================
-   ModelMark · Bento (Opcao C) + Sidebar & Dock Flutuante (Opcao D)
+   Crucible · Bento (Opcao C) + Sidebar & Dock Flutuante (Opcao D)
    Acabamento e motion baseados em emilkowalski/skills.
    ===================================================================== */
 :root {
-  --font-sans: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Sora', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, Consolas, monospace;
   --display-size: 44px; --display-lh: 48px; --display-w: 500; --display-ls: -0.035em;
   --h1-size: 28px;      --h1-lh: 36px;      --h1-w: 500;      --h1-ls: -0.025em;
@@ -150,7 +150,7 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
   border-radius: var(--r-pill); background: var(--field); align-self: flex-start;
   font-size: var(--body-size); line-height: var(--body-lh); font-weight: 600;
 }
-.brand-mark { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: var(--text); stroke-width: 3; stroke-linejoin: miter; stroke-linecap: butt; }
+.brand-mark { width: 18px; height: 18px; flex-shrink: 0; fill: var(--text); }
 .nav { display: flex; flex-direction: column; gap: var(--s1); }
 .nav a {
   display: flex; align-items: center; gap: var(--s3); height: var(--nav-h); padding: 0 var(--s4);

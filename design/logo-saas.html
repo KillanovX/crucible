@@ -1,0 +1,124 @@
+<title>Lanes ou Crucible: marcas</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@500&family=Inter+Tight:wght@600&family=Manrope:wght@700;800&family=Plus+Jakarta+Sans:wght@700&family=Space+Grotesk:wght@600&display=swap">
+<style>
+/* Layout: uma seção por conceito; Lanes e Crucible lado a lado, cada um com assinatura no claro, no escuro, favicon e ícone de app. */
+:root {
+  --bg: #F3F3F5; --surface: #FFFFFF; --text: #111111; --muted: #6B6B6B; --border: #E4E4E8;
+  --ink: #111111; --paper: #FFFFFF;
+  --f-ui: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif; --f-num: "Geist Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #09090B; --surface: #131316; --text: #EDEDED; --muted: #8A8A8A; --border: #26262C; color-scheme: dark } }
+:root[data-theme="dark"] { --bg: #09090B; --surface: #131316; --text: #EDEDED; --muted: #8A8A8A; --border: #26262C; color-scheme: dark }
+
+body { background: var(--bg); color: var(--text); font: 400 14px/20px var(--f-ui); }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 48px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 48px; }
+header { display: grid; gap: 8px; }
+h1 { font: 600 28px/36px var(--f-ui); margin: 0; letter-spacing: -0.01em; }
+h2 { font: 600 18px/24px var(--f-ui); margin: 0; }
+p { margin: 0; max-width: 72ch; }
+.muted { color: var(--muted); }
+
+.concept { display: grid; gap: 12px; }
+.head { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cell { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; display: grid; background: var(--surface); min-width: 0; }
+.stage { display: grid; place-items: center; min-height: 168px; padding: 32px 24px; }
+.stage.light { background: var(--paper); color: var(--ink); }
+.stage.dark { background: var(--ink); color: var(--paper); min-height: 112px; }
+.row { display: grid; grid-template-columns: 1fr auto; border-top: 1px solid var(--border); }
+.row .stage.dark { border-radius: 0; }
+.marks { display: flex; gap: 16px; align-items: end; padding: 16px 20px; background: var(--surface); }
+.marks figure { margin: 0; display: grid; gap: 4px; justify-items: center; }
+.marks figcaption { font: 500 11px/16px var(--f-num); color: var(--muted); }
+.fav { color: var(--text); display: block; }
+.tile { display: grid; place-items: center; border-radius: 22%; background: var(--text); color: var(--surface); }
+.tile svg { width: 58%; height: 58%; }
+
+.lockup { display: flex; align-items: center; gap: 0.45em; font-size: 40px; line-height: 1; white-space: nowrap; }
+.lockup svg { width: 1.05em; height: 1.05em; flex: none; }
+.dark .lockup { font-size: 28px; }
+.word { letter-spacing: -0.03em; }
+
+.c1 .word { font-family: "Geist", system-ui, sans-serif; font-weight: 600; }
+.c2 .word { font-family: "Inter Tight", "Geist", system-ui, sans-serif; font-weight: 600; letter-spacing: -0.035em; }
+.c3 .word { font-family: "Manrope", "Geist", system-ui, sans-serif; font-weight: 800; letter-spacing: -0.04em; }
+.c4 .word { font-family: "Plus Jakarta Sans", "Geist", system-ui, sans-serif; font-weight: 700; letter-spacing: -0.035em; }
+.c5 .word { font-family: "Space Grotesk", "Geist Mono", ui-monospace, monospace; font-weight: 600; letter-spacing: -0.02em; }
+.c5 .lockup { gap: 0; }
+
+@media (max-width: 760px) {
+  .cols { grid-template-columns: 1fr; }
+  .lockup { font-size: 32px; }
+  .row { grid-template-columns: 1fr; }
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Marcas para Lanes e Crucible</h1>
+    <p class="muted">Cinco conceitos no padrão das marcas de SaaS que você mandou: um símbolo geométrico sólido, de poucas formas, e o nome numa sans limpa com espaçamento apertado. Tudo em preto e branco, como o app. Cada símbolo também é o favicon e o ícone de app.</p>
+  </header>
+  <div id="list" style="display:grid;gap:48px"></div>
+</div>
+
+<script>
+// Símbolos em grade de 32. Sólidos, cor do texto (currentColor).
+const SYM = {
+  // 1 Raias: três barras de alturas diferentes, como o placar de um benchmark.
+  bars: () => `<rect x="3" y="4" width="7" height="24" rx="3.5"/><rect x="12.5" y="14" width="7" height="14" rx="3.5"/><rect x="22" y="9" width="7" height="19" rx="3.5"/>`,
+  // 2 Par: duas lâminas inclinadas, uma menor que a outra. Dois modelos, mesmo prompt.
+  pair: () => `<path d="M8.5 4h10.5l-6.5 24H2z"/><path d="M21 12h10l-4.3 16H16.7z"/>`,
+  // 3 Bloco: quadrado sólido com três raias vazadas de alturas diferentes.
+  tile: () => `<path fill-rule="evenodd" d="M8 2h16a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6H8a6 6 0 0 1-6-6V8a6 6 0 0 1 6-6zM10 8.5a2 2 0 0 0-2 2V22a2 2 0 0 0 4 0V10.5a2 2 0 0 0-2-2zm6 7a2 2 0 0 0-2 2V22a2 2 0 0 0 4 0v-4.5a2 2 0 0 0-2-2zm6-3.5a2 2 0 0 0-2 2V22a2 2 0 0 0 4 0v-8a2 2 0 0 0-2-2z"/>`,
+  // 4 Monograma: L com um ponto (Lanes) e C aberto com uma gota dentro, o cadinho (Crucible).
+  monoL: () => `<rect x="4" y="3" width="8" height="26" rx="4"/><rect x="4" y="21" width="24" height="8" rx="4"/><circle cx="22.5" cy="9.5" r="5"/>`,
+  monoC: () => `<path d="M25.2 8.6A11.5 11.5 0 1 0 25.2 23.4" fill="none" stroke="currentColor" stroke-width="7.5" stroke-linecap="round"/><circle cx="16" cy="16" r="4"/>`,
+};
+const C = [
+  { n: 1, t: 'Raias', d: 'Três barras arredondadas de alturas diferentes: o resultado de um benchmark reduzido a um símbolo. Nome em Geist, a mesma fonte do app.',
+    sym: { Lanes: 'bars', Crucible: 'bars' }, word: w => w.toLowerCase() },
+  { n: 2, t: 'Par', d: 'Duas lâminas inclinadas, uma maior que a outra: dois modelos lado a lado. Lê como movimento e velocidade. Nome em Inter Tight, com maiúscula.',
+    sym: { Lanes: 'pair', Crucible: 'pair' }, word: w => w },
+  { n: 3, t: 'Bloco', d: 'Um quadrado sólido com três raias vazadas. Já nasce com cara de ícone de app e funciona muito bem em 16 px. Nome em Manrope encorpada.',
+    sym: { Lanes: 'tile', Crucible: 'tile' }, word: w => w.toLowerCase() },
+  { n: 4, t: 'Monograma', d: 'A inicial construída com formas redondas. No Lanes, um L com um ponto; no Crucible, um C aberto com uma gota dentro, como o metal no cadinho. Nome em Plus Jakarta Sans.',
+    sym: { Lanes: 'monoL', Crucible: 'monoC' }, word: w => w.toLowerCase() },
+  { n: 5, t: 'Só o nome', d: 'Sem símbolo, como radicle e ably: o nome em Space Grotesk, com um ponto quadrado no fim. O favicon é a inicial num quadrado.',
+    sym: null, word: w => w.toLowerCase() },
+];
+
+const icon = (k, cls = '') => `<svg class="${cls}" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">${SYM[k]()}</svg>`;
+const letterIcon = w => `<svg viewBox="0 0 32 32" aria-hidden="true"><text x="16" y="23" text-anchor="middle" font-family="Space Grotesk, Geist Mono, monospace" font-weight="600" font-size="22" fill="currentColor">${w[0].toLowerCase()}</text></svg>`;
+function lockup(c, name) {
+  const k = c.sym && c.sym[name];
+  return `<div class="lockup" role="img" aria-label="${name}">${k ? icon(k) : ''}<span class="word">${c.word(name)}${k ? '' : '<span style="display:inline-block;width:.16em;height:.16em;background:currentColor;margin-left:.06em"></span>'}</span></div>`;
+}
+function mark(c, name, size) {
+  const k = c.sym && c.sym[name];
+  if (!k) return `<span class="tile" style="width:${size}px;height:${size}px;border-radius:${size > 20 ? '22%' : '3px'}">${letterIcon(name)}</span>`;
+  return `<span class="fav" style="width:${size}px;height:${size}px">${icon(k)}</span>`;
+}
+
+document.getElementById('list').innerHTML = C.map(c => `
+  <section class="concept c${c.n}" aria-labelledby="c${c.n}">
+    <div class="head"><h2 id="c${c.n}">${c.n} · ${c.t}</h2><p class="muted">${c.d}</p></div>
+    <div class="cols">${['Lanes', 'Crucible'].map(name => `
+      <div class="cell">
+        <div class="stage light">${lockup(c, name)}</div>
+        <div class="row">
+          <div class="stage dark">${lockup(c, name)}</div>
+          <div class="marks">
+            <figure>${mark(c, name, 16)}<figcaption>16</figcaption></figure>
+            <figure>${mark(c, name, 32)}<figcaption>32</figcaption></figure>
+            <figure><span class="tile" style="width:56px;height:56px">${c.sym ? icon(c.sym[name]) : letterIcon(name)}</span><figcaption>app</figcaption></figure>
+          </div>
+        </div>
+      </div>`).join('')}</div>
+  </section>`).join('');
+// .fav precisa que o svg preencha a caixa
+document.querySelectorAll('.fav svg').forEach(s => { s.style.width = '100%'; s.style.height = '100%'; s.style.display = 'block'; });
+</script>

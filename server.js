@@ -1,4 +1,4 @@
-// ModelMark — benchmark de modelos/CLIs lado a lado. Sem dependências: `node server.js`
+// Crucible — benchmark de modelos/CLIs lado a lado. Sem dependências: `node server.js`
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
@@ -346,7 +346,7 @@ function installFixtures(run, dir) {
 // ---------- skills ----------
 function skillSources() {
   return [
-    { source: 'modelmark', dir: SKILLS_DIR },
+    { source: 'crucible', dir: SKILLS_DIR },
     { source: '~/.agents/skills', dir: path.join(os.homedir(), '.agents', 'skills') },
     { source: '~/.claude/skills', dir: path.join(os.homedir(), '.claude', 'skills') },
     { source: '~/.gemini/skills', dir: path.join(os.homedir(), '.gemini', 'skills') },
@@ -367,7 +367,8 @@ function listSkills() {
   return out;
 }
 function resolveSkill(id) {
-  const [source, name] = id.split('::');
+  let [source, name] = id.split('::');
+  if (source === 'modelmark') source = 'crucible'; // id usado antes da troca de nome
   const src = skillSources().find((s) => s.source === source);
   if (!src || !name || name.includes('..') || /[\\/]/.test(name)) return null;
   const dir = path.join(src.dir, name);
@@ -404,7 +405,17 @@ const validId = (s) => typeof s === 'string' && SAFE_ID.test(s) && s !== '.' && 
 const runFile = (runId) => path.join(RUNS_DIR, runId, 'run.json');
 function readRun(runId) {
   if (!validId(runId)) return null;
-  try { const r = readJson(runFile(runId)); return r && r.id === runId ? r : null; } catch { return null; }
+  try {
+    const r = readJson(runFile(runId));
+    if (!r || r.id !== runId) return null;
+    for (const inst of r.instances || []) {
+      if (inst.provider === 'claude' && inst.loadedContext && inst.isolationVerified) {
+        inst.leaks = computeClaudeLeaks(inst, inst.loadedContext);
+        inst.isolation = inst.mode === 'full' ? 'none' : inst.leaks.length ? 'partial' : 'strict';
+      }
+    }
+    return r;
+  } catch { return null; }
 }
 const runCache = new Map();
 function getRun(runId) {
@@ -795,7 +806,7 @@ function runVerify(run, inst) {
   const startedAt = new Date().toISOString();
   updateInst(run, inst, { verify: { status: 'running', startedAt } });
   appendInstLog(run, inst, 'verificação: rodando os testes automáticos');
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'modelmark-verify-'));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'crucible-verify-'));
   const child = spawn(process.execPath, [script, dir], { cwd, windowsHide: true, detached: !IS_WIN, env: verifyEnv() });
   verifying.set(key, child);
   let out = '', err = '';
@@ -841,6 +852,28 @@ function claudeUsage(u = {}) {
   };
 }
 
+const CLAUDE_BUILTIN_SKILLS = new Set([
+  'deep-research', 'design', 'design-sync', 'dataviz', 'update-config', 'verify', 'debug',
+  'code-review', 'simplify', 'batch', 'fewer-permission-prompts', 'doctor', 'claude-approvals',
+  'loop', 'schedule', 'claude-api', 'workflow-authoring', 'run', 'run-skill-generator',
+  'plugin-authoring', 'keybindings-help', 'remember', 'security-review', 'skill-creator',
+  'claude-developer-platform',
+]);
+const isBuiltinClaudePlugin = (x) => (x && typeof x === 'object' && (x.path === 'builtin' || String(x.source || '').endsWith('@builtin'))) || /^cc-plugin-/.test(String(x?.name || x));
+const isBuiltinClaudeSkill = (name, userSkillNames) => CLAUDE_BUILTIN_SKILLS.has(name) && !userSkillNames.has(name);
+function computeClaudeLeaks(inst, loaded, rawPlugins = null) {
+  if (inst.mode === 'full') return [];
+  const allowedSkills = new Set((inst.skills || []).map((s) => s.split('::')[1]));
+  const allowedPlugins = new Set((inst.plugins || []).map((pid) => String(pid).split('@')[0]));
+  const userSkillNames = new Set(listSkills().map((s) => s.name));
+  const extPlugins = (rawPlugins || loaded.plugins || []).filter((x) => !isBuiltinClaudePlugin(x)).map((x) => x?.name || x);
+  return [
+    ...(loaded.mcp || []).map((n) => `MCP ${n}`),
+    ...extPlugins.filter((n) => !allowedPlugins.has(String(n).split('@')[0])).map((n) => `plugin ${n}`),
+    ...(loaded.skills || []).filter((n) => !allowedSkills.has(n) && !allowedPlugins.has(String(n).split(':')[0]) && !isBuiltinClaudeSkill(n, userSkillNames)).map((n) => `skill ${n}`),
+  ];
+}
+
 function claudeStreamParser({ run, inst, writeLog, tracker, onText, markAsked }) {
   const currentMsg = {}; // por agente (principal / subagente) -> id da mensagem em streaming
   return (line) => {
@@ -853,14 +886,11 @@ function claudeStreamParser({ run, inst, writeLog, tracker, onText, markAsked })
       return;
     }
     if (msg.type === 'system' && msg.subtype === 'init') {
-      const loaded = { mcp: (msg.mcp_servers || []).map((m) => m.name), skills: msg.skills || [], plugins: (msg.plugins || []).map((x) => x.name || x), tools: (msg.tools || []).length };
+      const rawPlugins = msg.plugins || [];
+      const externalPlugins = rawPlugins.filter((x) => !isBuiltinClaudePlugin(x)).map((x) => x?.name || x);
+      const loaded = { mcp: (msg.mcp_servers || []).map((m) => m.name), skills: msg.skills || [], plugins: externalPlugins, tools: (msg.tools || []).length };
       const allowedSkills = new Set(inst.skills.map((s) => s.split('::')[1]));
-      const allowedPlugins = new Set((inst.plugins || []).map((pid) => pid.split('@')[0]));
-      const leaks = inst.mode === 'full' ? [] : [
-        ...loaded.mcp.map((n) => `MCP ${n}`),
-        ...loaded.plugins.filter((n) => !allowedPlugins.has(String(n).split('@')[0])).map((n) => `plugin ${n}`),
-        ...loaded.skills.filter((n) => !allowedSkills.has(n) && !allowedPlugins.has(String(n).split(':')[0])).map((n) => `skill ${n}`),
-      ];
+      const leaks = computeClaudeLeaks(inst, loaded, rawPlugins);
       const missing = [...allowedSkills].filter((n) => !loaded.skills.includes(n));
       if (missing.length) writeLog(`aviso: skill pedida não carregou: ${missing.join(', ')}`);
       updateInst(run, inst, {
@@ -1037,7 +1067,7 @@ function onRunFinished(run) {
   if (run.instances.some((i) => i.provider === 'opencode')) refreshOpenCodeCache();
   if (!run.settings.measureQuota || !run.instances.some((i) => i.provider === 'claude')) return;
   // Uma chamada mínima ao Haiku só para ler a cota DEPOIS do benchmark (a leitura das instâncias acontece no início de cada uma).
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'modelmark-probe-'));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'crucible-probe-'));
   const child = spawn('claude', QUOTA_PROBE_ARGS, { cwd, shell: true, windowsHide: true, detached: !IS_WIN });
   probes.add(child);
   const probeTimer = setTimeout(() => killTree(child), 120000); // a sonda não pode ficar presa para sempre
@@ -1219,7 +1249,7 @@ async function createShare(run, { blind, includeLogs, publish, days }) {
   fs.copyFileSync(path.join(PUBLIC_DIR, 'ui.js'), path.join(dir, 'assets', 'ui.js'));
   fs.copyFileSync(path.join(PUBLIC_DIR, 'outputs.js'), path.join(dir, 'assets', 'outputs.js'));
   fs.writeFileSync(path.join(dir, 'LEIA-ME.txt'), [
-    `ModelMark · ${data.name}`, '',
+    `Crucible · ${data.name}`, '',
     '1. Descompacte esta pasta.',
     '2. Abra o arquivo index.html no Chrome, Edge ou Firefox.',
     blind ? '\nOs resultados estão identificados só por letra, em ordem aleatória.' : '',
@@ -1495,7 +1525,7 @@ previewServer.listen(PREVIEW_PORT, '127.0.0.1', () => { previewOrigin = `http://
 
 // Porta ocupada (ex.: segundo clique em start.cmd) ou qualquer falha ao abrir a porta: sai com erro, sem tocar nos dados do outro servidor.
 server.on('error', (e) => {
-  console.error(e.code === 'EADDRINUSE' ? `A porta ${PORT} já está ocupada (EADDRINUSE). Provavelmente o ModelMark já está rodando; este processo vai encerrar sem alterar nada.` : `Não foi possível iniciar o servidor: ${e.message}`);
+  console.error(e.code === 'EADDRINUSE' ? `A porta ${PORT} já está ocupada (EADDRINUSE). Provavelmente o Crucible já está rodando; este processo vai encerrar sem alterar nada.` : `Não foi possível iniciar o servidor: ${e.message}`);
   process.exit(1);
 });
-server.listen(PORT, '127.0.0.1', () => { recoverAfterRestart(); console.log(`ModelMark rodando em http://localhost:${PORT}`); });
+server.listen(PORT, '127.0.0.1', () => { recoverAfterRestart(); console.log(`Crucible rodando em http://localhost:${PORT}`); });

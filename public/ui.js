@@ -1,4 +1,4 @@
-/* ModelMark UI — componentes que o DNA exige e o navegador não entrega estilizados.
+/* Crucible UI — componentes que o DNA exige e o navegador não entrega estilizados.
    - enhanceSelect(select): troca o popup nativo por um listbox estilizado. O <select> continua no DOM
      como fonte da verdade: o resto do código lê/escreve .value e recebe 'change' normalmente.
    - enhanceCombobox(input, getOptions): campo de texto livre com lista de sugestões (substitui <datalist>).

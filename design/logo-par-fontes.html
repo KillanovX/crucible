@@ -1,0 +1,87 @@
+<title>Par: fontes do nome</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@600&family=Geist:wght@400;500;600&family=Geist+Mono:wght@500&family=Instrument+Sans:wght@600&family=Inter+Tight:wght@600&family=Outfit:wght@500&family=Sora:wght@600&display=swap">
+<style>
+/* Layout: uma seção por fonte; Lanes e Crucible lado a lado, no claro, no escuro e na sidebar do app. */
+:root {
+  --bg: #F3F3F5; --surface: #FFFFFF; --text: #111111; --muted: #6B6B6B; --border: #E4E4E8; --field: #EEEEF1;
+  --ink: #111111; --paper: #FFFFFF;
+  --f-ui: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif; --f-num: "Geist Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #09090B; --surface: #131316; --text: #EDEDED; --muted: #8A8A8A; --border: #26262C; --field: #1F1F24; color-scheme: dark } }
+:root[data-theme="dark"] { --bg: #09090B; --surface: #131316; --text: #EDEDED; --muted: #8A8A8A; --border: #26262C; --field: #1F1F24; color-scheme: dark }
+
+body { background: var(--bg); color: var(--text); font: 400 14px/20px var(--f-ui); }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 48px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 48px; }
+header { display: grid; gap: 8px; }
+h1 { font: 600 28px/36px var(--f-ui); margin: 0; letter-spacing: -0.01em; }
+h2 { font: 600 18px/24px var(--f-ui); margin: 0; }
+p { margin: 0; max-width: 72ch; }
+.muted { color: var(--muted); }
+
+.sec { display: grid; gap: 12px; }
+.head { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cell { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; display: grid; background: var(--surface); min-width: 0; }
+.stage { display: grid; place-items: center; padding: 32px 24px; }
+.stage.light { background: var(--paper); color: var(--ink); min-height: 160px; }
+.row { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--border); }
+.stage.dark { background: var(--ink); color: var(--paper); min-height: 112px; }
+.side { background: var(--surface); padding: 16px; display: grid; gap: 4px; align-content: center; }
+.side .brand { height: 32px; display: flex; align-items: center; padding: 0 8px; margin-bottom: 4px; }
+.side .brand .lockup { font-size: 19px; }
+.side .nav { font-size: 13px; line-height: 28px; padding: 0 8px; border-radius: 6px; color: var(--muted); }
+.side .nav.on { background: var(--field); color: var(--text); }
+
+.lockup { display: flex; align-items: center; gap: 0.4em; font-size: 40px; line-height: 1; white-space: nowrap; }
+.lockup svg { width: 1em; height: 1em; flex: none; }
+.dark .lockup { font-size: 26px; }
+
+.f1 .word { font-family: "Geist", system-ui, sans-serif; font-weight: 600; letter-spacing: -0.04em; }
+.f2 .word { font-family: "Sora", "Geist", system-ui, sans-serif; font-weight: 600; letter-spacing: -0.045em; }
+.f3 .word { font-family: "Outfit", "Geist", system-ui, sans-serif; font-weight: 500; letter-spacing: -0.03em; }
+.f4 .word { font-family: "Instrument Sans", "Geist", system-ui, sans-serif; font-weight: 600; letter-spacing: -0.03em; }
+.f5 .word { font-family: "Figtree", "Geist", system-ui, sans-serif; font-weight: 600; letter-spacing: -0.035em; }
+.f0 .word { font-family: "Inter Tight", "Geist", system-ui, sans-serif; font-weight: 600; letter-spacing: -0.035em; }
+
+@media (max-width: 760px) {
+  .cols, .row { grid-template-columns: 1fr; }
+  .lockup { font-size: 32px; }
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Par: cinco fontes para o nome</h1>
+    <p class="muted">O símbolo fica igual: duas lâminas inclinadas, uma maior que a outra. Muda só a fonte do nome. A primeira linha é a da rodada anterior (Inter Tight), para comparar. Cada fonte aparece no claro, no escuro e na sidebar do app no tamanho real.</p>
+  </header>
+  <div id="list" style="display:grid;gap:48px"></div>
+</div>
+
+<script>
+const PAR = `<svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M8.5 4h10.5l-6.5 24H2z"/><path d="M21 12h10l-4.3 16H16.7z"/></svg>`;
+const F = [
+  { n: 0, t: 'Inter Tight', d: 'A da rodada anterior. Neutra e compacta, com cara de ferramenta de desenvolvedor.' },
+  { n: 1, t: 'Geist', d: 'A mesma fonte da interface. Marca e app viram uma coisa só; é a escolha mais coerente com o DNA.' },
+  { n: 2, t: 'Sora', d: 'Geométrica e larga, com letras redondas. Fica mais tech e mais "produto caro", parecida com Kion e Abstract.' },
+  { n: 3, t: 'Outfit', d: 'Geométrica de traço médio, com o C e o e quase circulares. A mais amigável das cinco.' },
+  { n: 4, t: 'Instrument Sans', d: 'Grotesca estreita e precisa. Dá um ar editorial, parecido com Lithic e Sonder.' },
+  { n: 5, t: 'Figtree', d: 'Arredondada e limpa, com terminais suaves. Combina com a ponta reta das lâminas sem pesar.' },
+];
+const lockup = name => `<div class="lockup" role="img" aria-label="${name}">${PAR}<span class="word">${name}</span></div>`;
+document.getElementById('list').innerHTML = F.map(f => `
+  <section class="sec f${f.n}" aria-labelledby="f${f.n}">
+    <div class="head"><h2 id="f${f.n}">${f.n ? f.n + ' · ' : 'Referência · '}${f.t}</h2><p class="muted">${f.d}</p></div>
+    <div class="cols">${['Lanes', 'Crucible'].map(name => `
+      <div class="cell">
+        <div class="stage light">${lockup(name)}</div>
+        <div class="row">
+          <div class="stage dark">${lockup(name)}</div>
+          <div class="side"><div class="brand">${lockup(name)}</div><div class="nav on">Benchmarks</div><div class="nav">Prompts</div></div>
+        </div>
+      </div>`).join('')}</div>
+  </section>`).join('');
+</script>

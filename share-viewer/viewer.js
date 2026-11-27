@@ -1,4 +1,4 @@
-/* Página compartilhada do ModelMark: só visualização (previews, testes automáticos, prompt e, no modo identificado, métricas). */
+/* Página compartilhada do Crucible: só visualização (previews, testes automáticos, prompt e, no modo identificado, métricas). */
 (() => {
   const D = window.MM_SHARE;
   const O = window.MMOut;
@@ -24,7 +24,7 @@
   const withPreview = () => D.items.filter((i) => O.viewsOf(i).length);
   const anyVerify = D.items.some((i) => i.verify);
 
-  document.title = `${D.name} · ModelMark`;
+  document.title = `${D.name} · Crucible`;
   $('#title').textContent = D.name;
   $('#sub').textContent = fmtDate(D.createdAt);
   $('#prompt').textContent = D.prompt;

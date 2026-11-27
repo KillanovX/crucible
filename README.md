@@ -1,5 +1,5 @@
 <div align="center">
-  <h1><sub><img src="public/logo.svg" alt="" width="36" height="36" /></sub> ModelMark</h1>
+  <h1><sub><img src="public/logo.svg" alt="" width="36" height="36" /></sub> Crucible</h1>
   <h3>Mesmo prompt, vários modelos, lado a lado.</h3>
   <p>Benchmark local para Claude Code, Antigravity (<code>agy</code>) e Codex, com preview, tokens, custo e cota.</p>
   <p>
@@ -122,7 +122,7 @@ Para usar o link, uma vez:
 1. Crie um token de API em dash.cloudflare.com/profile/api-tokens com as permissões de conta
    **Cloudflare Pages: Edit** e **Workers KV Storage: Edit**.
 2. No app, abra **Configurações** (ou, em Compartilhar > Link, clique em **Configurar Cloudflare**), cole o token e clique em **Conectar Cloudflare**. Se o token tiver acesso a
-   mais de uma conta, o app pede para escolher. O nome do projeto (padrão `modelmark-shares`) vira o endereço `nome.pages.dev`;
+   mais de uma conta, o app pede para escolher. O nome do projeto (padrão `crucible-shares`) vira o endereço `nome.pages.dev`;
    se o nome já existir em outra conta, a Cloudflare acrescenta um sufixo e o app usa o endereço real.
 
 Pela linha de comando, o equivalente é:
@@ -217,7 +217,7 @@ Tudo fica em `providers.json`: comando, argumentos (`{modelArgs}`, `{effortArgs}
 ## Problemas comuns
 
 - **Link do Cloudflare perde a sessão no meio do deploy**: apague a pasta `~/.wrangler` vazia e use o token de API.
-- **Porta 4317 ocupada**: feche a outra instância do ModelMark.
+- **Porta 4317 ocupada**: feche a outra instância do Crucible.
 - **Instâncias parecidas demais**: costuma ser viés do modelo ou do prompt (por exemplo, "inspirado na Binance"), não contexto compartilhado. Cada instância do agy usa uma conversa separada.
 
 ## Contribuir

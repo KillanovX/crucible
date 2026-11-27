@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
   <style>
     .bg { fill: #111111; }
-    .fg { stroke: #FFFFFF; }
-    @media (prefers-color-scheme: dark) { .bg { fill: #EDEDED; } .fg { stroke: #0A0A0A; } }
+    .fg { fill: #FFFFFF; }
+    @media (prefers-color-scheme: dark) { .bg { fill: #EDEDED; } .fg { fill: #0A0A0A; } }
   </style>
   <rect class="bg" width="32" height="32" rx="8"/>
-  <path class="fg" d="M9 23V10l7 8 7-8v13" fill="none" stroke-width="3" stroke-linejoin="miter" stroke-linecap="butt"/>
+  <g class="fg" transform="translate(16 16) scale(0.62) translate(-16.5 -16)"><path d="M8.5 4h10.5l-6.5 24H2z"/><path d="M21 12h10l-4.3 16H16.7z"/></g>
 </svg>
