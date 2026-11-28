@@ -12,6 +12,8 @@ const DATA_DIR = path.join(ROOT, 'data');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const SKILLS_DIR = path.join(ROOT, 'skills');
 const QUOTA_LOG = path.join(DATA_DIR, 'quota-log.jsonl');
+const PRICING_CACHE = path.join(DATA_DIR, 'pricing-sync.json');
+const PRICING_TTL_MS = 24 * 60 * 60 * 1000;
 const PORT = Number(process.env.PORT) || 4317;
 const RULE_FILES = ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md'];
 const HIDDEN_ROOT_DIRS = ['.claude', '.agents', '.codex', '.gemini'];
@@ -86,11 +88,14 @@ function refreshAgyModels() {
 }
 
 let agyQuotaInFlight = false;
-function refreshAgyQuota(ctx = {}) {
+const agyQuotaWaiters = [];
+function refreshAgyQuota(ctx = {}, onDone) {
+  if (typeof onDone === 'function') agyQuotaWaiters.push(onDone);
   if (agyQuotaInFlight) return;
   agyQuotaInFlight = true;
   exec('agy -p "/quota" --output-format json', { timeout: 25000, windowsHide: true, env: cleanChildEnv() }, (err, stdout) => {
     agyQuotaInFlight = false;
+    const waiters = agyQuotaWaiters.splice(0);
     if (err || !stdout) return;
     let data;
     try { data = JSON.parse(stdout)?.command?.data; } catch { return; }
@@ -108,7 +113,11 @@ function refreshAgyQuota(ctx = {}) {
       }
       groups.push({ name: g.name, description: g.description || '', buckets });
     }
-    if (Object.keys(pools).length) recordQuota('antigravity', { at: new Date().toISOString(), pools, groups }, ctx);
+    if (Object.keys(pools).length) {
+      const entry = { at: new Date().toISOString(), pools, groups };
+      recordQuota('antigravity', entry, ctx);
+      for (const cb of waiters) { try { cb(entry); } catch {} }
+    }
   });
 }
 
@@ -216,7 +225,51 @@ function diagnostics() {
 }
 
 // ---------- preços ----------
-function loadPricing() { try { return readJson(path.join(ROOT, 'pricing.json')); } catch { return { models: {} }; } }
+let remotePricing = (() => { try { return readJson(PRICING_CACHE); } catch { return { syncedAt: null, source: 'openrouter', models: {} }; } })();
+let pricingSyncPromise = null;
+const roundPrice = (v) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.round(n * 1e10) / 1e4 : null; };
+async function refreshRemotePricing({ force = false } = {}) {
+  const age = remotePricing.syncedAt ? Date.now() - new Date(remotePricing.syncedAt).getTime() : Infinity;
+  if (!force && age < PRICING_TTL_MS && Object.keys(remotePricing.models || {}).length) {
+    return { ok: true, cached: true, syncedAt: remotePricing.syncedAt, count: Object.keys(remotePricing.models).length };
+  }
+  if (pricingSyncPromise) return pricingSyncPromise;
+  pricingSyncPromise = (async () => {
+    const r = await fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const data = await r.json();
+    const models = {};
+    for (const m of data.data || []) {
+      if (!m?.id || m.id.includes(':')) continue;
+      const input = roundPrice(m.pricing?.prompt);
+      const output = roundPrice(m.pricing?.completion);
+      if (input == null || output == null || (input === 0 && output === 0)) continue;
+      const cacheRead = roundPrice(m.pricing?.input_cache_read);
+      const entry = { input, output, ...(cacheRead != null ? { cacheRead } : {}), _fonte: 'sincronizado automaticamente (OpenRouter)' };
+      const shortId = m.id.split('/').pop();
+      models[m.id] = entry;
+      if (!models[shortId]) models[shortId] = entry;
+      const dashed = shortId.replace(/\./g, '-');
+      if (!models[dashed]) models[dashed] = entry;
+    }
+    const next = { syncedAt: new Date().toISOString(), source: 'openrouter', models };
+    const tmp = `${PRICING_CACHE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(next));
+    fs.renameSync(tmp, PRICING_CACHE);
+    remotePricing = next;
+    return { ok: true, cached: false, syncedAt: next.syncedAt, count: Object.keys(models).length };
+  })();
+  try { return await pricingSyncPromise; } finally { pricingSyncPromise = null; }
+}
+function loadPricing() {
+  let local = { models: {} };
+  try { local = readJson(path.join(ROOT, 'pricing.json')); } catch {}
+  return {
+    ...local,
+    models: { ...(remotePricing.models || {}), ...(local.models || {}) },
+    sync: { syncedAt: remotePricing.syncedAt || null, source: remotePricing.source || 'openrouter', count: Object.keys(remotePricing.models || {}).length },
+  };
+}
 function priceFor(pricing, modelId, when = new Date()) {
   if (!modelId) return null;
   const m = pricing.models || {};
@@ -619,6 +672,15 @@ async function createRun({ prompt, rules, instances, settings, promptId }) {
     for (const f of RULE_FILES) fs.writeFileSync(path.join(dir, f), rules);
     installSkills(inst, providers[inst.provider], dir);
   }
+  const hasAgy = run.instances.some((i) => i.provider === 'antigravity');
+  if (hasAgy) {
+    const cached = latestQuota.antigravity;
+    const fresh = cached?.at && (Date.now() - new Date(cached.at).getTime() < 60000);
+    if (fresh) run.agyQuota = { start: cached, end: null };
+    refreshAgyQuota({ runId: run.id, phase: 'start' }, (q) => {
+      if (!run.agyQuota?.start && !run.finishedAt) updateRun(run, { agyQuota: { start: q, end: run.agyQuota?.end || null } });
+    });
+  }
   saveRun(run);
   scheduleRun(run);
   return run;
@@ -658,7 +720,7 @@ function updateInst(run, inst, patch) {
 function updateRun(run, patch) {
   Object.assign(run, patch);
   saveRun(run);
-  broadcast({ type: 'run', runId: run.id, quota: run.quota, probe: run.probe });
+  broadcast({ type: 'run', runId: run.id, quota: run.quota, agyQuota: run.agyQuota, probe: run.probe });
 }
 
 // Soma o uso de tokens por chamada (id) e publica ao vivo, no máximo 1x por segundo.
@@ -1063,7 +1125,9 @@ const QUOTA_PROBE_ARGS = ['-p', '--model', 'claude-haiku-5-5', '--effort', 'low'
 function onRunFinished(run) {
   if (run.finishedAt) return;
   updateRun(run, { finishedAt: new Date().toISOString() });
-  if (run.instances.some((i) => i.provider === 'antigravity')) refreshAgyQuota({ runId: run.id });
+  if (run.instances.some((i) => i.provider === 'antigravity')) {
+    refreshAgyQuota({ runId: run.id, phase: 'end' }, (q) => updateRun(run, { agyQuota: { start: run.agyQuota?.start || null, end: q } }));
+  }
   if (run.instances.some((i) => i.provider === 'opencode')) refreshOpenCodeCache();
   if (!run.settings.measureQuota || !run.instances.some((i) => i.provider === 'claude')) return;
   // Uma chamada mínima ao Haiku só para ler a cota DEPOIS do benchmark (a leitura das instâncias acontece no início de cada uma).
@@ -1338,12 +1402,19 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/config' && req.method === 'GET') {
       if (availability.antigravity && Date.now() - agyModelsAt > 60000) refreshAgyModels();
+      refreshRemotePricing().catch(() => {});
       return send(res, 200, {
         providers: loadProviders(), availability, diagnostics: diagnostics(), skills: listSkills(), plugins: listClaudePlugins(),
         pricing: loadPricing(), types: TYPES, tools: toolAvailability,
         quota: latestQuota, providerStats, providerSummary: localProviderSummary(),
         rules: fs.readFileSync(path.join(ROOT, 'rules.default.md'), 'utf8'), previewOrigin,
       });
+    }
+    if (p === '/api/pricing/sync' && req.method === 'POST') {
+      try {
+        const synced = await refreshRemotePricing({ force: true });
+        return send(res, 200, { pricing: loadPricing(), synced });
+      } catch (e) { return send(res, 502, { error: `Falha ao atualizar preços: ${e.message}` }); }
     }
     if (p === '/api/quota') return send(res, 200, latestQuota);
     if (p === '/api/prompts') return send(res, 200, loadPrompts());
@@ -1528,4 +1599,4 @@ server.on('error', (e) => {
   console.error(e.code === 'EADDRINUSE' ? `A porta ${PORT} já está ocupada (EADDRINUSE). Provavelmente o Crucible já está rodando; este processo vai encerrar sem alterar nada.` : `Não foi possível iniciar o servidor: ${e.message}`);
   process.exit(1);
 });
-server.listen(PORT, '127.0.0.1', () => { recoverAfterRestart(); console.log(`Crucible rodando em http://localhost:${PORT}`); });
+server.listen(PORT, '127.0.0.1', () => { recoverAfterRestart(); refreshRemotePricing().catch(() => {}); console.log(`Crucible rodando em http://localhost:${PORT}`); });

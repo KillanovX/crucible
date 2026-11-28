@@ -236,6 +236,16 @@
           </label>
         </div>
       </section>
+      <section class="panel settings-panel" aria-labelledby="pricingTitle">
+        <div class="panel-head"><h2 id="pricingTitle">Preços de modelos</h2></div>
+        <div class="stack form-narrow">
+          <p class="t-small c3">O arquivo local <code>pricing.json</code> tem prioridade. Modelos novos não listados lá são preenchidos automaticamente pelo catálogo público (atualizado a cada 24 horas).</p>
+          <p class="t-small c3" id="pricingSyncStatus">Carregando status…</p>
+          <div class="row">
+            <button type="button" class="btn btn-secondary" id="pricingSyncBtn">Atualizar preços agora</button>
+          </div>
+        </div>
+      </section>
       <section class="panel settings-panel" aria-labelledby="cfTitle">
         <div class="panel-head"><h2 id="cfTitle">Links públicos na Cloudflare</h2></div>
         <div class="stack form-narrow">

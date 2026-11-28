@@ -23,6 +23,7 @@ const ICON_EXT = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path 
 
 let config = null;
 let currentRun = null;
+let quotaCardPage = 0;
 const logTails = {};
 let openLog = null;
 
@@ -62,7 +63,7 @@ const statusHtml = (s) => `<span class="st ${STATUS_CLASS[s] ?? ''}">${STATUS_LA
 function metricHtml(label, value, ctx, opts = {}) {
   const scale = opts.bar ? (Math.max(0, Math.min(100, opts.bar.pct)) / 100).toFixed(3) : 0;
   const bar = opts.bar ? `<div class="quota-bar" aria-hidden="true" title="${esc(ctx || '')}"><i class="${opts.bar.over ? 'over' : ''}" style="transform:scaleX(${scale})"></i></div>` : '';
-  return `<div class="metric"><div class="metric-top"><span class="label">${label}</span>${opts.topRight || ''}</div><span class="value">${value}</span>${bar || (ctx ? `<span class="ctx">${ctx}</span>` : '')}</div>`;
+  return `<div class="metric"><div class="metric-top"><span class="label">${label}</span>${opts.topRight || ''}</div><span class="value">${value}</span>${bar || (ctx ? `<span class="ctx" title="${esc(ctx)}">${ctx}</span>` : '')}</div>`;
 }
 
 // ---------------- TOAST E CONFIRMACAO INLINE ----------------
@@ -864,13 +865,80 @@ function renderRunTotals() {
   }
   const w5u = w5b?.utilization ?? w5a?.utilization;
   const hasClaude = insts.some((i) => i.provider === 'claude');
+  const hasAgy = insts.some((i) => i.provider === 'antigravity');
+  const aq = currentRun.agyQuota || {};
+  const only3p = hasAgy && insts.some((i) => i.provider === 'antigravity' && /^(claude-|gpt-oss-)/.test(i.model)) && !insts.some((i) => i.provider === 'antigravity' && /^gemini-/.test(i.model));
+  const pool5 = only3p ? '3p-5h' : 'gemini-5h';
+  const pool7 = only3p ? '3p-weekly' : 'gemini-weekly';
+  const remToU = (rem) => (rem == null ? null : Math.max(0, Math.min(1, 1 - rem)));
+  const a5a = aq.start?.pools?.[pool5], a5b = aq.end?.pools?.[pool5];
+  const a7a = aq.start?.pools?.[pool7], a7b = aq.end?.pools?.[pool7];
+  const au5a = remToU(a5a?.remaining_fraction), au5b = remToU(a5b?.remaining_fraction);
+  const au7a = remToU(a7a?.remaining_fraction), au7b = remToU(a7b?.remaining_fraction);
+  let agyCtx = '', agyDelta = '';
+  if (au5a != null || au5b != null) {
+    const reset = a5a && a5b && a5a.resetsAt && a5b.resetsAt && a5a.resetsAt !== a5b.resetsAt;
+    const d = deltaPP(au5a, au5b);
+    agyDelta = reset ? 'reiniciou' : d != null ? `${d > 0 ? '+' : ''}${d} pp` : '';
+    agyCtx = reset ? 'Janela reiniciou no meio' : d != null ? `${d > 0 ? '+' : ''}${d} pp neste benchmark` : running ? 'Aguardando leitura final' : '';
+    if (au7a != null || au7b != null) agyCtx += `${agyCtx ? ' · ' : ''}Semanal: ${fromTo(au7a, au7b)}`;
+  }
+  const au5u = au5b ?? au5a;
+
+  const quotaPages = [];
+  if (hasClaude || w5a || w5b) {
+    quotaPages.push({
+      key: 'claude',
+      label: hasAgy ? 'Cota 5h · Claude' : 'Cota 5 horas',
+      value: w5a || w5b ? fromTo(w5a?.utilization, w5b?.utilization) : '—',
+      ctx: quotaCtx || 'Sem leitura ainda',
+      delta: quotaDelta,
+      bar: w5u != null ? { pct: Math.round(w5u * 100), over: w5u > 0.8 } : null,
+    });
+  }
+  if (hasAgy || au5a != null || au5b != null) {
+    quotaPages.push({
+      key: 'antigravity',
+      label: hasClaude ? 'Cota 5h · Antigravity' : 'Cota 5h · Antigravity',
+      value: au5a != null || au5b != null ? fromTo(au5a, au5b) : '—',
+      ctx: agyCtx || 'Sem leitura ainda',
+      delta: agyDelta,
+      bar: au5u != null ? { pct: Math.round(au5u * 100), over: au5u > 0.8 } : null,
+    });
+  }
+
   const costGo = '<button type="button" class="metric-go" data-go-cost aria-label="Ver custo na tabela" title="Ver custo na tabela"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 10.5l5-5M6 5.5h4.5V10"/></svg></button>';
   const doneCount = insts.filter((i) => i.status === 'done').length;
   const maxDur = Math.max(0, ...insts.map((i) => i.durationMs ?? (i.startedAt ? Date.now() - new Date(i.startedAt) : 0)));
-  const fourthTile = (hasClaude || w5a || w5b)
-    ? metricHtml('Cota 5 horas', w5a || w5b ? fromTo(w5a?.utilization, w5b?.utilization) : '—', quotaCtx || 'Sem leitura ainda',
-        { topRight: quotaDelta ? `<span class="c3 num">${esc(quotaDelta)}</span>` : '', bar: w5u != null ? { pct: Math.round(w5u * 100), over: w5u > 0.8 } : null })
-    : metricHtml('Tempo da rodada', maxDur ? fmtDur(maxDur) : '—', `${doneCount}/${insts.length} concluídas`);
+  let fourthTile = '';
+  if (quotaPages.length === 0) {
+    fourthTile = metricHtml('Tempo da rodada', maxDur ? fmtDur(maxDur) : '—', `${doneCount}/${insts.length} concluídas`);
+  } else if (quotaPages.length === 1) {
+    const p = quotaPages[0];
+    fourthTile = metricHtml(p.label, p.value, p.ctx, { topRight: p.delta ? `<span class="c3 num">${esc(p.delta)}</span>` : '', bar: p.bar });
+  } else {
+    if (quotaCardPage >= quotaPages.length) quotaCardPage = 0;
+    const cur = quotaPages[quotaCardPage];
+    const slides = quotaPages.map((p) => {
+      const scale = p.bar ? (Math.max(0, Math.min(100, p.bar.pct)) / 100).toFixed(3) : 0;
+      const bar = p.bar ? `<div class="quota-bar" aria-hidden="true" title="${esc(p.ctx)}"><i class="${p.bar.over ? 'over' : ''}" style="transform:scaleX(${scale})"></i></div>` : `<span class="ctx" title="${esc(p.ctx)}">${esc(p.ctx)}</span>`;
+      return `<div class="metric-slide" data-quota-slide="${p.key}"><span class="value">${p.value}</span>${bar}</div>`;
+    }).join('');
+    fourthTile = `<div class="metric metric-pager" data-quota-pages="${quotaPages.length}">
+      <div class="metric-top">
+        <span class="label" id="quotaPageLabel">${esc(cur.label)}</span>
+        <span class="metric-top-right">
+          <span class="c3 num" id="quotaPageDelta">${esc(cur.delta || '')}</span>
+          <span class="metric-nav-group">
+            <button type="button" class="metric-nav" data-quota-dir="-1" aria-label="Cota anterior" title="Anterior"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5"/></svg></button>
+            <button type="button" class="metric-nav" data-quota-dir="1" aria-label="Próxima cota" title="Próxima"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
+          </span>
+        </span>
+      </div>
+      <div class="metric-viewport"><div class="metric-track" style="transform:translateX(-${quotaCardPage * 100}%)">${slides}</div></div>
+    </div>`;
+  }
+  $('#runTotals').dataset.quotaMeta = JSON.stringify(quotaPages.map((p) => ({ label: p.label, delta: p.delta || '' })));
   $('#runTotals').innerHTML =
     metricHtml(running ? 'Tokens de entrada, ao vivo' : 'Tokens de entrada', fmtTok(sum((i) => i.tokensIn)), `${fmtTok(sum((i) => i.usage?.cacheRead))} lidos do cache`) +
     metricHtml('Tokens de saída', fmtTok(sum((i) => i.tokensOut)), `${sum((i) => i.usage?.calls)} chamadas`) +
@@ -1293,6 +1361,22 @@ $('#runCsvBtn').onclick = () => {
   toast('CSV baixado');
 };
 $('#runTotals').addEventListener('click', (e) => {
+  const nav = e.target.closest('[data-quota-dir]');
+  if (nav) {
+    const pager = nav.closest('[data-quota-pages]');
+    const n = Number(pager?.dataset.quotaPages || 0);
+    if (n > 1) {
+      quotaCardPage = (quotaCardPage + Number(nav.dataset.quotaDir) + n) % n;
+      const meta = JSON.parse($('#runTotals').dataset.quotaMeta || '[]')[quotaCardPage];
+      if (meta) {
+        $('#quotaPageLabel').textContent = meta.label;
+        $('#quotaPageDelta').textContent = meta.delta;
+      }
+      const track = pager.querySelector('.metric-track');
+      if (track) track.style.transform = `translateX(-${quotaCardPage * 100}%)`;
+    }
+    return;
+  }
   if (!e.target.closest('[data-go-cost]')) return;
   runViewMode = 'table';
   sortState = { key: 'custo', dir: 1 };
@@ -1559,7 +1643,7 @@ function connectEvents() {
       }
       if (['done', 'error', 'cancelled', 'timeout'].includes(msg.instance.status)) loadHistory();
     } else if (msg.type === 'run') {
-      if (currentRun?.id === msg.runId) { currentRun.quota = msg.quota; currentRun.probe = msg.probe; renderCards(); }
+      if (currentRun?.id === msg.runId) { currentRun.quota = msg.quota; if (msg.agyQuota !== undefined) currentRun.agyQuota = msg.agyQuota; currentRun.probe = msg.probe; renderCards(); }
     } else if (msg.type === 'quota') {
       config.quota[msg.provider] = msg.quota; renderQuotaBox();
     } else if (msg.type === 'log') {
@@ -1667,11 +1751,30 @@ async function showSettings() {
   currentRun = null; markHistory();
   renderThemeSeg(true);
   renderPerfPrefs();
+  renderPricingSyncStatus();
   cfEditing = false; $('#cfResult').textContent = ''; $('#cfToken').value = ''; $('#cfAccountField').classList.add('hidden');
   try { cloud = await api('/api/cloud/status'); } catch { cloud = { configured: false }; }
   $('#cfProject').value = cloud.projectName || 'crucible-shares';
   renderSettings();
 }
+function renderPricingSyncStatus() {
+  const s = config?.pricing?.sync;
+  const el = $('#pricingSyncStatus');
+  if (!el) return;
+  el.textContent = s?.syncedAt
+    ? `Última sincronização: ${fmtDateTime(s.syncedAt)} · ${s.count} entradas em cache.`
+    : 'Nenhuma sincronização realizada ainda.';
+}
+$('#pricingSyncBtn').onclick = async () => {
+  const b = $('#pricingSyncBtn'); b.disabled = true; b.textContent = 'Atualizando…';
+  try {
+    const res = await api('/api/pricing/sync', { method: 'POST' });
+    config.pricing = res.pricing;
+    renderPricingSyncStatus();
+    toast(`Preços atualizados (${res.synced?.count || 0} entradas)`);
+  } catch (e) { toast(e.message, 'error'); }
+  finally { b.disabled = false; b.textContent = 'Atualizar preços agora'; }
+};
 $('#cfChange').onclick = () => { cfEditing = true; $('#cfResult').textContent = ''; renderSettings(); $('#cfToken').focus(); };
 $('#cfCancel').onclick = () => { cfEditing = false; $('#cfResult').textContent = ''; $('#cfAccountField').classList.add('hidden'); renderSettings(); };
 $('#cfDisconnect').onclick = async () => {
