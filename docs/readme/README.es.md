@@ -1,40 +1,157 @@
 <div align="center">
-  <h1><sub><img src="../../public/logo.svg" alt="" width="36" height="36" /></sub> Crucible</h1>
-  <h3>El mismo prompt, varios modelos, lado a lado.</h3>
-  <p>Benchmark local para Claude Code, Antigravity (<code>agy</code>) y Codex, con vista previa, tokens, costo y cuota.</p>
+  <img src="../media/logo-white.svg" alt="Crucible" width="371" />
+  <p>
+    <img src="https://img.shields.io/badge/node-18%2B-52525b?style=flat-square&labelColor=27272a" alt="Node 18+" />
+    <img src="https://img.shields.io/badge/dependencias-0-52525b?style=flat-square&labelColor=27272a" alt="Sin dependencias" />
+    <img src="https://img.shields.io/badge/ejecuci%C3%B3n-local-52525b?style=flat-square&labelColor=27272a" alt="Ejecución local" />
+    <img src="https://img.shields.io/badge/prompts-15-52525b?style=flat-square&labelColor=27272a" alt="15 prompts" />
+  </p>
   <p><sub>
     <a href="../../README.md" lang="pt-BR">Português</a> · <a href="README.en.md" lang="en">English</a> · <strong lang="es">Español</strong>
   </sub></p>
+  <h2>El mismo prompt, varios modelos, lado a lado.</h2>
+  <p>Benchmark local y sin dependencias para Claude Code, Antigravity (<code>agy</code>), Codex CLI, OpenCode y cualquier CLI de agente — con vista previa en vivo, línea de tiempo, tokens, costo y cuota.</p>
+  <h3><a href="#empezar"><ins>Empezar</ins></a> &nbsp;·&nbsp; <a href="#recursos"><ins>Recursos</ins></a> &nbsp;·&nbsp; <a href="#agentes-soportados"><ins>Agentes soportados</ins></a> &nbsp;·&nbsp; <a href="#compartir-resultados"><ins>Compartir →</ins></a></h3>
 </div>
 
 <p align="center">
-  <img src="../media/overview.png" alt="Comparación lado a lado de tres instancias con vista previa, métricas y nota" width="100%" />
+  <img src="../media/overview.png" alt="Comparación lado a lado de tres instancias en Crucible con vista previa en vivo, métricas, nota y cuota" width="960" /><br />
+  <sub>Tres instancias, el mismo prompt · tema oscuro</sub>
 </p>
 
-## Qué puedes hacer
+## Recursos
 
-- **Comparar lado a lado**: escribe el prompt una vez, elige herramienta, modelo, esfuerzo y modo, y mira las vistas previas en vivo.
-- **Medir tokens, costo y cuota**: costo exacto en Claude, estimado en agy y Codex.
-- **Evaluación a ciegas**: las tarjetas aparecen como "Modelo A/B/C" en orden aleatorio hasta que lo desactives.
-- **Compartir**: enlace con vencimiento y revocación inmediata, o un zip para abrir sin conexión.
-- **Biblioteca de prompts**: prompts de web, backend, datos, imagen, video, SQL y más, con verificación automática y una lista de verificación que nunca se envía al modelo.
-- **Suites**: varios prompts de la biblioteca a la vez, un benchmark tras otro, con un marcador combinado por configuración.
-- **Conversaciones de varios turnos**: hasta 5 pedidos de ajuste enviados en la misma sesión a todas las instancias.
-- **Repeticiones y reanudación**: "Ejecutar de nuevo" agrega una repetición y conserva la anterior; las instancias interrumpidas se pueden reanudar.
-- **Línea de tiempo y diff de código**: cada llamada a herramienta con categoría y duración; diff archivo por archivo entre dos instancias.
-- **Costo y calidad**: costo por prueba aprobada y gráfico costo × calidad con la frontera de Pareto; estimación de costo y cuota de 5 horas antes de ejecutar.
-- **Votación en los enlaces**: quien abre el enlace elige el mejor resultado, incluso en el paquete ciego.
-- **Más herramientas (experimental)**: OpenCode, Cursor CLI y Aider; consulta [docs/providers.md](../providers.md) (en portugués) para agregar otras.
-- **Neutral por diseño**: mismas reglas, permisos y límite de tiempo para todas las instancias.
-- **Local y sin dependencias**: solo Node, sin `npm install`, sin cuenta.
+<table>
+<tr>
+<td width="50%" valign="middle">
+
+### Comparar lado a lado
+
+Escribe el prompt una vez, elige herramienta, modelo, esfuerzo y modo, y alterna entre tarjetas con vista previa en vivo, tabla ordenable y comparación lado a lado.
+
+</td>
+<td width="50%">
+  <img src="../media/feature-compare.gif" alt="Alternando entre tarjetas, tabla ordenable por costo y comparación lado a lado" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Evaluar a ciegas
+
+Las tarjetas pasan a mostrarse como "Modelo A / B / C" en orden aleatorio y ocultan nombres y métricas hasta que desactives el modo ciego.
+
+</td>
+<td width="50%">
+  <img src="../media/feature-blind.gif" alt="Activando evaluación a ciegas para mezclar las tarjetas como Modelo A, B y C" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Vista previa responsiva y checklist
+
+Inspecciona el resultado en Desktop, Tablet y Mobile, alterna entre salidas (página, reporte de pruebas, tabla, imagen, video) y evalúa con la lista de verificación oculta.
+
+</td>
+<td width="50%">
+  <img src="../media/feature-preview.gif" alt="Vista previa responsiva Desktop, Tablet y Mobile y modal de checklist" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Línea de tiempo y diff de código
+
+Revisa cada llamada de herramienta por categoría y duración, tiempo pensando vs. ejecutando, primer archivo escrito y diff archivo por archivo entre dos instancias.
+
+</td>
+<td width="50%">
+  <img src="../media/feature-timeline-diff.gif" alt="Modal de línea de tiempo de herramientas y diff archivo por archivo entre instancias" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Biblioteca de prompts, turnos y suites
+
+Elige entre 15 prompts con verificación automática, envía hasta 5 turnos adicionales en la misma sesión o arma una suite completa secuencial.
+
+</td>
+<td width="50%">
+  <img src="../media/feature-builder.gif" alt="Selector de biblioteca de prompts, turnos adicionales y constructor de suites" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Marcador consolidado de suites
+
+Ejecuta varios prompts con las mismas configuraciones y revisa el ranking unificado por pruebas aprobadas, checklist, nota, costo y tiempo total.
+
+</td>
+<td width="50%">
+  <img src="../media/feature-suite.png" alt="Vista de suite con marcador consolidado por configuración y matriz por prompt" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Historial, ranking y frontera de Pareto
+
+Analiza ejecuciones por herramienta, prompt y período con ranking agregado y gráfico costo × calidad destacando la frontera de Pareto.
+
+</td>
+<td width="50%">
+  <img src="../media/feature-history.png" alt="Historial con gráfico costo por calidad destacando la frontera de Pareto" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Compartir por enlace o ZIP
+
+Publica un paquete ciego o identificado en tu propia cuenta de Cloudflare Pages con vencimiento, revocación inmediata y votación — o exporta un ZIP para abrir sin conexión.
+
+</td>
+<td width="50%">
+  <img src="../media/feature-share.png" alt="Diálogo para compartir con paquete ciego, enlace de Cloudflare y votación" width="100%" />
+</td>
+</tr>
+</table>
+
+**También incluido:**
+
+- **Estimación antes de ejecutar**: calcula el costo estimado y el porcentaje de la ventana de 5 horas de Claude antes de iniciar.
+- **Repeticiones y reanudación**: "Ejecutar de nuevo" crea una nueva repetición conservando las anteriores; las instancias interrumpidas se reanudan en un clic.
+- **Neutralidad verificable**: mismas reglas (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`), permisos, tiempo límite y verificación de fugas de contexto en Claude.
+- **Local y sin dependencias**: solo Node.js 18+ — sin `npm install`, sin base externa y sin cuenta obligatoria.
+
+---
+
+## Agentes soportados
+
+Funciona con **cualquier CLI de agente** configurado en [`providers.json`](../../providers.json).
+
+<p>
+  <a href="#modos"><kbd><img src="../media/icons/claude.svg" alt="Claude Code" width="16" valign="middle" /> Claude Code</kbd></a> &nbsp;
+  <a href="#modos"><kbd><img src="../media/icons/antigravity.svg" alt="Antigravity (agy)" width="16" valign="middle" /> Antigravity (agy)</kbd></a> &nbsp;
+  <a href="#modos"><kbd><img src="../media/icons/codex.svg" alt="Codex CLI" width="16" valign="middle" /> Codex CLI</kbd></a> &nbsp;
+  <a href="../providers.md"><kbd><img src="../media/icons/opencode.svg" alt="OpenCode" width="16" valign="middle" /> OpenCode</kbd></a> &nbsp;
+  <a href="../providers.md"><kbd>+ cualquier CLI vía providers.json</kbd></a>
+</p>
+
+> <sub>Consulta [docs/providers.md](../providers.md) (en portugués) para agregar herramientas.</sub>
+
+---
 
 ## Empezar
 
-Requiere [Node 18+](https://nodejs.org) y los CLIs que quieras comparar, ya instalados y con sesión iniciada (`claude`, `agy`, `codex`).
+Requiere [Node 18+](https://nodejs.org) y los CLIs que quieras comparar, ya instalados y con sesión iniciada (`claude`, `agy`, `codex`, `opencode`).
 
 ```sh
-git clone https://github.com/KillanovX/modelmark.git
-cd modelmark
+git clone https://github.com/KillanovX/crucible.git
+cd crucible
 node server.js
 ```
 
