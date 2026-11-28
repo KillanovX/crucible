@@ -25,6 +25,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./landing.css">
+  <link rel="stylesheet" href="../metallic-button.css">
 </head>
 <body>
   <header class="topbar-wrap">
@@ -69,7 +70,7 @@
 
         <div class="hero-cta-group">
           <div class="hero-cta-row">
-            <a href="#comecar" class="btn btn-primary" data-i18n="hero.ctaPrimary">Run locally in 30s</a>
+            <a href="#comecar" class="btn btn-primary btn-metallic" data-metallic data-i18n="hero.ctaPrimary">Run locally in 30s</a>
             <a href="#teoria-vs-pratica" class="btn btn-text" data-i18n="hero.ctaSecondary">Why blog charts mislead</a>
           </div>
           <p class="click-trigger" data-i18n="hero.trust">No account · no npm install · code and logs stay on your disk</p>
@@ -381,7 +382,7 @@
 
         <div class="section-foot">
           <span class="click-trigger" data-i18n="skillsCase.footNote">Everything saved in runs/ with run.json, raw logs, and searchable history</span>
-          <a href="#comecar" class="btn btn-primary" data-i18n="skillsCase.footCta">Test in my setup</a>
+          <a href="#comecar" class="btn btn-primary btn-metallic" data-metallic data-i18n="skillsCase.footCta">Test in my setup</a>
         </div>
       </div>
     </section>
@@ -644,7 +645,7 @@
           <h2 id="comecarTitle" class="t-h1" data-i18n="cta.title">Run your first side-by-side check in under a minute</h2>
           <p data-i18n="cta.sub">Clone the repo, start the server with zero packages to install, and open localhost:4317. Pick one of the 15 built-in prompts or paste your own, check 2 or 3 setups, and see who ships.</p>
           <div class="hero-cta-row">
-            <button type="button" id="copyCmdBtn" class="btn btn-primary">
+            <button type="button" id="copyCmdBtn" class="btn btn-primary btn-metallic" data-metallic>
               <span id="copyCmdSwap" class="ico-swap">
                 <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11"/></svg>
                 <span data-i18n="cta.copy">Copy commands</span>
@@ -692,5 +693,6 @@ node server.js</pre>
   <div id="toaster" class="toaster" aria-live="polite" aria-atomic="true"></div>
   <script src="./landing-data.js"></script>
   <script src="./landing.js"></script>
+  <script src="../metallic-button.js"></script>
 </body>
 </html>

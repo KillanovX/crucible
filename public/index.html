@@ -11,6 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/metallic-button.css">
   <script src="/ui.js"></script>
   <script src="/outputs.js"></script>
 </head>
@@ -131,7 +132,7 @@
           <span id="estimate" class="t-small c3" role="status"></span>
           <span id="formError" class="error" role="alert"></span>
         </div>
-        <button type="button" class="btn btn-primary" id="runBtn">Rodar benchmark</button>
+        <button type="button" class="btn btn-primary btn-metallic" id="runBtn" data-metallic>Rodar benchmark</button>
       </div>
     </section>
 
@@ -514,5 +515,6 @@
   <div id="toaster" class="toaster" aria-live="polite" aria-atomic="false"></div>
 
   <script src="/app.js"></script>
+  <script src="/metallic-button.js"></script>
 </body>
 </html>
