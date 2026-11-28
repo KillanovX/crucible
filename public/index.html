@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ModelMark</title>
+  <title>Crucible</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
   <script src="/ui.js"></script>
   <script src="/outputs.js"></script>
 </head>
 <body>
   <aside class="sidebar">
-    <div class="brand"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 5L10 11V27H4V5ZM13 14L16 17L19 14V27H13V14ZM22 11L28 5V27H22V11Z"/></svg>ModelMark</div>
+    <div class="brand"><svg class="brand-mark" viewBox="2 4 29 24" aria-hidden="true"><path d="M8.5 4h10.5l-6.5 24H2z"/><path d="M21 12h10l-4.3 16H16.7z"/></svg><span>Crucible</span></div>
     <nav class="nav" aria-label="Principal">
       <a href="#/" id="navNew"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>Novo benchmark</a>
       <a href="#/history" id="navHistory"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13V3M6 13V7M9.5 13V5M13 13V9"/></svg>Histórico e uso</a>
@@ -28,7 +28,6 @@
     </div>
     <div class="side-foot">
       <div class="quota" id="quotaBox"></div>
-      <nav class="nav"><button type="button" id="themeBtn"></button></nav>
     </div>
   </aside>
 
@@ -37,7 +36,7 @@
     <section id="newView" class="view">
       <header class="page-head"><h1>Novo benchmark</h1></header>
 
-      <div class="stack">
+      <section class="panel stack">
         <label class="check"><input type="checkbox" id="suiteToggle"> Rodar vários prompts da biblioteca (suíte)</label>
         <div id="singleBox" class="stack">
           <div class="lib-row">
@@ -75,7 +74,7 @@
           <div id="followUps" class="stack-sm"></div>
           <span class="hint" id="followHint">Opcional. Cada turno vai na mesma conversa, para todas as instâncias, quando o anterior termina.</span>
         </div>
-      </div>
+      </section>
 
       <div class="stack">
         <div class="section-head">
@@ -166,40 +165,77 @@
 
     <!-- EXECUÇÃO -->
     <section id="runView" class="view hidden">
-      <header class="page-head">
+      <div class="run-topbar">
+        <div class="seg" id="runViewSeg" role="group" aria-label="Visualização">
+          <button type="button" data-run-view="cards" aria-pressed="true">Cards</button>
+          <button type="button" data-run-view="table" aria-pressed="false">Tabela</button>
+          <button type="button" data-run-view="compare" aria-pressed="false">Comparar</button>
+        </div>
+        <div class="run-topbar-right">
+          <div class="search-pill">
+            <svg class="ico c3" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg>
+            <input id="runSearch" class="pill-input" type="search" placeholder="Buscar instância" aria-label="Buscar instância">
+            <div class="search-pill-sort">
+              <select id="runSort" aria-label="Ordenar instâncias">
+                <option value="">Original</option>
+                <option value="tempo">Tempo</option>
+                <option value="custo">Custo</option>
+                <option value="nota">Nota</option>
+                <option value="entrada">Entrada</option>
+                <option value="saida">Saída</option>
+                <option value="testes">Testes</option>
+              </select>
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary" id="shareBtn">Compartilhar</button>
+        </div>
+      </div>
+
+      <header class="page-head run-hero">
         <div>
           <h1 id="runTitle"></h1>
           <p class="sub" id="runDate"></p>
         </div>
-        <div class="row">
-          <label class="check"><input type="checkbox" id="blindToggle"> Avaliação às cegas</label>
-          <button type="button" class="btn btn-text" id="diffBtn">Comparar código</button>
-          <button type="button" class="btn btn-text" id="renameBtn">Renomear</button>
-          <button type="button" class="btn btn-text danger" id="deleteRunBtn">Excluir</button>
-          <button type="button" class="btn btn-secondary" id="reuseBtn">Reusar configuração</button>
-          <button type="button" class="btn btn-secondary" id="shareBtn">Compartilhar</button>
-        </div>
       </header>
+
       <section class="metrics" id="runTotals" aria-label="Totais"></section>
       <div class="notice hidden" id="runNotice" role="status"></div>
-      <section class="panel">
-        <div class="panel-head"><h2>Prompt enviado</h2></div>
-        <pre class="prompt-text prompt-open" id="runPromptText"></pre>
-        <div id="runFollowUps"></div>
+
+      <div id="cards" class="cards"></div>
+
+      <section class="panel hidden" id="comparePanel">
+        <div class="panel-head"><h2>Comparativo</h2></div>
+        <div class="table-wrap"><table id="compare"></table></div>
       </section>
       <section class="panel hidden" id="repeatsPanel">
         <div class="panel-head"><h2>Repetições</h2><span class="t-small c3" id="repeatsNote"></span></div>
         <div class="table-wrap"><table id="repeatsTable"></table></div>
       </section>
-      <div id="cards" class="cards"></div>
-      <section class="panel">
-        <div class="panel-head"><h2>Comparativo</h2></div>
-        <div class="table-wrap"><table id="compare"></table></div>
-      </section>
-      <section class="panel">
-        <div class="panel-head"><h2>Configuração</h2></div>
-        <dl class="config-list" id="runConfig"></dl>
-      </section>
+
+      <div id="compareTabView" class="stack hidden">
+        <section class="panel" id="compareSidePanel">
+          <div class="panel-head"><h2>Comparação lado a lado</h2><span class="t-small c3" id="compareSideNote"></span></div>
+          <div id="compareSide" class="compare-side"></div>
+        </section>
+        <section class="panel" id="runPromptPanel">
+          <div class="panel-head"><h2>Prompt enviado</h2></div>
+          <pre class="prompt-text prompt-open" id="runPromptText"></pre>
+          <div id="runFollowUps"></div>
+        </section>
+        <section class="panel" id="runConfigPanel">
+          <div class="panel-head"><h2>Configuração</h2></div>
+          <dl class="config-list" id="runConfig"></dl>
+        </section>
+      </div>
+
+      <div class="dock" id="runDock" role="toolbar" aria-label="Ações do benchmark">
+        <button type="button" class="round" id="blindBtn" aria-pressed="false" aria-label="Avaliação às cegas" data-tip="Avaliação às cegas"><span class="ico-swap"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg></span></button>
+        <button type="button" class="round" id="reuseBtn" aria-label="Reusar configuração" data-tip="Reusar configuração"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3"/></svg></button>
+        <button type="button" class="round" id="runCsvBtn" aria-label="Baixar CSV" data-tip="Baixar CSV"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/></svg></button>
+        <button type="button" class="round" id="diffBtn" aria-label="Comparar código" data-tip="Comparar código"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3v10M10.5 3v10M3 5.5h5M8 10.5h5"/></svg></button>
+        <button type="button" class="round" id="renameBtn" aria-label="Renomear" data-tip="Renomear"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z"/></svg></button>
+        <button type="button" class="round danger hold-btn" id="deleteRunBtn" aria-label="Segure para excluir benchmark" data-tip="Segure para excluir"><span class="hold-fill" aria-hidden="true"></span><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5"/></svg></button>
+      </div>
     </section>
 
     <!-- HISTÓRICO E USO -->
@@ -208,12 +244,12 @@
         <h1>Histórico e uso</h1>
         <button type="button" class="btn btn-secondary" id="csvBtn">Exportar CSV</button>
       </header>
-      <div class="row" role="search">
-        <input id="hSearch" type="search" placeholder="Buscar prompt ou modelo" aria-label="Buscar" style="width: 240px">
-        <select id="hProvider" aria-label="Ferramenta" style="width: 200px"><option value="">Todas as ferramentas</option></select>
-        <select id="hPrompt" aria-label="Prompt" style="width: 260px"><option value="">Todos os prompts</option></select>
-        <select id="hCategory" aria-label="Tipo de prompt" style="width: 200px"><option value="">Todos os tipos</option></select>
-        <select id="hPeriod" aria-label="Período" style="width: 160px">
+      <div class="tools history-tools" role="search">
+        <label class="field-pill"><span class="sr-only">Buscar</span><svg class="ico c3" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg><input id="hSearch" class="pill-input" type="search" placeholder="Buscar prompt ou modelo" aria-label="Buscar"></label>
+        <select id="hProvider" aria-label="Ferramenta"><option value="">Todas as ferramentas</option></select>
+        <select id="hPrompt" aria-label="Prompt"><option value="">Todos os prompts</option></select>
+        <select id="hCategory" aria-label="Tipo de prompt"><option value="">Todos os tipos</option></select>
+        <select id="hPeriod" aria-label="Período">
           <option value="">Todo o período</option><option value="1">Hoje</option><option value="7">7 dias</option><option value="30">30 dias</option>
         </select>
       </div>
@@ -245,11 +281,48 @@
     <!-- CONFIGURAÇÕES -->
     <section id="settingsView" class="view hidden">
       <header class="page-head"><h1>Configurações</h1></header>
-      <section class="panel" aria-labelledby="cfTitle">
+      <section class="panel settings-panel" aria-labelledby="themeTitle">
+        <div class="panel-head"><h2 id="themeTitle">Aparência</h2></div>
+        <div class="stack form-narrow">
+          <p class="t-small c3">Escolha o tema da interface ou acompanhe a preferência do sistema.</p>
+          <div>
+            <div class="seg" id="themeSeg" role="group" aria-label="Tema da interface">
+              <button type="button" data-theme-opt="system" aria-pressed="true">Sistema</button>
+              <button type="button" data-theme-opt="light" aria-pressed="false">Claro</button>
+              <button type="button" data-theme-opt="dark" aria-pressed="false">Escuro</button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="panel settings-panel" aria-labelledby="perfTitle">
+        <div class="panel-head"><h2 id="perfTitle">Desempenho e previews</h2></div>
+        <div class="stack form-narrow">
+          <p class="t-small c3">Miniaturas em tempo real carregam páginas e vídeos dentro dos cards. Em máquinas mais simples ou com muitos benchmarks, limitar esse carregamento reduz o uso de memória e CPU.</p>
+          <label class="pref-row">
+            <span><span class="strong-text">Preview em tempo real nos cards</span><br><span class="c3 t-small">Exibe as páginas e mídias geradas diretamente nas miniaturas da grade.</span></span>
+            <input type="checkbox" role="switch" class="switch" id="prefPreviewRealtime" checked>
+          </label>
+          <label class="pref-row pref-sub" id="prefPreviewHoverRow">
+            <span><span class="strong-text">Carregar preview apenas ao passar o mouse na miniatura</span><br><span class="c3 t-small">Mantém o card leve até o cursor passar sobre a área de preview.</span></span>
+            <input type="checkbox" role="switch" class="switch" id="prefPreviewHover">
+          </label>
+        </div>
+      </section>
+      <section class="panel settings-panel" aria-labelledby="pricingTitle">
+        <div class="panel-head"><h2 id="pricingTitle">Preços de modelos</h2></div>
+        <div class="stack form-narrow">
+          <p class="t-small c3">O arquivo local <code>pricing.json</code> tem prioridade. Modelos novos não listados lá são preenchidos automaticamente pelo catálogo público (atualizado a cada 24 horas).</p>
+          <p class="t-small c3" id="pricingSyncStatus">Carregando status…</p>
+          <div class="row">
+            <button type="button" class="btn btn-secondary" id="pricingSyncBtn">Atualizar preços agora</button>
+          </div>
+        </div>
+      </section>
+      <section class="panel settings-panel" aria-labelledby="cfTitle">
         <div class="panel-head"><h2 id="cfTitle">Links públicos na Cloudflare</h2></div>
         <div class="stack form-narrow">
           <p class="t-small c3">O botão Compartilhar pode publicar um benchmark como link, com validade e revogação. Os links ficam na
-            sua própria conta da Cloudflare, e o plano gratuito basta. Cada instalação do ModelMark usa a conta de quem a configurou.</p>
+            sua própria conta da Cloudflare, e o plano gratuito basta. Cada instalação do Crucible usa a conta de quem a configurou.</p>
 
           <div id="cfConnected" class="stack hidden">
             <dl class="config-list" id="cfSummary"></dl>
@@ -279,7 +352,7 @@
             </div>
             <div class="field">
               <label for="cfProject">Projeto no Cloudflare Pages</label>
-              <input type="text" id="cfProject" value="modelmark-shares" autocomplete="off" spellcheck="false">
+              <input type="text" id="cfProject" value="crucible-shares" autocomplete="off" spellcheck="false">
               <span class="hint">Vira o endereço dos links, como nome.pages.dev. Se o nome já for de outra conta, a Cloudflare acrescenta um sufixo.</span>
             </div>
             <div class="row">
@@ -431,10 +504,14 @@
       </select>
       <span class="iso"></span>
       <button type="button" class="btn btn-text btn-icon f-remove" aria-label="Remover instância"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      <div class="inst-opts"></div>
+      <div class="plugins-pick hidden"></div>
       <div class="skills-pick hidden"></div>
       <div class="inst-note"></div>
     </div>
   </template>
+
+  <div id="toaster" class="toaster" aria-live="polite" aria-atomic="false"></div>
 
   <script src="/app.js"></script>
 </body>

@@ -6,7 +6,7 @@ const dir = __dirname;
 const tplPath = path.join(dir, 'prompt-template.md');
 const MARK = '## DNA de design (obrigatório)\n';
 
-const current = fs.readFileSync(tplPath, 'utf8');
+const current = fs.readFileSync(tplPath, 'utf8').replace(/\r\n/g, '\n'); // o arquivo pode estar com CRLF (git no Windows)
 const cut = current.indexOf(MARK);
 if (cut < 0) throw new Error('Marcador do DNA não encontrado em prompt-template.md');
 const head = current.slice(0, cut);

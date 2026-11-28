@@ -1,5 +1,5 @@
 <div align="center">
-  <h1><sub><img src="../../public/logo.svg" alt="" width="36" height="36" /></sub> ModelMark</h1>
+  <h1><sub><img src="../../public/logo.svg" alt="" width="36" height="36" /></sub> Crucible</h1>
   <h3>Same prompt, many models, side by side.</h3>
   <p>Local benchmark for Claude Code, Antigravity (<code>agy</code>) and Codex, with preview, tokens, cost and quota.</p>
   <p><sub>

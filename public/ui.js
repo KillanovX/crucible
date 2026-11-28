@@ -1,4 +1,4 @@
-/* ModelMark UI — componentes que o DNA exige e o navegador não entrega estilizados.
+/* Crucible UI — componentes que o DNA exige e o navegador não entrega estilizados.
    - enhanceSelect(select): troca o popup nativo por um listbox estilizado. O <select> continua no DOM
      como fonte da verdade: o resto do código lê/escreve .value e recebe 'change' normalmente.
    - enhanceCombobox(input, getOptions): campo de texto livre com lista de sugestões (substitui <datalist>).
@@ -201,6 +201,46 @@
     return api;
   }
 
+  function enhanceSegmented(seg) {
+    if (!seg || seg._mm) return seg?._mm;
+    const btns = [...seg.querySelectorAll('button')];
+    if (!btns.length) return null;
+    seg.classList.add('seg-enhanced');
+    const layer = document.createElement('div');
+    layer.className = 'seg-active-layer';
+    layer.setAttribute('aria-hidden', 'true');
+    for (const b of btns) {
+      const span = document.createElement('span');
+      span.className = 'seg-copy';
+      span.textContent = b.textContent;
+      layer.appendChild(span);
+    }
+    seg.appendChild(layer);
+    const sync = (instant = false) => {
+      if (!seg.clientWidth) return;
+      const active = btns.find((b) => b.getAttribute('aria-pressed') === 'true') || btns[0];
+      const left = active.offsetLeft;
+      const right = seg.clientWidth - (active.offsetLeft + active.offsetWidth);
+      if (instant) {
+        layer.style.transition = 'none';
+        layer.style.clipPath = `inset(4px ${Math.max(4, right)}px 4px ${Math.max(4, left)}px round 999px)`;
+        void layer.offsetWidth;
+        layer.style.transition = '';
+      } else {
+        layer.style.clipPath = `inset(4px ${Math.max(4, right)}px 4px ${Math.max(4, left)}px round 999px)`;
+      }
+    };
+    const mo = new MutationObserver(() => sync(false));
+    for (const b of btns) mo.observe(b, { attributes: true, attributeFilter: ['aria-pressed'] });
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => sync(true)).observe(seg);
+    }
+    sync(true);
+    const api = { sync };
+    seg._mm = api;
+    return api;
+  }
+
   // ---------- tema ----------
   const THEME_KEY = 'mm.theme';
   const stored = () => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } };
@@ -212,5 +252,16 @@
   }
   if (stored()) document.documentElement.dataset.theme = stored();
 
-  window.MMUI = { enhanceSelect, enhanceCombobox, closeAll, theme: { effective, toggle: () => applyTheme(effective() === 'dark' ? 'light' : 'dark') } };
+  window.MMUI = {
+    enhanceSelect,
+    enhanceCombobox,
+    enhanceSegmented,
+    closeAll,
+    theme: {
+      effective,
+      stored,
+      set: (t) => applyTheme(t === 'light' || t === 'dark' ? t : null),
+      toggle: () => applyTheme(effective() === 'dark' ? 'light' : 'dark'),
+    },
+  };
 })();

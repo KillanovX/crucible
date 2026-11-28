@@ -4,7 +4,7 @@
     "command": "claude",
     "shell": true,
     "promptVia": "stdin",
-    "args": ["-p", "{continueArgs}", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{modeArgs}", "--disallowedTools", "AskUserQuestion", "--output-format", "stream-json", "--verbose", "--include-partial-messages"],
+    "args": ["-p", "{continueArgs}", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{modeArgs}", "{extraArgs}", "--disallowedTools", "AskUserQuestion", "--output-format", "stream-json", "--verbose", "--include-partial-messages"],
     "continue": { "extra": ["--resume", "{sessionId}"], "needsSession": true },
     "modelArgs": ["--model", "{model}"],
     "effortArgs": ["--effort", "{effort}"],
@@ -32,7 +32,8 @@
       { "id": "claude-sonnet-5-5", "label": "Sonnet 5.5" },
       { "id": "claude-haiku-5-5", "label": "Haiku 5.5" },
       { "id": "claude-fable-5-2", "label": "Fable 5.2" },
-      { "id": "claude-fable-5-1", "label": "Fable 5.1" }
+      { "id": "claude-fable-5-1", "label": "Fable 5.1" },
+      { "id": "opusplan", "label": "OpusPlan (planeja Opus, executa Sonnet)" }
     ],
     "efforts": ["low", "medium", "high", "xhigh", "max"]
   },
@@ -41,10 +42,10 @@
     "command": "agy",
     "shell": false,
     "promptVia": "arg",
-    "args": ["{continueArgs}", "{modelArgs}", "{permissionArgs}", "{modeArgs}", "--output-format", "stream-json", "-p={prompt}"],
+    "args": ["{continueArgs}", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{modeArgs}", "{extraArgs}", "--output-format", "stream-json", "-p={prompt}"],
     "continue": { "extra": ["--conversation", "{sessionId}"], "needsSession": true, "verified": false },
     "modelArgs": ["--model", "{model}"],
-    "effortArgs": [],
+    "effortArgs": ["--effort", "{effort}"],
     "permissionArgs": {
       "edits": ["--mode", "accept-edits"],
       "full": ["--dangerously-skip-permissions"]
@@ -63,40 +64,56 @@
       { "path": "~/.gemini/antigravity/mcp", "kind": "servidores MCP", "blockedIn": [] }
     ],
     "parser": "agy-stream",
-    "note": "No agy o esforço faz parte do id do modelo. Não há flag para desligar contexto global: o modo 'Só o modelo' é parcial. O uso consome cota da assinatura Google AI (não é cobrado por token); o custo mostrado é o equivalente em API.",
+    "note": "No agy você pode usar --effort ou modelos com sufixo de esforço e presets de Orquestrador. Sem flag para bloquear contexto global: o modo 'Só o modelo' é parcial.",
     "billing": "subscription",
     "quotaPools": {
       "gemini-3.8-flash": ["gemini-5h", "gemini-weekly"],
       "gemini-4-hydrogen": ["gemini-5h", "gemini-weekly"],
+      "gemini-4-neon": ["gemini-5h", "gemini-weekly"],
+      "gemini-4-carbon": ["gemini-5h", "gemini-weekly"],
+      "gemini-pro-orchestrator": ["gemini-5h", "gemini-weekly"],
       "gemini-4-argon": ["gemini-argon-wtu-weekly"],
       "claude-": ["3p-5h", "3p-weekly"],
       "gpt-oss-": ["3p-5h", "3p-weekly"]
     },
-    "_quota": "A cota só é exposta ao statusline do modo interativo; em modo -p (usado no benchmark) o agy não informa cota em nenhuma saída (verificado em 13 nov 2026).",
+    "_quota": "A cota só é exposta ao statusline do modo interativo; em modo -p (usado no benchmark) o agy não informa cota em nenhuma saída.",
     "models": [
+      { "id": "gemini-4-neon-xhigh", "label": "Gemini 4 Neon (XHigh)" },
+      { "id": "gemini-4-neon-high", "label": "Gemini 4 Neon (High)" },
+      { "id": "gemini-4-neon-medium", "label": "Gemini 4 Neon (Medium)" },
+      { "id": "gemini-4-neon-low", "label": "Gemini 4 Neon (Low)" },
+      { "id": "gemini-4-carbon-high", "label": "Gemini 4 Carbon (High)" },
+      { "id": "gemini-4-carbon-medium", "label": "Gemini 4 Carbon (Medium)" },
+      { "id": "gemini-4-carbon-low", "label": "Gemini 4 Carbon (Low)" },
+      { "id": "gemini-4-argon-high", "label": "Gemini 4 Argon (High)" },
+      { "id": "gemini-4-argon-medium", "label": "Gemini 4 Argon (Medium)" },
+      { "id": "gemini-4-argon-low", "label": "Gemini 4 Argon (Low)" },
       { "id": "gemini-4-hydrogen-xhigh", "label": "Gemini 4 Hydrogen (XHigh)" },
       { "id": "gemini-4-hydrogen-high", "label": "Gemini 4 Hydrogen (High)" },
       { "id": "gemini-4-hydrogen-medium", "label": "Gemini 4 Hydrogen (Medium)" },
       { "id": "gemini-4-hydrogen-low", "label": "Gemini 4 Hydrogen (Low)" },
-      { "id": "gemini-4-argon-high", "label": "Gemini 4 Argon (High)" },
-      { "id": "gemini-4-argon-medium", "label": "Gemini 4 Argon (Medium)" },
-      { "id": "gemini-4-argon-low", "label": "Gemini 4 Argon (Low)" },
+      { "id": "gemini-pro-orchestrator-neon", "label": "Orchestrator (Neon)" },
+      { "id": "gemini-pro-orchestrator", "label": "Orchestrator (Carbon)" },
+      { "id": "gemini-pro-orchestrator-argon", "label": "Orchestrator (Argon)" },
       { "id": "gemini-3.8-flash-high", "label": "Gemini 3.8 Flash (High)" },
       { "id": "gemini-3.8-flash-medium", "label": "Gemini 3.8 Flash (Medium)" },
       { "id": "gemini-3.8-flash-low", "label": "Gemini 3.8 Flash (Low)" },
       { "id": "claude-opus-5-5-high", "label": "Claude Opus 5.5 (High)" },
       { "id": "claude-opus-5-5-medium", "label": "Claude Opus 5.5 (Medium)" },
+      { "id": "claude-opus-5-5-low", "label": "Claude Opus 5.5 (Low)" },
       { "id": "claude-sonnet-5-5-high", "label": "Claude Sonnet 5.5 (High)" },
+      { "id": "claude-sonnet-5-5-medium", "label": "Claude Sonnet 5.5 (Medium)" },
+      { "id": "claude-sonnet-5-5-low", "label": "Claude Sonnet 5.5 (Low)" },
       { "id": "gpt-oss-120b-medium", "label": "GPT-OSS 120B (Medium)" }
     ],
-    "efforts": []
+    "efforts": ["low", "medium", "high", "xhigh", "max"]
   },
   "codex": {
     "label": "Codex CLI",
     "command": "codex",
     "shell": true,
     "promptVia": "stdin",
-    "args": ["exec", "--json", "--skip-git-repo-check", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{modeArgs}", "-"],
+    "args": ["exec", "--json", "--skip-git-repo-check", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{modeArgs}", "{extraArgs}", "-"],
     "continue": {
       "args": ["exec", "resume", "--json", "--skip-git-repo-check", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{sessionId}", "-"],
       "permissionArgs": { "edits": ["-c", "sandbox_mode=\"workspace-write\""], "full": ["--dangerously-bypass-approvals-and-sandbox"] },
@@ -132,35 +149,29 @@
     "label": "OpenCode",
     "command": "opencode",
     "shell": true,
-    "promptVia": "stdin",
-    "experimental": true,
-    "args": ["run", "--format", "json", "{continueArgs}", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{modeArgs}"],
-    "continue": { "extra": ["--session", "{sessionId}"], "needsSession": true },
-    "modelArgs": ["-m", "{model}"],
-    "effortArgs": ["--variant", "{effort}"],
+    "promptVia": "file-or-arg",
+    "args": ["run", "--format", "json", "--archived", "{continueArgs}", "{modelArgs}", "{permissionArgs}", "{modeArgs}", "{extraArgs}"],
+    "modelArgs": ["--model", "{model}"],
+    "effortArgs": [],
+    "continue": { "extra": ["--session", "{sessionId}"], "needsSession": true, "verified": false },
     "permissionArgs": {
       "edits": [],
       "full": ["--auto"]
     },
     "modeArgs": {
-      "pure": ["--pure"],
-      "skills": ["--pure"],
+      "pure": [],
+      "skills": [],
       "full": []
     },
     "isolation": { "pure": "partial", "skills": "partial" },
     "skillDir": ".agents/skills",
     "globalContext": [
-      { "path": "~/.config/opencode/AGENTS.md", "kind": "instruções globais", "blockedIn": [] },
-      { "path": "~/.config/opencode/opencode.json", "kind": "MCP / config", "blockedIn": [] },
-      { "path": "~/.config/opencode/plugin", "kind": "plugins", "blockedIn": ["pure", "skills"] }
+      { "path": "~/.config/opencode", "kind": "config / skills globais", "blockedIn": [] }
     ],
     "parser": "opencode-json",
-    "note": "Experimental: parser escrito a partir da documentação do formato --format json, ainda não validado num benchmark real. Modelo no formato provedor/modelo. --pure desliga só plugins externos: o modo 'Só o modelo' é parcial.",
-    "models": [
-      { "id": "anthropic/claude-sonnet-5-5", "label": "Claude Sonnet 5.5 (via OpenCode)" },
-      { "id": "openai/gpt-5", "label": "GPT-5 (via OpenCode)" }
-    ],
-    "efforts": ["minimal", "low", "medium", "high", "max"]
+    "note": "No OpenCode, use provider/modelo (ex.: anthropic/claude-sonnet-4-5 ou com #variant). Sem flag para bloquear contexto global: isolamento parcial.",
+    "models": [],
+    "efforts": []
   },
   "cursor": {
     "label": "Cursor CLI",

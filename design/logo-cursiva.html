@@ -1,0 +1,149 @@
+<title>Lanes ou Crucible</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@500&display=swap">
+<style>
+/* Layout: uma linha por variação, Lanes e Crucible lado a lado; cada célula mostra o nome grande, a sidebar do app, o favicon e o ícone. */
+:root {
+  --bg: #F3F3F5; --surface: #FFFFFF; --text: #111111; --muted: #6B6B6B; --border: #E4E4E8; --field: #EEEEF1;
+  --f-ui: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif; --f-num: "Geist Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #09090B; --surface: #131316; --text: #EDEDED; --muted: #8A8A8A; --border: #26262C; --field: #1F1F24; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #09090B; --surface: #131316; --text: #EDEDED; --muted: #8A8A8A; --border: #26262C; --field: #1F1F24; color-scheme: dark }
+
+body { background: var(--bg); color: var(--text); font: 400 14px/20px var(--f-ui); }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 48px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 48px; }
+header { display: grid; gap: 8px; }
+h1 { font: 600 28px/36px var(--f-ui); margin: 0; letter-spacing: -0.01em; }
+h2 { font: 600 18px/24px var(--f-ui); margin: 0; }
+p { margin: 0; max-width: 72ch; }
+.muted { color: var(--muted); }
+.num { font-family: var(--f-num); }
+
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.colhead { font: 500 13px/20px var(--f-ui); color: var(--muted); }
+.var { display: grid; gap: 12px; }
+.var-head { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
+
+.cell { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; display: grid; min-width: 0; overflow: hidden; }
+.big { display: grid; place-items: center; padding: 40px 24px; min-height: 176px; }
+.big svg { height: 88px; width: auto; max-width: 100%; }
+.uses { display: grid; grid-template-columns: 1fr auto; gap: 16px; padding: 16px; border-top: 1px solid var(--border); align-items: center; }
+
+/* Sidebar no tamanho real do app */
+.side { background: var(--bg); border-radius: 8px; padding: 12px; display: grid; gap: 4px; max-width: 200px; }
+.side .brand { height: 32px; display: flex; align-items: center; padding: 0 8px; margin-bottom: 4px; }
+.side .brand svg { height: 22px; width: auto; }
+.side .nav { font-size: 13px; line-height: 28px; padding: 0 8px; border-radius: 6px; color: var(--muted); }
+.side .nav.on { background: var(--field); color: var(--text); }
+
+.marks { display: flex; gap: 16px; align-items: end; }
+.marks figure { margin: 0; display: grid; gap: 4px; justify-items: center; }
+.marks figcaption { font: 500 11px/16px var(--f-num); color: var(--muted); }
+.fav { display: grid; place-items: center; }
+.fav svg { width: 100%; height: 100%; }
+.app { display: grid; place-items: center; border-radius: 22%; background: var(--text); color: var(--surface); }
+.app svg { width: 64%; height: 64%; }
+
+svg.w { display: block; overflow: visible; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+
+@media (max-width: 760px) {
+  .cols { grid-template-columns: 1fr; }
+  .colhead { display: none; }
+  .big svg { height: 64px; }
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Lanes ou Crucible</h1>
+    <p class="muted">Cada nome é desenhado como um fio só, em cursiva conectada, sem fonte nenhuma. Uma cor, a do texto do app, e espessura próxima à da Geist na sidebar. As cinco variações mudam só espessura, inclinação e altura dos laços. A página segue o tema claro ou escuro do seu sistema.</p>
+  </header>
+  <div class="cols" aria-hidden="true"><span class="colhead">Lanes</span><span class="colhead">Crucible</span></div>
+  <div id="list" style="display:grid;gap:48px"></div>
+</div>
+
+<script>
+// Alfabeto cursivo geométrico de traço único. Unidades: altura-x 40, y negativo para cima.
+// Tudo é reta e arco de raio fixo (bojos de 16x20, curvas de ligação de raio 8, arcos de 14), para as letras terem a mesma curvatura.
+// Cada letra entra pela linha de base vindo da esquerda e sai pela linha de base indo para a direita.
+// Comandos absolutos no espaço local: ['L',x,y] · ['A',rx,ry,rot,large,sweep,x,y] · ['C',x1,y1,x2,y2,x,y]. T = altura do laço.
+const A = {
+  i: () => [['A',8,8,0,0,0,8,-8], ['L',8,-40], ['L',8,-8], ['A',8,8,0,0,0,16,0]],
+  u: () => [['A',8,8,0,0,0,8,-8], ['L',8,-40], ['L',8,-14], ['A',14,14,0,0,0,36,-14], ['L',36,-40], ['L',36,-8], ['A',8,8,0,0,0,44,0]],
+  n: () => [['A',8,8,0,0,0,8,-8], ['L',8,-40], ['L',8,-26], ['A',14,14,0,0,1,36,-26], ['L',36,-8], ['A',8,8,0,0,0,44,0]],
+  r: () => [['A',8,8,0,0,0,8,-8], ['L',8,-40], ['L',8,-28], ['A',12,12,0,0,1,20,-40], ['A',12,12,0,0,0,8,-28], ['L',8,-16], ['A',16,16,0,0,0,24,0], ['L',30,0]],
+  a: () => [['C',3,0,4,-10,4,-20], ['A',16,20,0,0,1,20,-40], ['A',16,20,0,0,1,36,-20], ['A',16,20,0,0,1,20,0], ['A',16,20,0,0,1,4,-20], ['A',16,20,0,0,1,20,-40], ['A',16,20,0,0,1,36,-20], ['L',36,-40], ['L',36,-8], ['A',8,8,0,0,0,44,0]],
+  // c: sobe pela lateral, faz o gancho no topo e volta pelo mesmo arco, para não fechar como um e.
+  c: () => [['C',3,0,4,-10,4,-20], ['A',16,20,0,0,1,20,-40], ['A',16,20,0,0,1,31.3,-34.1], ['A',16,20,0,0,0,20,-40], ['A',16,20,0,0,0,4,-20], ['A',16,20,0,0,0,20,0], ['L',32,0]],
+  e: () => [['C',10,-4,30,-12,34,-22], ['A',16,20,0,0,0,2,-20], ['A',16,20,0,0,0,18,0], ['L',28,0]],
+  s: () => [['C',4,0,8,-30,12,-40], ['C',16,-30,29,-26,29,-13], ['A',13,13,0,0,1,16,0], ['A',13,13,0,0,1,4,-8]],
+  // l e b: laço em gota acima da altura-x, fechando sobre a própria haste, sem cruzar o bojo do b.
+  l: T => [['A',8,8,0,0,0,8,-8], ['L',8,-(T-24)], ['C',8,-(T-8),22,-T,15,-T], ['C',10,-T,8,-(T-8),8,-(T-24)], ['L',8,-8], ['A',8,8,0,0,0,16,0], ['L',22,0]],
+  b: T => [['A',8,8,0,0,0,8,-8], ['L',8,-(T-24)], ['C',8,-(T-8),22,-T,15,-T], ['C',10,-T,8,-(T-8),8,-(T-24)], ['L',8,-14], ['A',14,14,0,0,0,36,-14], ['L',36,-26], ['A',14,14,0,0,0,8,-26], ['A',14,14,0,0,1,36,-26], ['L',36,-8], ['A',8,8,0,0,0,44,0]],
+};
+A.c0 = () => A.c().slice(1); // c sozinho (ícone): sem o fio de entrada
+const START = { c0: [4, -20] };
+const DOTS = { i: [8, -54] };
+const WORDS = { Lanes: ['l','a','n','e','s'], Crucible: ['c','r','u','c','i','b','l','e'] };
+
+function pathFor(keys, o) {
+  const s0 = START[keys[0]] || [0, 0];
+  let d = `M${s0[0]} ${s0[1]}`, ox = 0, dots = '';
+  keys.forEach(k => {
+    const cmds = A[k](o.T);
+    cmds.forEach(c => {
+      if (c[0] === 'L') d += ` L${ox + c[1]} ${c[2]}`;
+      else if (c[0] === 'C') d += ` C${ox + c[1]} ${c[2]} ${ox + c[3]} ${c[4]} ${ox + c[5]} ${c[6]}`;
+      else d += ` A${c[1]} ${c[2]} ${c[3]} ${c[4]} ${c[5]} ${ox + c[6]} ${c[7]}`;
+    });
+    if (DOTS[k]) dots += ` M${ox + DOTS[k][0]} ${DOTS[k][1]} l0.01 0`;
+    const last = cmds[cmds.length - 1];
+    ox += last[last.length - 2];
+  });
+  return d + dots;
+}
+function svg(keys, o, sw, label) {
+  return `<svg class="w" role="img" aria-label="${label}" style="stroke-width:${sw}"><g><path transform="skewX(${-o.slant})" d="${pathFor(keys, o)}"/></g></svg>`;
+}
+// Encaixa o viewBox no desenho real (inclui a inclinação e a espessura do traço).
+function fit(el, square) {
+  const g = el.querySelector('g'); const b = g.getBBox();
+  const pad = parseFloat(el.style.strokeWidth) / 2 + 1;
+  let x = b.x - pad, y = b.y - pad, w = b.width + pad * 2, h = b.height + pad * 2;
+  if (square) { const m = Math.max(w, h) * 1.08; x -= (m - w) / 2; y -= (m - h) / 2; w = h = m; }
+  el.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+}
+
+const VARS = [
+  { n: 1, t: 'Regular', d: 'Reta, traço médio. A mais próxima do peso da interface.', slant: 0, T: 76, sw: 5 },
+  { n: 2, t: 'Inclinada', d: 'O mesmo traço com 12° de inclinação: mais movimento, mais escrita à mão.', slant: 12, T: 76, sw: 5 },
+  { n: 3, t: 'Leve', d: 'Traço fino e leve inclinação. A mais delicada.', slant: 8, T: 80, sw: 3.5 },
+  { n: 4, t: 'Encorpada', d: 'Traço grosso e reto. A mais noodle das cinco, ainda sem efeito nenhum.', slant: 0, T: 72, sw: 7.5 },
+  { n: 5, t: 'Compacta', d: 'Laços curtos: o nome ocupa menos altura e cabe melhor na sidebar.', slant: 6, T: 64, sw: 5.5 },
+];
+
+const list = document.getElementById('list');
+list.innerHTML = VARS.map(v => `
+  <section class="var" aria-labelledby="v${v.n}">
+    <div class="var-head"><h2 id="v${v.n}">${v.n} · ${v.t}</h2><p class="muted">${v.d}</p></div>
+    <div class="cols">${Object.keys(WORDS).map(name => {
+      const k = WORDS[name], first = [k[0] === 'c' ? 'c0' : k[0]];
+      return `<div class="cell">
+        <div class="big">${svg(k, v, v.sw, name)}</div>
+        <div class="uses">
+          <div class="side"><div class="brand">${svg(k, v, v.sw * 1.25, name)}</div><div class="nav on">Benchmarks</div><div class="nav">Prompts</div><div class="nav">Configurações</div></div>
+          <div class="marks">
+            <figure><span class="fav" style="width:16px;height:16px">${svg(first, v, 11, name)}</span><figcaption>16</figcaption></figure>
+            <figure><span class="fav" style="width:32px;height:32px">${svg(first, v, 8, name)}</span><figcaption>32</figcaption></figure>
+            <figure><span class="app" style="width:56px;height:56px">${svg(first, v, Math.max(v.sw * 1.3, 6), name)}</span><figcaption>app</figcaption></figure>
+          </div>
+        </div>
+      </div>`;
+    }).join('')}</div>
+  </section>`).join('');
+document.querySelectorAll('svg.w').forEach(el => fit(el, !!el.closest('.fav,.app')));
+</script>

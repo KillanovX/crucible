@@ -1,4 +1,4 @@
-// ModelMark — benchmark de modelos/CLIs lado a lado. Sem dependências: `node server.js`
+// Crucible — benchmark de modelos/CLIs lado a lado. Sem dependências: `node server.js`
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
@@ -6,8 +6,9 @@ const path = require('path');
 const { spawn, spawnSync, execFile, exec } = require('child_process');
 const crypto = require('crypto');
 const { expandHome, short, readJson, slug, shuffle } = require('./lib/util');
-const { loadPricing, estimateCost } = require('./lib/pricing');
-const { PARSERS, parseClaudeRateLimit } = require('./lib/parsers');
+const { loadPricing, estimateCost, refreshRemotePricing } = require('./lib/pricing');
+const { PARSERS, parseClaudeRateLimit, computeClaudeLeaks: computeClaudeLeaksBase } = require('./lib/parsers');
+const computeClaudeLeaks = (inst, loaded, rawPlugins = null, userSkillNames = new Set(listSkills().map((x) => x.name))) => computeClaudeLeaksBase(inst, loaded, rawPlugins, userSkillNames);
 const { makeTimeline: makeTimelineFile, readTimeline: readTimelineFile, summarizeTimeline } = require('./lib/timeline');
 const { estimateRun } = require('./lib/estimate');
 
@@ -40,10 +41,121 @@ const MIME = {
 };
 
 // ---------- providers ----------
-const loadProviders = () => readJson(path.join(ROOT, 'providers.json'));
+const dynamicModels = {};
+const providerStats = {};
+function cleanChildEnv() {
+  const env = { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' };
+  for (const k of Object.keys(env)) if (k.startsWith('ANTIGRAVITY_')) delete env[k];
+  return env;
+}
+const loadProviders = () => {
+  const ps = readJson(path.join(ROOT, 'providers.json'));
+  if (ps.antigravity && dynamicModels.antigravity?.length) {
+    ps.antigravity = { ...ps.antigravity, models: dynamicModels.antigravity };
+  }
+  if (ps.opencode && !ps.opencode.models?.length && dynamicModels.opencode?.length) {
+    ps.opencode = { ...ps.opencode, models: dynamicModels.opencode };
+  }
+  return ps;
+};
 const availability = {};
 for (const [key, p] of Object.entries(loadProviders())) {
-  execFile(IS_WIN ? 'where' : 'which', [p.command], { shell: IS_WIN }, (err) => { availability[key] = !err; });
+  execFile(IS_WIN ? 'where' : 'which', [p.command], { shell: IS_WIN }, (err) => {
+    availability[key] = !err;
+    if (!err && key === 'opencode') refreshOpenCodeCache();
+    if (!err && key === 'antigravity') { refreshAgyQuota(); refreshAgyModels(); }
+  });
+}
+
+let agyModelsInFlight = false;
+let agyModelsAt = 0;
+function refreshAgyModels() {
+  if (agyModelsInFlight) return;
+  agyModelsInFlight = true;
+  exec('agy models', { timeout: 15000, windowsHide: true, env: cleanChildEnv() }, (err, stdout) => {
+    agyModelsInFlight = false;
+    if (err || !stdout) return;
+    const list = [];
+    const seen = new Set();
+    for (const raw of stdout.split(/\r?\n/)) {
+      const m = raw.trim().match(/^([a-z0-9._-]+)\t+(.+)$/i);
+      if (!m || seen.has(m[1])) continue;
+      seen.add(m[1]);
+      list.push({ id: m[1], label: m[2].trim() });
+    }
+    if (list.length) { dynamicModels.antigravity = list; agyModelsAt = Date.now(); }
+  });
+}
+
+let agyQuotaInFlight = false;
+const agyQuotaWaiters = [];
+function refreshAgyQuota(ctx = {}, onDone) {
+  if (typeof onDone === 'function') agyQuotaWaiters.push(onDone);
+  if (agyQuotaInFlight) return;
+  agyQuotaInFlight = true;
+  exec('agy -p "/quota" --output-format json', { timeout: 25000, windowsHide: true, env: cleanChildEnv() }, (err, stdout) => {
+    agyQuotaInFlight = false;
+    const waiters = agyQuotaWaiters.splice(0);
+    if (err || !stdout) return;
+    let data;
+    try { data = JSON.parse(stdout)?.command?.data; } catch { return; }
+    if (!data?.groups) return;
+    const pools = {};
+    const groups = [];
+    for (const g of data.groups) {
+      const buckets = [];
+      for (const b of g.buckets || []) {
+        const ms = b.reset_time ? Date.parse(b.reset_time) : NaN;
+        const resetsAt = Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : null;
+        const item = { id: b.id, name: b.name, window: b.window, remaining_fraction: b.remaining_fraction, reset_time: b.reset_time, resetsAt };
+        if (b.id) pools[b.id] = item;
+        buckets.push(item);
+      }
+      groups.push({ name: g.name, description: g.description || '', buckets });
+    }
+    if (Object.keys(pools).length) {
+      const entry = { at: new Date().toISOString(), pools, groups };
+      recordQuota('antigravity', entry, ctx);
+      for (const cb of waiters) { try { cb(entry); } catch {} }
+    }
+  });
+}
+
+function refreshOpenCodeCache() {
+  exec('opencode stats --days 7 --json', { timeout: 5000, windowsHide: true }, (err, stdout) => {
+    if (err || !stdout) return;
+    try { providerStats.opencode = JSON.parse(stdout); } catch {}
+  });
+  exec('opencode models', { timeout: 8000, windowsHide: true }, (err, stdout) => {
+    if (err || !stdout) return;
+    const seen = new Set();
+    const list = [];
+    for (const raw of stdout.split(/\r?\n/)) {
+      const id = raw.trim();
+      if (!/^[a-z0-9._-]+\/[a-z0-9._:@#-]+$/i.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      list.push({ id, label: id });
+      if (list.length >= 60) break;
+    }
+    if (list.length) dynamicModels.opencode = list;
+  });
+}
+
+function listClaudePlugins() {
+  const installedPath = path.join(os.homedir(), '.claude', 'plugins', 'installed_plugins.json');
+  const settingsPath = path.join(os.homedir(), '.claude', 'settings.json');
+  let installed = {};
+  try { installed = readJson(installedPath).plugins || {}; } catch { return []; }
+  let enabledMap = {};
+  try { enabledMap = readJson(settingsPath).enabledPlugins || {}; } catch {}
+  const out = [];
+  for (const [id, entries] of Object.entries(installed)) {
+    const entry = Array.isArray(entries) ? entries[0] : entries;
+    if (!entry?.installPath || !fs.existsSync(entry.installPath)) continue;
+    const [name, marketplace = ''] = id.split('@');
+    out.push({ id, name, marketplace, version: entry.version || '', installPath: entry.installPath, enabled: enabledMap[id] !== false });
+  }
+  return out;
 }
 
 function cliVersion(p) {
@@ -56,21 +168,62 @@ function cliVersion(p) {
 
 // Monta os argumentos do CLI. Turnos seguintes (conversa em vários turnos) usam `continue`: `extra` entra no lugar de {continueArgs};
 // `args` substitui a lista inteira (ex.: `codex exec resume`). {sessionId} é a sessão capturada pelo parser no turno anterior.
-function buildArgs(p, inst, prompt, permissions, { turn = 0, sessionId = '', promptFile = '' } = {}) {
+// {extraArgs}: flags por instância (plugins, fast, sandbox, agent...) e o anexo do prompt no OpenCode.
+function buildArgs(p, inst, prompt, permissions, { turn = 0, sessionId = '', promptFile = '', runDir = '' } = {}) {
   const cont = turn > 0 ? p.continue || {} : null;
   const fill = (s) => s.replaceAll('{model}', inst.model || '').replaceAll('{effort}', inst.effort || '').replaceAll('{sessionId}', sessionId || '')
     .replaceAll('{promptFile}', promptFile).replaceAll('{prompt}', prompt);
+  const opts = inst.options || {};
+  const extra = [];
+  if (inst.provider === 'claude') {
+    const settingsObj = {};
+    if (opts.fast) settingsObj.fastMode = true;
+    const allPlugins = listClaudePlugins();
+    const selectedPlugins = Array.isArray(inst.plugins) ? inst.plugins : [];
+    // Desativa explicitamente qualquer plugin instalado não escolhido nesta instância (inclui presets/padrões globais).
+    if (allPlugins.length) {
+      settingsObj.enabledPlugins = Object.fromEntries(allPlugins.map((pl) => [pl.id, selectedPlugins.includes(pl.id)]));
+    }
+    if (Object.keys(settingsObj).length) extra.push('--settings', JSON.stringify(settingsObj));
+    if (inst.mode !== 'full' && selectedPlugins.length) {
+      const byId = new Map(allPlugins.map((pl) => [pl.id, pl]));
+      for (const pid of selectedPlugins) { const pl = byId.get(pid); if (pl) extra.push('--plugin-dir', pl.installPath); }
+    }
+  } else if (inst.provider === 'antigravity') {
+    if (opts.sandbox) extra.push('--sandbox');
+  } else if (inst.provider === 'opencode') {
+    if (opts.thinking) extra.push('--thinking');
+    if (opts.agent && /^[a-zA-Z0-9._-]{1,40}$/.test(opts.agent)) extra.push('--agent', opts.agent);
+    // Primeiro turno: o prompt vai anexado (prompt.md do benchmark). Turnos seguintes: o pedido curto vai como argumento.
+    if (p.promptVia === 'file-or-arg' && runDir && turn === 0) {
+      extra.push('-f', path.join(runDir, 'prompt.md'), 'Execute todas as instrucoes descritas no arquivo prompt.md anexado.');
+    } else if (p.promptVia === 'file-or-arg' && turn > 0) {
+      extra.push(prompt);
+    }
+  }
+
+  const basePerms = (cont?.permissionArgs || p.permissionArgs)?.[permissions] || [];
+  const permArgs = opts.plan
+    ? (inst.provider === 'claude' ? ['--permission-mode', 'plan'] : inst.provider === 'antigravity' ? ['--mode', 'plan'] : basePerms)
+    : basePerms;
   const template = cont?.args || p.args;
-  const perms = (cont?.permissionArgs || p.permissionArgs)?.[permissions] || [];
+
   const out = [];
+  let placedExtra = false;
+  const hasExplicitPlugins = inst.provider === 'claude' && Array.isArray(inst.plugins) && inst.plugins.length > 0;
   for (const a of template) {
     if (a === '{modelArgs}') { if (inst.model) out.push(...(p.modelArgs || []).map(fill)); }
     else if (a === '{effortArgs}') { if (inst.effort) out.push(...(p.effortArgs || []).map(fill)); }
-    else if (a === '{permissionArgs}') out.push(...perms.map(fill));
-    else if (a === '{modeArgs}') out.push(...(p.modeArgs?.[inst.mode] || []).map(fill));
+    else if (a === '{permissionArgs}') out.push(...permArgs.map(fill));
+    else if (a === '{modeArgs}') {
+      const mArgs = (p.modeArgs?.[inst.mode] || []).filter((x) => !(hasExplicitPlugins && inst.mode === 'pure' && x === '--disable-slash-commands'));
+      out.push(...mArgs.map(fill));
+    }
     else if (a === '{continueArgs}') { if (cont) out.push(...(cont.extra || []).map(fill)); }
+    else if (a === '{extraArgs}') { out.push(...extra); placedExtra = true; }
     else out.push(fill(a));
   }
+  if (!placedExtra && extra.length) out.push(...extra);
   return out;
 }
 // O provider consegue continuar a conversa? (sem `continue` no providers.json, só turno único)
@@ -187,7 +340,7 @@ function installFixtures(run, dir) {
 // ---------- skills ----------
 function skillSources() {
   return [
-    { source: 'modelmark', dir: SKILLS_DIR },
+    { source: 'crucible', dir: SKILLS_DIR },
     { source: '~/.agents/skills', dir: path.join(os.homedir(), '.agents', 'skills') },
     { source: '~/.claude/skills', dir: path.join(os.homedir(), '.claude', 'skills') },
     { source: '~/.gemini/skills', dir: path.join(os.homedir(), '.gemini', 'skills') },
@@ -208,7 +361,8 @@ function listSkills() {
   return out;
 }
 function resolveSkill(id) {
-  const [source, name] = id.split('::');
+  let [source, name] = id.split('::');
+  if (source === 'modelmark') source = 'crucible'; // id usado antes da troca de nome
   const src = skillSources().find((s) => s.source === source);
   if (!src || !name || name.includes('..') || /[\\/]/.test(name)) return null;
   const dir = path.join(src.dir, name);
@@ -245,7 +399,17 @@ const validId = (s) => typeof s === 'string' && SAFE_ID.test(s) && s !== '.' && 
 const runFile = (runId) => path.join(RUNS_DIR, runId, 'run.json');
 function readRun(runId) {
   if (!validId(runId)) return null;
-  try { const r = readJson(runFile(runId)); return r && r.id === runId ? r : null; } catch { return null; }
+  try {
+    const r = readJson(runFile(runId));
+    if (!r || r.id !== runId) return null;
+    for (const inst of r.instances || []) {
+      if (inst.provider === 'claude' && inst.loadedContext && inst.isolationVerified) {
+        inst.leaks = computeClaudeLeaks(inst, inst.loadedContext);
+        inst.isolation = inst.mode === 'full' ? 'none' : inst.leaks.length ? 'partial' : 'strict';
+      }
+    }
+    return r;
+  } catch { return null; }
 }
 const runCache = new Map();
 function getRun(runId) {
@@ -399,6 +563,7 @@ async function createRun({ prompt, rules, instances, settings, promptId, followU
   for (const key of new Set(instances.map((i) => i.provider))) versions[key] = await cliVersion(providers[key]);
   turns.forEach((t, k) => fs.writeFileSync(path.join(runDir, `turno-${k + 2}.md`), t));
 
+  const installedPluginIds = new Set(listClaudePlugins().map((pl) => pl.id));
   const used = new Set();
   // Repetições: cada instância vira N execuções independentes (pasta própria), ligadas por `group`.
   const expanded = instances.flatMap((i, gi) => Array.from({ length: s.repeats }, (_, k) => ({ ...i, gi, rep: k + 1 })));
@@ -407,8 +572,24 @@ async function createRun({ prompt, rules, instances, settings, promptId, followU
     const p = providers[i.provider];
     const mode = MODES.includes(i.mode) ? i.mode : 'pure';
     const skills = mode === 'skills' ? (i.skills || []).filter((x) => resolveSkill(x)) : [];
-    const modeTag = mode === 'skills' ? `skills-${skills.map((x) => x.split('::')[1]).join('+')}` : mode;
-    let iid = slug(`${i.provider}--${i.model || 'default'}--${i.effort || 'default'}--${modeTag}`, 90);
+    const rawOpts = i.options && typeof i.options === 'object' ? i.options : {};
+    const options = {
+      ...(rawOpts.fast ? { fast: true } : {}),
+      ...(rawOpts.plan ? { plan: true } : {}),
+      ...(rawOpts.sandbox ? { sandbox: true } : {}),
+      ...(rawOpts.thinking ? { thinking: true } : {}),
+      ...(typeof rawOpts.agent === 'string' && /^[a-zA-Z0-9._-]{1,40}$/.test(rawOpts.agent.trim()) ? { agent: rawOpts.agent.trim() } : {}),
+    };
+    const plugins = i.provider === 'claude'
+      ? (Array.isArray(i.plugins) ? i.plugins.filter((pid) => installedPluginIds.has(pid)) : [])
+      : null;
+    const optTag = ['fast', 'plan', 'sandbox', 'thinking'].filter((k) => options[k]).join('-');
+    const skTag = skills.map((x) => x.split('::')[1]).join('+');
+    const plTag = (plugins || []).map((x) => x.split('@')[0]).join('+');
+    const modeTag = mode === 'skills'
+      ? `skills-${skTag || (plTag ? 'plugins-' + plTag : 'empty')}`
+      : (plTag ? `${mode}-plugins-${plTag}` : mode);
+    let iid = slug(`${i.provider}--${i.model || 'default'}--${i.effort || 'default'}--${modeTag}${optTag ? '--' + optTag : ''}`, 90);
     const base = iid;
     // `group` identifica a configuração (mesmo modelo/esforço/modo/skills); as repetições dividem o mesmo group.
     if (!groupById.has(i.gi)) { let g = base; for (let n = 2; usedGroups.has(g); n++) g = `${base}-${n}`; usedGroups.add(g); groupById.set(i.gi, g); }
@@ -418,7 +599,8 @@ async function createRun({ prompt, rules, instances, settings, promptId, followU
     const modelLabel = p.models?.find((m) => m.id === i.model)?.label || i.model || 'default';
     return {
       id: iid, group, slot: i.gi, rep: i.rep, repTotal: s.repeats, provider: i.provider, providerLabel: p.label, model: i.model || '', modelLabel, effort: i.effort || '',
-      mode, skills, isolation: mode === 'full' ? 'none' : (p.isolation?.[mode] || 'partial'), isolationVerified: false, leaks: [],
+      mode, skills, options, ...(plugins !== null ? { plugins } : {}),
+      isolation: mode === 'full' ? 'none' : (p.isolation?.[mode] || 'partial'), isolationVerified: false, leaks: [],
       cliVersion: versions[i.provider], status: 'queued',
       ...(p.billing ? { billing: p.billing } : {}), // agy: cota de assinatura, não cobrança por token
     };
@@ -434,6 +616,15 @@ async function createRun({ prompt, rules, instances, settings, promptId, followU
     installFixtures(run, dir); // antes das regras: uma fixture nunca sobrescreve CLAUDE.md/AGENTS.md/GEMINI.md
     for (const f of RULE_FILES) fs.writeFileSync(path.join(dir, f), rules);
     installSkills(inst, providers[inst.provider], dir);
+  }
+  const hasAgy = run.instances.some((i) => i.provider === 'antigravity');
+  if (hasAgy) {
+    const cached = latestQuota.antigravity;
+    const fresh = cached?.at && (Date.now() - new Date(cached.at).getTime() < 60000);
+    if (fresh) run.agyQuota = { start: cached, end: null };
+    refreshAgyQuota({ runId: run.id, phase: 'start' }, (q) => {
+      if (!run.agyQuota?.start && !run.finishedAt) updateRun(run, { agyQuota: { start: q, end: run.agyQuota?.end || null } });
+    });
   }
   saveRun(run);
   pump(run);
@@ -533,7 +724,7 @@ function updateInst(run, inst, patch) {
 function updateRun(run, patch) {
   Object.assign(run, patch);
   saveRun(run);
-  broadcast({ type: 'run', runId: run.id, quota: run.quota, probe: run.probe });
+  broadcast({ type: 'run', runId: run.id, quota: run.quota, agyQuota: run.agyQuota, probe: run.probe });
 }
 
 // Soma o uso de tokens por chamada (id) e publica ao vivo, no máximo 1x por segundo.
@@ -590,6 +781,7 @@ function startInstance(run, inst, p, onDone = () => {}) {
   const rawPath = path.join(RUNS_DIR, run.id, 'logs', `${inst.id}.raw.log`);
   const log = fs.createWriteStream(logPath, { flags: 'a' });
   const raw = fs.createWriteStream(rawPath, { flags: 'a' });
+  const runDir = path.join(RUNS_DIR, run.id);
   const writeLog = (line) => {
     line = String(line).replace(/\s+$/, '');
     if (!line) return;
@@ -608,7 +800,8 @@ function startInstance(run, inst, p, onDone = () => {}) {
     writeLog(`Falha ao iniciar: a ferramenta "${inst.provider}" não está mais em providers.json.`);
     return finalize('error', null);
   }
-  writeLog(`· modo: ${inst.mode}${inst.skills.length ? ` (${inst.skills.join(', ')})` : ''} · isolamento: ${inst.isolation} · permissões: ${run.settings.permissions} · CLI ${inst.cliVersion}`);
+  const activeOpts = Object.entries(inst.options || {}).filter(([, v]) => v).map(([k, v]) => (v === true ? k : `${k}=${v}`));
+  writeLog(`· modo: ${inst.mode}${inst.skills.length ? ` (${inst.skills.join(', ')})` : ''}${activeOpts.length ? ` · flags: ${activeOpts.join(', ')}` : ''} · isolamento: ${inst.isolation} · permissões: ${run.settings.permissions} · CLI ${inst.cliVersion}`);
   runTurn(0);
 
   function report(k, patch) {
@@ -636,14 +829,15 @@ function startInstance(run, inst, p, onDone = () => {}) {
     // promptVia "file": o prompt vai num arquivo temporário fora do workspace (não vira saída da instância).
     const promptFile = p.promptVia === 'file' ? path.join(os.tmpdir(), `modelmark-prompt-${process.pid}-${Date.now()}-${k}.md`) : '';
     if (promptFile) fs.writeFileSync(promptFile, prompt);
-    const args = buildArgs(p, inst, prompt, run.settings.permissions, { turn: k, sessionId: inst.sessionId, promptFile });
+    const args = buildArgs(p, inst, prompt, run.settings.permissions, { turn: k, sessionId: inst.sessionId, promptFile, runDir });
     const shownCmd = `${p.command} ${args.map((a) => (prompt && a.includes(prompt) ? a.replace(prompt, '<prompt>') : a)).join(' ')}`;
     writeLog(`$ ${shownCmd}${p.promptVia === 'stdin' ? '  < prompt via stdin' : ''}`);
     let child;
     try {
       // shell:true é necessário para .cmd/.ps1 no Windows; nesses casos o prompt vai por stdin, nunca pela linha de comando.
       const spawnArgs = p.shell ? args.map((a) => (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a)) : args;
-      child = spawn(p.command, spawnArgs, { cwd: dir, shell: !!p.shell, windowsHide: true, detached: !IS_WIN, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
+      const childEnv = inst.provider === 'antigravity' ? cleanChildEnv() : { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' };
+      child = spawn(p.command, spawnArgs, { cwd: dir, shell: !!p.shell, windowsHide: true, detached: !IS_WIN, env: childEnv });
     } catch (e) {
       writeLog(`Falha ao iniciar: ${e.message}`);
       if (promptFile) fs.rmSync(promptFile, { force: true });
@@ -672,6 +866,7 @@ function startInstance(run, inst, p, onDone = () => {}) {
         report(k, { quotaLatest: q, ...(inst.quotaStart ? {} : { quotaStart: q }) });
         updateRun(run, { quota: { start: run.quota?.start || q, end: q, endSource: 'instância' } });
       },
+      computeLeaks: (inst, loaded, rawPlugins) => computeClaudeLeaks(inst, loaded, rawPlugins, new Set(listSkills().map((x) => x.name))),
       setSession: (id) => { if (id && String(id) !== inst.sessionId) updateInst(run, inst, { sessionId: String(id) }); },
       onText: (t) => { if (t && t.trim()) lastText = t.slice(-800); },
       markAsked: (why) => { if (!asked) { asked = true; writeLog(`pergunta: tentou perguntar ao usuário (${why})`); } },
@@ -752,7 +947,7 @@ function runVerify(run, inst) {
   const startedAt = new Date().toISOString();
   updateInst(run, inst, { verify: { status: 'running', startedAt } });
   appendInstLog(run, inst, 'verificação: rodando os testes automáticos');
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'modelmark-verify-'));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'crucible-verify-'));
   const child = spawn(process.execPath, [script, dir], { cwd, windowsHide: true, detached: !IS_WIN, env: verifyEnv() });
   verifying.set(key, child);
   let out = '', err = '';
@@ -785,15 +980,34 @@ function runVerify(run, inst) {
   });
 }
 
+function localProviderSummary() {
+  const out = {};
+  for (const r of allRuns()) {
+    for (const i of r.instances) {
+      const s = (out[i.provider] ||= { runs: 0, instances: 0, tokensIn: 0, tokensOut: 0, cost: 0 });
+      s.instances++;
+      s.tokensIn += i.tokensIn || 0;
+      s.tokensOut += i.tokensOut || 0;
+      s.cost += i.costUsd ?? i.costEstimate ?? 0;
+    }
+    for (const p of new Set(r.instances.map((i) => i.provider))) out[p].runs++;
+  }
+  return out;
+}
+
 // ---------- fim do benchmark: leitura final de cota ----------
 const QUOTA_PROBE_ARGS = ['-p', '--model', 'claude-haiku-5-5', '--effort', 'low', '--setting-sources', 'project', '--strict-mcp-config', '--disable-slash-commands', '--output-format', 'stream-json', '--verbose'];
 function onRunFinished(run) {
   if (run.finishedAt) return;
   updateRun(run, { finishedAt: new Date().toISOString() });
   if (run.suiteId) setImmediate(() => advanceSuite(run.suiteId)); // depois do laço que cancelou/terminou as instâncias
+  if (run.instances.some((i) => i.provider === 'antigravity')) {
+    refreshAgyQuota({ runId: run.id, phase: 'end' }, (q) => updateRun(run, { agyQuota: { start: run.agyQuota?.start || null, end: q } }));
+  }
+  if (run.instances.some((i) => i.provider === 'opencode')) refreshOpenCodeCache();
   if (!run.settings.measureQuota || !run.instances.some((i) => i.provider === 'claude' && i.startedAt)) return;
   // Uma chamada mínima ao Haiku só para ler a cota DEPOIS do benchmark (a leitura das instâncias acontece no início de cada uma).
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'modelmark-probe-'));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'crucible-probe-'));
   const child = spawn('claude', QUOTA_PROBE_ARGS, { cwd, shell: true, windowsHide: true, detached: !IS_WIN });
   probes.add(child);
   const probeTimer = setTimeout(() => killTree(child), 120000); // a sonda não pode ficar presa para sempre
@@ -1071,7 +1285,7 @@ async function createShare(run, { blind, includeLogs, publish, days, voting }) {
   fs.copyFileSync(path.join(PUBLIC_DIR, 'ui.js'), path.join(dir, 'assets', 'ui.js'));
   fs.copyFileSync(path.join(PUBLIC_DIR, 'outputs.js'), path.join(dir, 'assets', 'outputs.js'));
   fs.writeFileSync(path.join(dir, 'LEIA-ME.txt'), [
-    `ModelMark · ${data.name}`, '',
+    `Crucible · ${data.name}`, '',
     '1. Descompacte esta pasta.',
     '2. Abra o arquivo index.html no Chrome, Edge ou Firefox.',
     blind ? '\nOs resultados estão identificados só por letra, em ordem aleatória.' : '',
@@ -1159,10 +1373,20 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (p === '/api/config' && req.method === 'GET') {
+      if (availability.antigravity && Date.now() - agyModelsAt > 60000) refreshAgyModels();
+      refreshRemotePricing().catch(() => {});
       return send(res, 200, {
-        providers: loadProviders(), availability, diagnostics: diagnostics(), skills: listSkills(), pricing: loadPricing(), types: TYPES, tools: toolAvailability,
-        quota: latestQuota, rules: fs.readFileSync(path.join(ROOT, 'rules.default.md'), 'utf8'), previewOrigin,
+        providers: loadProviders(), availability, diagnostics: diagnostics(), skills: listSkills(), plugins: listClaudePlugins(),
+        pricing: loadPricing(), types: TYPES, tools: toolAvailability,
+        quota: latestQuota, providerStats, providerSummary: localProviderSummary(),
+        rules: fs.readFileSync(path.join(ROOT, 'rules.default.md'), 'utf8'), previewOrigin,
       });
+    }
+    if (p === '/api/pricing/sync' && req.method === 'POST') {
+      try {
+        const synced = await refreshRemotePricing({ force: true });
+        return send(res, 200, { pricing: loadPricing(), synced });
+      } catch (e) { return send(res, 502, { error: `Falha ao atualizar preços: ${e.message}` }); }
     }
     if (p === '/api/quota') return send(res, 200, latestQuota);
     if (p === '/api/prompts') return send(res, 200, loadPrompts());
@@ -1406,14 +1630,14 @@ const previewServer = http.createServer((req, res) => {
   const [runId, instId, ...restParts] = p.slice('/runs/'.length).split('/');
   const run = validId(runId) && validId(instId) ? getRun(runId) : null;
   if (!run || !run.instances.some((i) => i.id === instId)) return send(res, 404, 'not found', 'text/plain');
-  return serveStatic(res, path.join(RUNS_DIR, runId, instId), restParts.join('/'), { 'Content-Security-Policy': 'sandbox allow-scripts allow-forms allow-popups allow-modals', 'X-Content-Type-Options': 'nosniff' });
+  return serveStatic(res, path.join(RUNS_DIR, runId, instId), restParts.join('/'), { 'Content-Security-Policy': 'sandbox allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-pointer-lock allow-downloads', 'X-Content-Type-Options': 'nosniff' });
 });
 previewServer.on('error', (e) => { previewOrigin = null; console.error(`Origem de preview indisponível na porta ${PREVIEW_PORT}: ${e.message}. Os previews continuam em /runs/ com sandbox.`); });
 previewServer.listen(PREVIEW_PORT, '127.0.0.1', () => { previewOrigin = `http://127.0.0.1:${PREVIEW_PORT}`; });
 
 // Porta ocupada (ex.: segundo clique em start.cmd) ou qualquer falha ao abrir a porta: sai com erro, sem tocar nos dados do outro servidor.
 server.on('error', (e) => {
-  console.error(e.code === 'EADDRINUSE' ? `A porta ${PORT} já está ocupada (EADDRINUSE). Provavelmente o ModelMark já está rodando; este processo vai encerrar sem alterar nada.` : `Não foi possível iniciar o servidor: ${e.message}`);
+  console.error(e.code === 'EADDRINUSE' ? `A porta ${PORT} já está ocupada (EADDRINUSE). Provavelmente o Crucible já está rodando; este processo vai encerrar sem alterar nada.` : `Não foi possível iniciar o servidor: ${e.message}`);
   process.exit(1);
 });
-server.listen(PORT, '127.0.0.1', () => { recoverAfterRestart(); console.log(`ModelMark rodando em http://localhost:${PORT}`); });
+server.listen(PORT, '127.0.0.1', () => { recoverAfterRestart(); refreshRemotePricing().catch(() => {}); console.log(`Crucible rodando em http://localhost:${PORT}`); });

@@ -1,4 +1,4 @@
-# ModelMark
+# Crucible (antes ModelMark)
 
 App local (Node, sem dependências) que roda o mesmo prompt em várias instâncias de CLIs de agente
 (Claude Code, Antigravity `agy`, Codex), mede tokens/custo/cota, mostra previews lado a lado e compartilha
@@ -43,7 +43,7 @@ resultados por link. Idioma da interface e da documentação: português do Bras
   Ao criar um verificador, valide com uma solução de referência (tem que passar tudo) e com pasta vazia (tem que falhar tudo).
 
 ## Design (DNA v1.1, resumo)
-- Monocromo, Geist (+ Geist Mono só em números), grid de 4px, uma única cor de destaque quase ausente.
+- Monocromo, Sora (+ Geist Mono só em números), grid de 4px, uma única cor de destaque quase ausente.
 - Proibido: status com bolinha/pílula/badge, emoji, caixa alta em rótulos, gradiente, sombra fora de overlay, seta → em antes/depois (use `34 > 41%`), popup nativo de select.
 - Selects são listbox próprios (`public/ui.js`); ações repetidas por item são botões de texto; vírgula decimal (`1,24M`, `$2,91`).
 - Leia `design/DNA.md` antes de mexer em UI. Preferências do usuário também estão na memória do projeto.

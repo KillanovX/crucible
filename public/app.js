@@ -24,6 +24,7 @@ const ICON_EXT = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path 
 let config = null;
 let currentRun = null;
 let currentSuite = null;
+let quotaCardPage = 0;
 const logTails = {};
 let openLog = null;
 
@@ -60,30 +61,193 @@ const fmtReset = (ts) => {
 const deltaPP = (a, b) => (a == null || b == null ? null : Math.round((b - a) * 100));
 const fmtDelta = (d, resetBetween) => (d == null ? '—' : resetBetween ? '<span title="A janela reiniciou no meio">reiniciou</span>' : `${d > 0 ? '+' : ''}${d} pp`);
 const statusHtml = (s) => `<span class="st ${STATUS_CLASS[s] ?? ''}">${STATUS_LABEL[s] || esc(s)}</span>`;
-function metricHtml(label, value, ctx) {
-  return `<div class="metric"><span class="label">${label}</span><span class="value">${value}</span>${ctx ? `<span class="ctx">${ctx}</span>` : ''}</div>`;
+function metricHtml(label, value, ctx, opts = {}) {
+  const scale = opts.bar ? (Math.max(0, Math.min(100, opts.bar.pct)) / 100).toFixed(3) : 0;
+  const bar = opts.bar ? `<div class="quota-bar" aria-hidden="true" title="${esc(ctx || '')}"><i class="${opts.bar.over ? 'over' : ''}" style="transform:scaleX(${scale})"></i></div>` : '';
+  return `<div class="metric"><div class="metric-top"><span class="label">${label}</span>${opts.topRight || ''}</div><span class="value">${value}</span>${bar || (ctx ? `<span class="ctx" title="${esc(ctx)}">${ctx}</span>` : '')}</div>`;
+}
+
+// ---------------- TOAST E CONFIRMACAO INLINE ----------------
+function toast(msg, kind = 'default') {
+  const host = $('#toaster');
+  if (!host) return;
+  while (host.children.length >= 3) host.firstElementChild.remove();
+  const el = document.createElement('div');
+  el.className = `toast${kind === 'error' ? ' is-error' : ''}`;
+  el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+  el.textContent = msg;
+  host.appendChild(el);
+  const ttl = kind === 'error' ? 4200 : 2600;
+  let timer = null, remaining = ttl, started = Date.now(), paused = false;
+  const close = () => {
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', onVis);
+    if (el.classList.contains('is-leaving')) return;
+    el.classList.add('is-leaving');
+    setTimeout(() => el.remove(), 220);
+  };
+  const start = () => { if (paused || remaining <= 0) return; started = Date.now(); timer = setTimeout(close, remaining); };
+  const pause = () => { if (paused) return; paused = true; clearTimeout(timer); remaining -= Date.now() - started; };
+  const resume = () => { if (!paused) return; paused = false; if (remaining <= 0) close(); else start(); };
+  const onVis = () => { document.hidden ? pause() : resume(); };
+  el.addEventListener('pointerenter', pause);
+  el.addEventListener('pointerleave', resume);
+  el.addEventListener('click', close);
+  document.addEventListener('visibilitychange', onVis);
+  start();
+}
+
+function armConfirm(btn, label = 'Confirmar?') {
+  if (btn.dataset.armed === '1') {
+    clearTimeout(btn._armTimer);
+    delete btn.dataset.armed;
+    btn.classList.remove('is-armed');
+    if (btn.dataset.origLabel != null) btn.textContent = btn.dataset.origLabel;
+    return true;
+  }
+  btn.dataset.origLabel ??= btn.textContent;
+  btn.dataset.armed = '1';
+  btn.classList.add('is-armed');
+  btn.textContent = label;
+  const reset = () => {
+    clearTimeout(btn._armTimer);
+    delete btn.dataset.armed;
+    btn.classList.remove('is-armed');
+    if (btn.dataset.origLabel != null) btn.textContent = btn.dataset.origLabel;
+  };
+  btn._armTimer = setTimeout(reset, 4000);
+  btn.addEventListener('blur', reset, { once: true });
+  return false;
 }
 
 // ---------------- TEMA ----------------
-function renderThemeBtn() {
-  const dark = MMUI.theme.effective() === 'dark';
-  $('#themeBtn').innerHTML = dark
-    ? '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></svg>Usar modo claro'
-    : '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A5.5 5.5 0 1 1 6.5 2.5a4.5 4.5 0 0 0 7 7z"/></svg>Usar modo escuro';
+function renderThemeSeg(instant = false) {
+  const cur = MMUI.theme.stored() || 'system';
+  $$('#themeSeg button[data-theme-opt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeOpt === cur)));
+  if (instant) $('#themeSeg')?._mm?.sync(true);
 }
 
-// ---------------- COTA (lateral) ----------------
+// ---------------- PREFERENCIAS ----------------
+const PREF_KEY = 'mm.prefs';
+const getPrefs = () => ({ previewRealtime: true, previewHover: false, ...store.get(PREF_KEY, {}) });
+const setPrefs = (patch) => { const next = { ...getPrefs(), ...patch }; store.set(PREF_KEY, next); return next; };
+
+// ---------------- COTA E ICONES (lateral) ----------------
+const PROVIDER_ICON = {
+  claude: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"/></svg>',
+  antigravity: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z"/></svg>',
+  codex: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"/></svg>',
+  opencode: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M16 6H8v12h8V6zm4 16H4V2h16v20z"/></svg>',
+};
+
+// Cor gradual pela fracao RESTANTE (1 = verde cheio, 0.5 = amarelo, 0.25 = laranja, <=0.1 = vermelho).
+function quotaColor(remFrac) {
+  if (remFrac == null || !Number.isFinite(remFrac)) return 'var(--border-strong)';
+  const r = Math.max(0, Math.min(1, remFrac));
+  if (r < 0.1) return 'var(--danger)';
+  let h;
+  if (r >= 0.75) h = 115 + ((r - 0.75) / 0.25) * 30;
+  else if (r >= 0.5) h = 85 + ((r - 0.5) / 0.25) * 30;
+  else if (r >= 0.25) h = 50 + ((r - 0.25) / 0.25) * 35;
+  else h = 25 + ((r - 0.1) / 0.15) * 25;
+  return `oklch(var(--ql) var(--qc) ${Math.round(h)})`;
+}
+const arcDash = (remFrac) => {
+  if (remFrac == null) return '0 100';
+  const p = Math.max(0, Math.min(100, Math.round(remFrac * 100)));
+  return p >= 99 ? '100 0' : p <= 0 ? '0 100' : `${Math.max(3, p)} 100`;
+};
+function popBarRow(name, remFrac, note) {
+  const color = quotaColor(remFrac);
+  const scale = remFrac == null ? 0 : Math.max(0, Math.min(1, remFrac)).toFixed(3);
+  const right = remFrac == null ? '—' : `${Math.round(remFrac * 100)}% livre`;
+  return `<div class="rp-row"><div class="rp-row-top"><span>${esc(name)}</span><span class="num c2">${esc(right)}</span></div><div class="rp-bar"><i style="background:${color};transform:scaleX(${scale})"></i></div>${note ? `<div class="c3 t-caption">${esc(note)}</div>` : ''}</div>`;
+}
+
+function providerRingHtml(key) {
+  const p = config.providers?.[key];
+  const icon = PROVIDER_ICON[key] || '';
+  const summary = config.providerSummary?.[key];
+  const sumNote = summary ? `${summary.runs} benchmarks · ${fmtTok(summary.tokensIn + summary.tokensOut)} tokens · ${fmtUsd(summary.cost)}` : 'Nenhum benchmark registrado aqui.';
+
+  let remOuter = null, remInner = null, rows = '', footer = '';
+  if (key === 'claude') {
+    const q = config.quota?.claude;
+    if (q) {
+      const w5 = q.windows?.five_hour, w7 = q.windows?.seven_day;
+      remOuter = w5?.utilization != null ? 1 - w5.utilization : null;
+      remInner = w7?.utilization != null ? 1 - w7.utilization : null;
+      const ago = Math.round((Date.now() - new Date(q.at)) / 60000);
+      const when = ago < 1 ? 'agora' : `há ${ago < 60 ? ago + ' min' : Math.round(ago / 60) + ' h'}`;
+      rows = Object.entries(q.windows || {}).map(([wk, w]) =>
+        popBarRow(WINDOW_LABEL[wk] || wk, w?.utilization != null ? 1 - w.utilization : null, fmtReset(w?.resetsAt))
+      ).join('');
+      footer = `Última leitura ${when}. ${sumNote}`;
+    } else {
+      rows = '<div class="c3 t-small">Sem leitura de cota ainda.</div>';
+      footer = `Rode um benchmark com Claude para ler as janelas 5h e 7d. ${sumNote}`;
+    }
+  } else if (key === 'antigravity') {
+    const q = config.quota?.antigravity;
+    const AGY_POOL_LABEL = {
+      'gemini-5h': 'Gemini · 5 horas',
+      'gemini-weekly': 'Gemini · Semanal',
+      'gemini-argon-wtu-weekly': 'Gemini Argon · Semanal',
+      '3p-5h': 'Claude / GPT (3P) · 5 horas',
+      '3p-weekly': 'Claude / GPT (3P) · Semanal',
+    };
+    if (q?.pools) {
+      remOuter = q.pools['gemini-5h']?.remaining_fraction ?? null;
+      remInner = q.pools['gemini-weekly']?.remaining_fraction ?? null;
+      const list = q.groups?.length ? q.groups.flatMap((g) => g.buckets || []) : Object.values(q.pools);
+      rows = list.map((b) => popBarRow(AGY_POOL_LABEL[b.id] || b.name || b.id, b.remaining_fraction ?? null, b.resetsAt ? fmtReset(b.resetsAt) : '')).join('');
+      const ago = q.at ? Math.round((Date.now() - new Date(q.at)) / 60000) : null;
+      const when = ago == null ? '' : ago < 1 ? 'agora' : `há ${ago < 60 ? ago + ' min' : Math.round(ago / 60) + ' h'}`;
+      footer = `${when ? `Última leitura ${when}. ` : ''}${sumNote}`;
+    } else {
+      rows = Object.values(AGY_POOL_LABEL).map((label) => `<div class="rp-row-top"><span>${esc(label)}</span><span class="c3">—</span></div>`).join('');
+      footer = `Sem leitura de cota do agy ainda. ${sumNote}`;
+    }
+  } else if (key === 'opencode') {
+    const st = config.providerStats?.opencode;
+    if (st) {
+      const tok = (st.tokens?.input || 0) + (st.tokens?.output || 0) + (st.tokens?.reasoning || 0);
+      rows = `<div class="rp-row-top"><span>Sessões (7 dias)</span><span class="num">${st.sessions ?? 0}</span></div>` +
+        `<div class="rp-row-top"><span>Tokens (7 dias)</span><span class="num">${fmtTok(tok)}</span></div>` +
+        `<div class="rp-row-top"><span>Custo CLI (7 dias)</span><span class="num">${fmtUsd(st.cost || 0)}</span></div>`;
+      footer = `Cobrança por API / provider (sem janela 5h/7d). ${sumNote}`;
+    } else {
+      rows = '<div class="c3 t-small">Cobrança por API / provider.</div>';
+      footer = sumNote;
+    }
+  } else {
+    rows = '<div class="c3 t-small">CLI não informa janela de cota.</div>';
+    footer = sumNote;
+  }
+
+  const outerColor = quotaColor(remOuter);
+  const innerColor = quotaColor(remInner);
+  return `<div class="ring-item" tabindex="0" aria-label="${esc(p.label)}">
+    <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
+      <circle class="t" cx="22" cy="22" r="20"></circle>
+      ${remOuter != null ? `<circle class="a" cx="22" cy="22" r="20" pathLength="100" transform="rotate(-90 22 22)" style="stroke:${outerColor};stroke-dasharray:${arcDash(remOuter)}"></circle>` : ''}
+      <circle class="t" cx="22" cy="22" r="15"></circle>
+      ${remInner != null ? `<circle class="a" cx="22" cy="22" r="15" pathLength="100" transform="rotate(-90 22 22)" style="stroke:${innerColor};stroke-dasharray:${arcDash(remInner)}"></circle>` : ''}
+    </svg>
+    <span class="ring-icon" aria-hidden="true">${icon}</span>
+    <div class="ring-pop" role="tooltip">
+      <div class="rp-head"><span>${esc(p.label)}</span><span class="c3 t-caption">${remOuter != null ? `${Math.round(remOuter * 100)}%` : 'local'}</span></div>
+      <div class="rp-list">${rows}</div>
+      <div class="rp-note">${esc(footer)}</div>
+    </div>
+  </div>`;
+}
+
 function renderQuotaBox() {
-  const q = config.quota?.claude;
-  if (!q) { $('#quotaBox').innerHTML = '<div class="quota-row"><span class="c3">Cota Claude</span><span class="c3">sem leitura</span></div>'; return; }
-  const ago = Math.round((Date.now() - new Date(q.at)) / 60000);
-  const when = ago < 1 ? 'agora' : `há ${ago < 60 ? ago + ' min' : Math.round(ago / 60) + ' h'}`;
-  $('#quotaBox').innerHTML = Object.entries(q.windows || {}).map(([k, w]) => {
-    const u = w.utilization ?? 0;
-    return `<div class="stack-sm" title="${esc(fmtReset(w.resetsAt))}">
-      <div class="quota-row"><span class="c3">Cota ${esc(WINDOW_LABEL[k] || k)}</span><span class="num">${pct(w.utilization)}</span></div>
-      <div class="meter"><i class="${u > 0.8 ? 'over' : ''}" style="width:${Math.min(100, u * 100)}%"></i></div></div>`;
-  }).join('') + `<div class="quota-row"><span class="c3">${esc(fmtReset(q.windows?.five_hour?.resetsAt))}</span><span class="c3">${when}</span></div>`;
+  const keys = ['claude', 'antigravity', 'codex', 'opencode'].filter(
+    (k) => config.providers?.[k] && (config.availability?.[k] || config.quota?.[k] || config.providerSummary?.[k])
+  );
+  $('#quotaBox').innerHTML = keys.map(providerRingHtml).join('') || '<span class="c3 t-caption">Nenhum CLI detectado</span>';
 }
 
 // ---------------- NOVO BENCHMARK ----------------
@@ -97,10 +261,167 @@ function addInstanceRow(inst = {}) {
   const prov = $('.f-provider', node), model = $('.f-model', node), effort = $('.f-effort', node), mode = $('.f-mode', node);
   prov.innerHTML = providerOptions(inst.provider || Object.keys(config.providers)[0]);
   node.dataset.skills = JSON.stringify(inst.skills || []);
+  node._opts = { ...(inst.options || {}) };
+  node._plugins = Array.isArray(inst.plugins) ? [...inst.plugins] : [];
+  node._openPanel = null;
   $('#instances').appendChild(node);
   [prov, effort, mode].forEach(enhanceSelect);
   enhanceCombobox(model, () => (config.providers[prov.value].models || []).map((m) => ({ value: m.id, label: m.label })));
 
+  const CHEV_ICO = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';
+
+  const syncPickerBadges = () => {
+    const skCount = JSON.parse(node.dataset.skills || '[]').length;
+    const skTot = config.skills?.length || 0;
+    const skBtn = $('.inst-opts [data-opt="skills"]', node);
+    if (skBtn) {
+      skBtn.classList.toggle('has-count', skCount > 0);
+      skBtn.setAttribute('aria-expanded', String(node._openPanel === 'skills'));
+      const lbl = skBtn.querySelector('.opt-lbl');
+      if (lbl) lbl.textContent = `Skills (${skCount}/${skTot})`;
+    }
+    const plCount = node._plugins?.length || 0;
+    const plTot = config.plugins?.length || 0;
+    const plBtn = $('.inst-opts [data-opt="plugins"]', node);
+    if (plBtn) {
+      plBtn.classList.toggle('has-count', plCount > 0);
+      plBtn.setAttribute('aria-expanded', String(node._openPanel === 'plugins'));
+      const lbl = plBtn.querySelector('.opt-lbl');
+      if (lbl) lbl.textContent = `Plugins (${plCount}/${plTot})`;
+    }
+  };
+
+  const renderPluginsPick = () => {
+    const pick = $('.plugins-pick', node);
+    const list = config.plugins || [];
+    const show = prov.value === 'claude' && node._openPanel === 'plugins' && list.length > 0;
+    pick.classList.toggle('hidden', !show);
+    if (!show) return;
+    const chosen = new Set(node._plugins);
+    pick.innerHTML = list.map((pl) => `<label class="pick-row" title="${esc(pl.id)}">
+      <span class="pick-meta"><span class="pick-name">${esc(pl.name)}</span><span class="pick-src">${esc(pl.marketplace || pl.version)}</span></span>
+      <input type="checkbox" role="switch" class="switch switch-sm" data-pid="${esc(pl.id)}" ${chosen.has(pl.id) ? 'checked' : ''}>
+    </label>`).join('');
+    pick.onchange = (e) => {
+      if (!e.target.matches('input[data-pid]')) return;
+      e.target.checked ? chosen.add(e.target.dataset.pid) : chosen.delete(e.target.dataset.pid);
+      node._plugins = [...chosen];
+      syncPickerBadges();
+      renderNeutrality();
+    };
+  };
+
+  const renderSkillDrawer = () => {
+    const pick = $('.skills-pick', node);
+    const show = mode.value !== 'full' && node._openPanel === 'skills';
+    pick.classList.toggle('hidden', !show);
+    if (!show) return;
+    const chosen = new Set(JSON.parse(node.dataset.skills || '[]'));
+    if (!config.skills.length) {
+      pick.innerHTML = '<span class="hint">Nenhuma skill encontrada. Coloque pastas com SKILL.md na pasta skills do Crucible.</span>';
+      return;
+    }
+    pick.innerHTML = config.skills.map((s) => `<label class="pick-row" title="${esc(s.description)}">
+      <span class="pick-meta"><span class="pick-name">${esc(s.name)}</span><span class="pick-src">${esc(s.source)}</span></span>
+      <input type="checkbox" role="switch" class="switch switch-sm" data-id="${esc(s.id)}" ${chosen.has(s.id) ? 'checked' : ''}>
+    </label>`).join('');
+    pick.onchange = (e) => {
+      if (!e.target.matches('input[data-id]')) return;
+      e.target.checked ? chosen.add(e.target.dataset.id) : chosen.delete(e.target.dataset.id);
+      node.dataset.skills = JSON.stringify([...chosen]);
+      if (chosen.size && mode.value === 'pure') {
+        mode.value = 'skills';
+        mode._mm?.sync();
+        syncIso();
+      }
+      syncPickerBadges();
+      renderNeutrality();
+    };
+  };
+
+  const renderInstOpts = () => {
+    const box = $('.inst-opts', node);
+    const pr = prov.value;
+    const o = node._opts;
+    const chip = (key, label, pressed, warn = false, title = '') =>
+      `<button type="button" class="opt-chip${warn ? ' is-warn' : ''}" data-opt="${key}" aria-pressed="${!!pressed}"${title ? ` title="${esc(title)}"` : ''}>${esc(label)}</button>`;
+    const picker = (key, label, open, count, title = '') =>
+      `<button type="button" class="opt-chip opt-picker${count > 0 ? ' has-count' : ''}" data-opt="${key}" aria-expanded="${!!open}"${title ? ` title="${esc(title)}"` : ''}><span class="opt-lbl">${esc(label)}</span>${CHEV_ICO}</button>`;
+    const parts = [];
+    const skCount = JSON.parse(node.dataset.skills || '[]').length;
+    const skTot = config.skills?.length || 0;
+    if (pr === 'claude') {
+      const isOpusPlan = model.value.trim() === 'opusplan';
+      const plCount = config.plugins?.length || 0;
+      const activePl = node._plugins?.length || 0;
+      parts.push(
+        chip('fast', 'Fast', o.fast, false, 'Ativa fastMode (--settings)'),
+        chip('opusplan', 'OpusPlan', isOpusPlan, false, 'Usa modelo opusplan (planeja Opus, executa Sonnet)'),
+        chip('plan', 'Plan (só texto)', o.plan, true, 'Modo somente leitura: gera apenas plano sem editar arquivos'),
+      );
+      if (mode.value !== 'full' && skTot) parts.push(picker('skills', `Skills (${skCount}/${skTot})`, node._openPanel === 'skills', skCount, 'Selecionar skills desta instância'));
+      if (plCount) parts.push(picker('plugins', `Plugins (${activePl}/${plCount})`, node._openPanel === 'plugins', activePl, 'Todos desligados por padrão; ative apenas os desejados nesta instância'));
+    } else if (pr === 'antigravity') {
+      const cur = model.value.trim();
+      const modelIds = new Set((config.providers.antigravity?.models || []).map((m) => m.id));
+      if (modelIds.has('gemini-pro-orchestrator-neon')) parts.push(chip('orq-neon', 'Orq. Neon', cur === 'gemini-pro-orchestrator-neon', false, 'Orchestrator (Neon)'));
+      if (modelIds.has('gemini-pro-orchestrator')) parts.push(chip('orq-carbon', 'Orq. Carbon', cur === 'gemini-pro-orchestrator', false, 'Orchestrator (Carbon)'));
+      if (modelIds.has('gemini-pro-orchestrator-argon')) parts.push(chip('orq-argon', 'Orq. Argon', cur === 'gemini-pro-orchestrator-argon', false, 'Orchestrator (Argon)'));
+      parts.push(
+        chip('sandbox', 'Sandbox', o.sandbox, false, 'Restringe terminal com --sandbox'),
+        chip('plan', 'Plan (só texto)', o.plan, true, 'Modo somente leitura: gera apenas plano sem editar arquivos'),
+      );
+      if (mode.value !== 'full' && skTot) parts.push(picker('skills', `Skills (${skCount}/${skTot})`, node._openPanel === 'skills', skCount, 'Selecionar skills desta instância'));
+    } else if (pr === 'opencode') {
+      parts.push(
+        chip('thinking', 'Thinking', o.thinking, false, 'Exibe blocos de raciocínio (--thinking)'),
+        `<input type="text" class="opt-agent" data-opt-agent value="${esc(o.agent || '')}" placeholder="Agent (opcional)" aria-label="Agent do OpenCode">`,
+      );
+      if (mode.value !== 'full' && skTot) parts.push(picker('skills', `Skills (${skCount}/${skTot})`, node._openPanel === 'skills', skCount, 'Selecionar skills desta instância'));
+    } else if (mode.value !== 'full' && skTot) {
+      parts.push(picker('skills', `Skills (${skCount}/${skTot})`, node._openPanel === 'skills', skCount, 'Selecionar skills desta instância'));
+    }
+    box.innerHTML = parts.join('');
+    renderSkillDrawer();
+    renderPluginsPick();
+  };
+
+  $('.inst-opts', node).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-opt]');
+    if (!b) return;
+    const k = b.dataset.opt;
+    if (k === 'plugins' || k === 'skills') {
+      node._openPanel = node._openPanel === k ? null : k;
+      syncPickerBadges();
+      renderSkillDrawer();
+      renderPluginsPick();
+      return;
+    }
+    if (k === 'opusplan') {
+      if (model.value.trim() === 'opusplan') model.value = config.providers.claude.models?.[0]?.id || 'claude-opus-5-5';
+      else model.value = 'opusplan';
+      renderInstOpts(); renderNeutrality(); return;
+    }
+    if (k.startsWith('orq-')) {
+      const map = { 'orq-neon': 'gemini-pro-orchestrator-neon', 'orq-carbon': 'gemini-pro-orchestrator', 'orq-argon': 'gemini-pro-orchestrator-argon' };
+      model.value = model.value.trim() === map[k] ? (config.providers.antigravity.models?.[0]?.id || 'gemini-4-neon-high') : map[k];
+      renderInstOpts(); renderNeutrality(); return;
+    }
+    node._opts[k] = !node._opts[k];
+    renderInstOpts();
+  });
+  $('.inst-opts', node).addEventListener('input', (e) => {
+    if (e.target.matches('[data-opt-agent]')) node._opts.agent = e.target.value.trim();
+  });
+
+  const syncIso = () => {
+    const p = config.providers[prov.value];
+    const iso = mode.value === 'full' ? 'none' : (p.isolation?.[mode.value] || 'partial');
+    const isoEl = $('.iso', node);
+    isoEl.className = `iso ${iso}`;
+    isoEl.textContent = iso === 'strict' ? 'Verificável' : iso === 'partial' ? 'Parcial' : 'Livre';
+    isoEl.title = iso === 'strict' ? 'Flags de isolamento aplicadas; o app confere na sessão o que de fato carregou' : iso === 'partial' ? 'Esta ferramenta não tem flags para bloquear contexto global' : 'Usa tudo que o usuário tem instalado';
+  };
   const refresh = () => {
     const p = config.providers[prov.value];
     model.value = p.models?.[0]?.id || '';
@@ -108,26 +429,28 @@ function addInstanceRow(inst = {}) {
       ? `<option value="">Padrão</option>` + p.efforts.map((e) => `<option>${e}</option>`).join('')
       : `<option value="">No modelo</option>`;
     effort.disabled = !p.efforts?.length;
+    if (prov.value !== 'claude' && node._openPanel === 'plugins') node._openPanel = null;
     refreshMode();
   };
   const refreshMode = () => {
     const p = config.providers[prov.value];
-    const iso = mode.value === 'full' ? 'none' : (p.isolation?.[mode.value] || 'partial');
-    const isoEl = $('.iso', node);
-    isoEl.className = `iso ${iso}`;
-    isoEl.textContent = iso === 'strict' ? 'Verificável' : iso === 'partial' ? 'Parcial' : 'Livre';
-    isoEl.title = iso === 'strict' ? 'Flags de isolamento aplicadas; o app confere na sessão o que de fato carregou' : iso === 'partial' ? 'Esta ferramenta não tem flags para bloquear contexto global' : 'Usa tudo que o usuário tem instalado';
-    $('.skills-pick', node).classList.toggle('hidden', mode.value !== 'skills');
-    if (mode.value === 'skills') renderSkillPick(node);
+    syncIso();
+    if (mode.value === 'full' && node._openPanel === 'skills') node._openPanel = null;
+    renderInstOpts();
     const notes = [];
     if (config.availability[prov.value] === false) notes.push(`"${p.command}" não foi encontrado no PATH.`);
     if (p.note) notes.push(p.note);
     $('.inst-note', node).textContent = notes.join(' ');
     renderNeutrality();
   };
-  prov.onchange = refresh;
+  prov.onchange = () => {
+    node.dataset.skills = '[]';
+    node._plugins = [];
+    node._openPanel = null;
+    refresh();
+  };
   mode.onchange = refreshMode;
-  model.oninput = renderNeutrality;
+  model.oninput = () => { renderInstOpts(); renderNeutrality(); };
   $('.f-remove', node).onclick = () => { node.remove(); renderNeutrality(); };
 
   refresh();
@@ -135,18 +458,6 @@ function addInstanceRow(inst = {}) {
   if (inst.effort != null) effort.value = inst.effort;
   if (inst.mode) mode.value = inst.mode;
   refreshMode();
-}
-
-function renderSkillPick(node) {
-  const pick = $('.skills-pick', node);
-  const chosen = new Set(JSON.parse(node.dataset.skills || '[]'));
-  if (!config.skills.length) { pick.innerHTML = '<span class="hint">Nenhuma skill encontrada. Coloque pastas com SKILL.md em ModelMark/skills.</span>'; return; }
-  pick.innerHTML = config.skills.map((s) => `<label class="check" title="${esc(s.description)}"><input type="checkbox" data-id="${esc(s.id)}" ${chosen.has(s.id) ? 'checked' : ''}>${esc(s.name)} <small>${esc(s.source)}</small></label>`).join('');
-  pick.onchange = (e) => {
-    if (!e.target.matches('input[data-id]')) return;
-    e.target.checked ? chosen.add(e.target.dataset.id) : chosen.delete(e.target.dataset.id);
-    node.dataset.skills = JSON.stringify([...chosen]);
-  };
 }
 
 // ---------------- REORDENAR INSTÂNCIAS ----------------
@@ -201,10 +512,16 @@ function renderSkillPick(node) {
 })();
 
 function readInstances() {
-  return $$('#instances .inst-row').map((n) => ({
-    provider: $('.f-provider', n).value, model: $('.f-model', n).value.trim(), effort: $('.f-effort', n).value,
-    mode: $('.f-mode', n).value, skills: JSON.parse(n.dataset.skills || '[]'),
-  }));
+  return $$('#instances .inst-row').map((n) => {
+    const provider = $('.f-provider', n).value;
+    const mode = $('.f-mode', n).value;
+    return {
+      provider, model: $('.f-model', n).value.trim(), effort: $('.f-effort', n).value,
+      mode, skills: mode === 'skills' ? JSON.parse(n.dataset.skills || '[]') : [],
+      options: { ...(n._opts || {}) },
+      ...(provider === 'claude' ? { plugins: [...(n._plugins || [])] } : {}),
+    };
+  });
 }
 
 function renderNeutrality() {
@@ -359,7 +676,7 @@ async function submitRun() {
   if (suite && !readSuitePick().length) return ($('#formError').textContent = 'Marque ao menos um prompt para a suíte.');
   if (!suite && !body.prompt.trim()) return ($('#formError').textContent = 'Escreva um prompt.');
   if (!body.instances.length) return ($('#formError').textContent = 'Adicione ao menos uma instância.');
-  if (body.instances.find((i) => i.mode === 'skills' && !i.skills.length)) return ($('#formError').textContent = 'Selecione ao menos uma skill nas instâncias com skills.');
+  if (body.instances.find((i) => i.mode === 'skills' && !i.skills.length && !(i.plugins?.length))) return ($('#formError').textContent = 'Selecione ao menos uma skill ou plugin nas instâncias com skills.');
   if (lastEstimate?.over && !confirm('A estimativa passa do limite da janela de 5 horas do Claude. As instâncias podem parar no meio. Rodar mesmo assim?')) return;
   store.set('mm.lastForm', { instances: body.instances, settings: body.settings });
   const label = $('#runBtn').textContent;
@@ -414,7 +731,12 @@ function showNew(prefill) {
   scheduleEstimate();
   if (prefill || !$('#instances').children.length) {
     $('#instances').innerHTML = '';
-    (last?.instances?.length ? last.instances : [{ provider: 'claude', model: 'claude-opus-5-5', effort: 'medium', mode: 'pure' }]).forEach(addInstanceRow);
+    const baseInsts = prefill?.instances?.length
+      ? prefill.instances
+      : last?.instances?.length
+        ? last.instances.map((i) => ({ provider: i.provider, model: i.model, effort: i.effort, mode: i.mode === 'full' ? 'full' : 'pure', skills: [], plugins: [] }))
+        : [{ provider: 'claude', model: 'claude-opus-5-5', effort: 'medium', mode: 'pure', skills: [], plugins: [] }];
+    baseInsts.forEach(addInstanceRow);
   }
 }
 
@@ -462,8 +784,76 @@ function runName(r, words = 6) {
 const isBlind = () => currentRun && store.get(`mm.blindOn.${currentRun.id}`, false);
 const repTag = (i) => (i.repTotal > 1 ? ` #${i.rep}` : '');
 const instTitle = (i) => (isBlind() ? i.blindLabel : `${i.modelLabel}${i.effort ? ' · ' + i.effort : ''}${repTag(i)}`);
-const instSub = (i) => (isBlind() ? MODE_LABEL[i.mode] : `${i.providerLabel} · ${MODE_LABEL[i.mode]}${i.skills?.length ? ' (' + i.skills.map((s) => s.split('::')[1]).join(', ') + ')' : ''}`);
+const instSub = (i) => (isBlind() ? MODE_LABEL[i.mode] : `${i.providerLabel} · ${MODE_LABEL[i.mode]}`);
+function instTagsHtml(i) {
+  if (isBlind()) return '';
+  const tags = [];
+  for (const s of i.skills || []) {
+    const name = s.split('::')[1] || s;
+    tags.push(`<span class="icard-tag" title="${esc(s)}"><span class="tk">skill</span>${esc(name)}</span>`);
+  }
+  for (const pid of i.plugins || []) {
+    const name = String(pid).split('@')[0];
+    tags.push(`<span class="icard-tag" title="${esc(pid)}"><span class="tk">plugin</span>${esc(name)}</span>`);
+  }
+  for (const [k, v] of Object.entries(i.options || {})) {
+    if (!v) continue;
+    const label = k === 'fast' ? 'Fast' : k === 'sandbox' ? 'Sandbox' : k === 'thinking' ? 'Thinking' : k === 'plan' ? 'Plan' : k === 'agent' ? `Agent: ${v}` : v === true ? k : `${k}: ${v}`;
+    tags.push(`<span class="icard-tag">${esc(label)}</span>`);
+  }
+  return tags.length ? `<div class="icard-tags">${tags.join('')}</div>` : '';
+}
+function leaksHtml(i) {
+  const leaks = i.leaks || [];
+  if (!leaks.length) return '';
+  if (isBlind()) return `<div class="text-warning">Fora do modo · ${leaks.length} ${leaks.length === 1 ? 'item' : 'itens'}</div>`;
+  let mcps = 0, plugs = 0, sks = 0, other = 0;
+  for (const l of leaks) {
+    if (/^MCP\s/i.test(l)) mcps++;
+    else if (/^plugin\s/i.test(l)) plugs++;
+    else if (/^skill\s/i.test(l)) sks++;
+    else other++;
+  }
+  const parts = [
+    mcps ? `${mcps} MCP` : '',
+    plugs ? `${plugs} ${plugs === 1 ? 'plugin' : 'plugins'}` : '',
+    sks ? `${sks} ${sks === 1 ? 'skill' : 'skills'}` : '',
+    other ? `${other} outros` : '',
+  ].filter(Boolean);
+  const head = `Fora do modo · ${leaks.length} ${leaks.length === 1 ? 'item' : 'itens'}${parts.length ? ` (${parts.join(', ')})` : ''}`;
+  return `<details class="leak-box"><summary><span>${esc(head)}</span><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary><div class="leak-list">${leaks.map((l) => `<span class="leak-chip">${esc(l)}</span>`).join('')}</div></details>`;
+}
+let runViewMode = 'cards';
+function applyRunViewMode() {
+  if ($('#runView')) $('#runView').dataset.view = runViewMode;
+  $$('#runViewSeg button[data-run-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.runView === runViewMode)));
+  $('#cards').classList.toggle('hidden', runViewMode !== 'cards');
+  $('#comparePanel').classList.toggle('hidden', runViewMode !== 'table');
+  $('#repeatsPanel').classList.toggle('hidden', runViewMode !== 'table' || !currentRun?.instances?.some((i) => i.repTotal > 1));
+  $('#compareTabView').classList.toggle('hidden', runViewMode !== 'compare');
+  if (runViewMode === 'cards') scaleThumbs();
+  if (runViewMode === 'compare') renderCompareSide();
+}
+const EYE_OPEN = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>';
+const EYE_OFF = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/><path d="M2.5 13.5L13.5 2.5"/></svg>';
+function renderBlindBtn(animate = false) {
+  const btn = $('#blindBtn');
+  if (!btn) return;
+  const blind = !!isBlind();
+  const label = blind ? 'Mostrar nomes' : 'Avaliação às cegas';
+  btn.setAttribute('aria-pressed', String(blind));
+  btn.setAttribute('aria-label', label);
+  btn.dataset.tip = label;
+  btn.classList.toggle('is-active', blind);
+  btn.innerHTML = `<span class="ico-swap${animate ? ' is-swapping' : ''}">${blind ? EYE_OFF : EYE_OPEN}</span>`;
+  if (animate) requestAnimationFrame(() => btn.querySelector('.ico-swap')?.classList.remove('is-swapping'));
+}
 const orderedInstances = () => [...currentRun.instances].sort((a, b) => (isBlind() ? a.blindOrder - b.blindOrder : 0));
+function visibleRunInstances() {
+  const q = ($('#runSearch')?.value || '').trim().toLowerCase();
+  const base = orderedInstances().filter((i) => !q || `${instTitle(i)} ${instSub(i)} ${i.model} ${i.providerLabel} ${MODE_LABEL[i.mode]}`.toLowerCase().includes(q));
+  return sortedRows(base);
+}
 const fileUrl = (i, p) => `/runs/${encodeURIComponent(currentRun.id)}/${encodeURIComponent(i.id)}/${p.split('/').map(encodeURIComponent).join('/')}`;
 // Origem separada para HTML gerado pelo modelo (CR-01): iframes e "Abrir aba" usam previewOrigin; leitura de texto continua na origem do app.
 const previewUrl = (i, p) => ((typeof config !== 'undefined' && config && config.previewOrigin) || '') + fileUrl(i, p);
@@ -504,6 +894,11 @@ async function showRun(id) {
   showView('run');
   try { currentRun = await api(`/api/runs/${id}`); } catch { location.hash = '#/'; return; }
   markHistory();
+  if ($('#runSearch')) $('#runSearch').value = '';
+  sortState = null;
+  if ($('#runSort')) $('#runSort').value = '';
+  runViewMode = 'cards';
+  applyRunViewMode();
   $('#runTitle').textContent = runName(currentRun);
   $('#runDate').textContent = fmtDate(currentRun.createdAt);
   $('#runPromptText').textContent = currentRun.prompt;
@@ -526,12 +921,12 @@ async function showRun(id) {
     ['Iniciado em', esc(fmtDateTime(currentRun.createdAt))],
     ...cliVersionRows(currentRun),
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
-  $('#blindToggle').checked = isBlind();
+  renderBlindBtn();
   await Promise.all(currentRun.instances.filter((i) => !viewOf(i)).map(async (i) => {
     const txt = await api(`/api/runs/${id}/${i.id}/log`).catch(() => '');
     logTails[i.id] = txt.trim().split('\n').slice(-8);
   }));
-  renderCards();
+  renderCards(true);
   // Voltando de Configurações depois de conectar a Cloudflare: reabre o Compartilhar.
   if (reopenShare === id) { reopenShare = null; $('#shareBtn').click(); }
 }
@@ -557,7 +952,7 @@ function renderRepeats() {
   const groups = new Map();
   for (const i of currentRun.instances) { const k = i.group || i.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); }
   const multi = [...groups.values()].filter((g) => g.length > 1);
-  if (!multi.length) return panel.classList.add('hidden');
+  if (!multi.length || runViewMode !== 'table') return panel.classList.add('hidden');
   panel.classList.remove('hidden');
   if (isBlind()) {
     $('#repeatsNote').textContent = '';
@@ -590,19 +985,97 @@ function renderRunTotals() {
   const q = currentRun.quota || {};
   const w5a = q.start?.windows?.five_hour, w5b = q.end?.windows?.five_hour;
   const w7a = q.start?.windows?.seven_day, w7b = q.end?.windows?.seven_day;
-  let quotaCtx = '';
+  let quotaCtx = '', quotaDelta = '';
   if (w5a || w5b) {
     const reset = w5a && w5b && w5a.resetsAt !== w5b.resetsAt;
     const d = deltaPP(w5a?.utilization, w5b?.utilization);
+    quotaDelta = reset ? 'reiniciou' : d != null ? `${d > 0 ? '+' : ''}${d} pp` : '';
     quotaCtx = reset ? 'Janela reiniciou no meio' : d != null ? `${d > 0 ? '+' : ''}${d} pp neste benchmark` : running ? 'Aguardando leitura final' : '';
     if (w7a || w7b) quotaCtx += `${quotaCtx ? ' · ' : ''}7 dias: ${fromTo(w7a?.utilization, w7b?.utilization)}`;
   }
+  const w5u = w5b?.utilization ?? w5a?.utilization;
+  const hasClaude = insts.some((i) => i.provider === 'claude');
+  const hasAgy = insts.some((i) => i.provider === 'antigravity');
+  const aq = currentRun.agyQuota || {};
+  const only3p = hasAgy && insts.some((i) => i.provider === 'antigravity' && /^(claude-|gpt-oss-)/.test(i.model)) && !insts.some((i) => i.provider === 'antigravity' && /^gemini-/.test(i.model));
+  const pool5 = only3p ? '3p-5h' : 'gemini-5h';
+  const pool7 = only3p ? '3p-weekly' : 'gemini-weekly';
+  const remToU = (rem) => (rem == null ? null : Math.max(0, Math.min(1, 1 - rem)));
+  const a5a = aq.start?.pools?.[pool5], a5b = aq.end?.pools?.[pool5];
+  const a7a = aq.start?.pools?.[pool7], a7b = aq.end?.pools?.[pool7];
+  const au5a = remToU(a5a?.remaining_fraction), au5b = remToU(a5b?.remaining_fraction);
+  const au7a = remToU(a7a?.remaining_fraction), au7b = remToU(a7b?.remaining_fraction);
+  let agyCtx = '', agyDelta = '';
+  if (au5a != null || au5b != null) {
+    const reset = a5a && a5b && a5a.resetsAt && a5b.resetsAt && a5a.resetsAt !== a5b.resetsAt;
+    const d = deltaPP(au5a, au5b);
+    agyDelta = reset ? 'reiniciou' : d != null ? `${d > 0 ? '+' : ''}${d} pp` : '';
+    agyCtx = reset ? 'Janela reiniciou no meio' : d != null ? `${d > 0 ? '+' : ''}${d} pp neste benchmark` : running ? 'Aguardando leitura final' : '';
+    if (au7a != null || au7b != null) agyCtx += `${agyCtx ? ' · ' : ''}Semanal: ${fromTo(au7a, au7b)}`;
+  }
+  const au5u = au5b ?? au5a;
+
+  const quotaPages = [];
+  if (hasClaude || w5a || w5b) {
+    quotaPages.push({
+      key: 'claude',
+      label: hasAgy ? 'Cota 5h · Claude' : 'Cota 5 horas',
+      value: w5a || w5b ? fromTo(w5a?.utilization, w5b?.utilization) : '—',
+      ctx: quotaCtx || 'Sem leitura ainda',
+      delta: quotaDelta,
+      bar: w5u != null ? { pct: Math.round(w5u * 100), over: w5u > 0.8 } : null,
+    });
+  }
+  if (hasAgy || au5a != null || au5b != null) {
+    quotaPages.push({
+      key: 'antigravity',
+      label: hasClaude ? 'Cota 5h · Antigravity' : 'Cota 5h · Antigravity',
+      value: au5a != null || au5b != null ? fromTo(au5a, au5b) : '—',
+      ctx: agyCtx || 'Sem leitura ainda',
+      delta: agyDelta,
+      bar: au5u != null ? { pct: Math.round(au5u * 100), over: au5u > 0.8 } : null,
+    });
+  }
+
+  const costGo = '<button type="button" class="metric-go" data-go-cost aria-label="Ver custo na tabela" title="Ver custo na tabela"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 10.5l5-5M6 5.5h4.5V10"/></svg></button>';
+  const doneCount = insts.filter((i) => i.status === 'done').length;
+  const maxDur = Math.max(0, ...insts.map((i) => i.durationMs ?? (i.startedAt ? Date.now() - new Date(i.startedAt) : 0)));
+  let fourthTile = '';
+  if (quotaPages.length === 0) {
+    fourthTile = metricHtml('Tempo da rodada', maxDur ? fmtDur(maxDur) : '—', `${doneCount}/${insts.length} concluídas`);
+  } else if (quotaPages.length === 1) {
+    const p = quotaPages[0];
+    fourthTile = metricHtml(p.label, p.value, p.ctx, { topRight: p.delta ? `<span class="c3 num">${esc(p.delta)}</span>` : '', bar: p.bar });
+  } else {
+    if (quotaCardPage >= quotaPages.length) quotaCardPage = 0;
+    const cur = quotaPages[quotaCardPage];
+    const slides = quotaPages.map((p) => {
+      const scale = p.bar ? (Math.max(0, Math.min(100, p.bar.pct)) / 100).toFixed(3) : 0;
+      const bar = p.bar ? `<div class="quota-bar" aria-hidden="true" title="${esc(p.ctx)}"><i class="${p.bar.over ? 'over' : ''}" style="transform:scaleX(${scale})"></i></div>` : `<span class="ctx" title="${esc(p.ctx)}">${esc(p.ctx)}</span>`;
+      return `<div class="metric-slide" data-quota-slide="${p.key}"><span class="value">${p.value}</span>${bar}</div>`;
+    }).join('');
+    fourthTile = `<div class="metric metric-pager" data-quota-pages="${quotaPages.length}">
+      <div class="metric-top">
+        <span class="label" id="quotaPageLabel">${esc(cur.label)}</span>
+        <span class="metric-top-right">
+          <span class="c3 num" id="quotaPageDelta">${esc(cur.delta || '')}</span>
+          <span class="metric-nav-group">
+            <button type="button" class="metric-nav" data-quota-dir="-1" aria-label="Cota anterior" title="Anterior"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5"/></svg></button>
+            <button type="button" class="metric-nav" data-quota-dir="1" aria-label="Próxima cota" title="Próxima"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
+          </span>
+        </span>
+      </div>
+      <div class="metric-viewport"><div class="metric-track" style="transform:translateX(-${quotaCardPage * 100}%)">${slides}</div></div>
+    </div>`;
+  }
+  $('#runTotals').dataset.quotaMeta = JSON.stringify(quotaPages.map((p) => ({ label: p.label, delta: p.delta || '' })));
   $('#runTotals').innerHTML =
     metricHtml(running ? 'Tokens de entrada, ao vivo' : 'Tokens de entrada', fmtTok(sum((i) => i.tokensIn)), `${fmtTok(sum((i) => i.usage?.cacheRead))} lidos do cache`) +
     metricHtml('Tokens de saída', fmtTok(sum((i) => i.tokensOut)), `${sum((i) => i.usage?.calls)} chamadas`) +
     metricHtml('Custo', costs.length ? (anyEst ? '~' : '') + fmtUsd(costs.reduce((a, c) => a + c.v, 0)) : '—',
-      unpriced ? `${unpriced} sem preço em pricing.json` : anyEst ? 'Parte estimada' : currentRun.probe?.costUsd ? `Inclui leitura de cota de ${fmtUsd(currentRun.probe.costUsd)}` : 'Informado pelos CLIs') +
-    metricHtml('Cota 5 horas', w5a || w5b ? fromTo(w5a?.utilization, w5b?.utilization) : '—', quotaCtx || (insts.some((i) => i.provider === 'claude') ? 'Sem leitura ainda' : 'Só o Claude Code informa'));
+      unpriced ? `${unpriced} sem preço em pricing.json` : anyEst ? 'Parte estimada' : currentRun.probe?.costUsd ? `Inclui leitura de cota de ${fmtUsd(currentRun.probe.costUsd)}` : 'Informado pelos CLIs',
+      { topRight: costGo }) +
+    fourthTile;
 }
 
 const ACTIVE_ST = new Set(['running', 'queued']);
@@ -614,11 +1087,21 @@ function testsText(i) {
   if (v.status === 'error') return `<span class="text-danger" title="${esc(v.error || '')}">erro</span>`;
   return `${v.passed}/${v.total}`;
 }
+function thumbContentHtml(i, view, prefs) {
+  if (!view) return `<div class="tail">${esc((logTails[i.id] || []).join('\n') || (i.status === 'done' ? 'Nenhuma saída visualizável. Veja os arquivos.' : 'Aguardando…'))}</div>`;
+  if (!prefs.previewRealtime) {
+    return `<div class="thumb-placeholder"><strong>Preview em tempo real desativado</strong><span>${esc(MMOut.KIND_LABEL[view.kind] || 'Saída')}${view.path ? ` · ${esc(view.path)}` : ''} · clique para abrir</span></div>`;
+  }
+  if (prefs.previewHover) {
+    return `<div class="thumb-placeholder"><strong>Passe o mouse para carregar</strong><span>${esc(MMOut.KIND_LABEL[view.kind] || 'Saída')}${view.path ? ` · ${esc(view.path)}` : ''}</span></div>`;
+  }
+  return MMOut.thumbHtml(i, (p) => previewUrl(i, p));
+}
 function cardHtml(i, deltas) {
   const view = viewOf(i);
-  const thumb = view
-    ? MMOut.thumbHtml(i, (p) => previewUrl(i, p))
-    : `<div class="tail">${esc((logTails[i.id] || []).join('\n') || (i.status === 'done' ? 'Nenhuma saída visualizável. Veja os arquivos.' : 'Aguardando…'))}</div>`;
+  const prefs = getPrefs();
+  const lazyAttr = view && prefs.previewRealtime && prefs.previewHover ? ' data-lazy-thumb="1"' : '';
+  const thumb = thumbContentHtml(i, view, prefs);
   const running = ACTIVE_ST.has(i.status);
   const dq = deltas[i.id];
   const ck = currentRun.promptRef?.checklist?.length;
@@ -627,14 +1110,15 @@ function cardHtml(i, deltas) {
     i.verify?.status === 'error' ? `<div class="text-danger" title="${esc(i.verify.error || '')}">Verificação automática falhou</div>` : '',
     i.permissionDenials ? `<div class="text-warning">${i.permissionDenials} ${i.permissionDenials > 1 ? 'ações bloqueadas' : 'ação bloqueada'} por permissão</div>` : '',
     i.askedQuestion ? '<div class="text-warning">Perguntou em vez de concluir</div>' : '',
-    i.leaks?.length ? `<div class="text-warning" title="${esc(i.leaks.join(', '))}">Carregou fora do modo: ${esc(i.leaks.slice(0, 3).join(', '))}${i.leaks.length > 3 ? ` e mais ${i.leaks.length - 3}` : ''}</div>` : '',
+    leaksHtml(i),
   ].join('');
   return `<article class="panel icard" data-id="${i.id}">
     <div class="icard-head">
       <div><div class="icard-title">${esc(instTitle(i))}</div><div class="icard-sub">${esc(instSub(i))}</div></div>
       ${statusHtml(i.status)}
     </div>
-    <div class="thumb" data-act="preview" data-view="${esc(view ? `${view.kind}|${view.path || ''}` : '')}" role="button" aria-label="Abrir preview" tabindex="${view ? 0 : -1}">${thumb}</div>
+    ${instTagsHtml(i)}
+    <div class="thumb" data-act="preview" data-view="${esc(view ? `${view.kind}|${view.path || ''}` : '')}"${lazyAttr} role="button" aria-label="Abrir preview" tabindex="${view ? 0 : -1}">${thumb}${view ? '<span class="thumb-cta" aria-hidden="true"><svg class="ico" viewBox="0 0 16 16"><path d="M9.5 3H13v3.5M6.5 13H3V9.5M13 3L8.5 7.5M3 13l4.5-4.5"/></svg>Expandir preview</span>' : ''}</div>
     <div class="stats">
       <div><span class="k">Tempo</span><span class="v" data-timer>${fmtDur(i.durationMs ?? (i.startedAt ? Date.now() - new Date(i.startedAt) : null))}</span></div>
       <div title="Inclui cache: ${fmtTok(i.usage?.cacheRead)} lidos, ${fmtTok((i.usage?.cacheWrite5m || 0) + (i.usage?.cacheWrite1h || 0))} gravados"><span class="k">Entrada</span><span class="v">${fmtTok(i.tokensIn)}</span></div>
@@ -668,12 +1152,20 @@ function cardHtml(i, deltas) {
   </article>`;
 }
 
-function renderCards() {
+const STAGGER_MS = [0, 45, 80, 105, 125, 140];
+function renderCards(animate = false) {
   const deltas = quotaDeltas(currentRun);
-  $('#cards').innerHTML = orderedInstances().map((i) => cardHtml(i, deltas)).join('');
+  const list = visibleRunInstances();
+  $('#cards').innerHTML = list.length
+    ? list.map((i, idx) => {
+        const html = cardHtml(i, deltas);
+        return animate ? html.replace('<article class="panel icard"', `<article class="panel icard anim-in" style="--d:${STAGGER_MS[Math.min(idx, STAGGER_MS.length - 1)]}ms"`) : html;
+      }).join('')
+    : '<section class="panel"><p class="c3">Nenhuma instância corresponde ao filtro atual.</p></section>';
   hydrateThumbs();
   scaleThumbs();
   renderCompare();
+  if (runViewMode === 'compare') renderCompareSide();
   renderRepeats();
   renderRunTotals();
   renderNotice();
@@ -760,8 +1252,42 @@ function sortTh(key) {
   const next = s === 0 ? 'crescente' : s === 1 ? 'decrescente' : 'a ordem original';
   return `<th class="r" aria-sort="${aria}"><button type="button" class="th-sort" data-sort="${key}" title="Ordenar: ${next}">${SORT_KEYS[key].label}${SORT_ICON.replace('__D__', d)}</button></th>`;
 }
+function renderCompareSide() {
+  if (!currentRun) return;
+  const list = visibleRunInstances();
+  const ck = currentRun.promptRef?.checklist?.length;
+  $('#compareSideNote').textContent = `${list.length} ${list.length === 1 ? 'instância' : 'instâncias'}`;
+  $('#compareSide').innerHTML = list.map((i) => {
+    const view = viewOf(i);
+    return `<div class="cmp-col" data-id="${i.id}">
+      <div class="cmp-head">
+        <div><div class="icard-title">${esc(instTitle(i))}</div><div class="icard-sub">${esc(instSub(i))}</div></div>
+        ${statusHtml(i.status)}
+      </div>
+      ${instTagsHtml(i)}
+      <div class="cmp-kv">
+        <div><span class="k">Tempo</span><span class="v">${fmtDur(i.durationMs)}</span></div>
+        <div><span class="k">Custo</span><span class="v">${fmtCost(i)}</span></div>
+        <div><span class="k">Entrada</span><span class="v">${fmtTok(i.tokensIn)}</span></div>
+        <div><span class="k">Saída</span><span class="v">${fmtTok(i.tokensOut)}</span></div>
+        ${hasVerify() ? `<div><span class="k">Testes</span><span class="v">${testsText(i)}</span></div>` : ''}
+        ${ck ? `<div><span class="k">Checklist</span><span class="v">${i.checkScore ?? 0}/${ck}</span></div>` : ''}
+        <div><span class="k">Nota</span><span class="v">${i.score ?? '—'}</span></div>
+        <div><span class="k">Isolamento</span><span class="v">${esc(ISO_LABEL[i.isolation] || i.isolation)}</span></div>
+      </div>
+      ${i.notes ? `<div class="t-small c2">${esc(i.notes)}</div>` : ''}
+      ${view ? `<div><button type="button" class="btn btn-secondary" data-cmp-preview="${i.id}">Abrir preview</button></div>` : ''}
+    </div>`;
+  }).join('') || '<p class="c3">Nenhuma instância corresponde ao filtro atual.</p>';
+}
+$('#compareSide').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-cmp-preview]');
+  if (!b) return;
+  const inst = currentRun?.instances.find((i) => i.id === b.dataset.cmpPreview);
+  if (inst && viewOf(inst)) openPreview(inst, viewOf(inst));
+});
 function renderCompare() {
-  const rows = sortedRows(orderedInstances());
+  const rows = visibleRunInstances();
   const blind = isBlind();
   const deltas = quotaDeltas(currentRun);
   const hasDelta = Object.keys(deltas).length > 0;
@@ -791,6 +1317,7 @@ $('#compare').addEventListener('click', (e) => {
   if (!b) return;
   const key = b.dataset.sort;
   sortState = sortState?.key !== key ? { key, dir: 1 } : sortState.dir === 1 ? { key, dir: -1 } : null;
+  if ($('#runSort')) $('#runSort').value = sortState?.key || '';
   renderCompare();
   const wrap = $('#compare').parentElement, left = wrap.scrollLeft;
   const again = $(`#compare [data-sort="${key}"]`); if (again) again.focus({ preventScroll: true }); // mantém o foco sem rolar a tabela
@@ -799,6 +1326,7 @@ $('#compare').addEventListener('click', (e) => {
 
 // Renomear o benchmark: edição no próprio título. Enter salva, Esc cancela, vazio volta ao nome padrão.
 $('#renameBtn').onclick = () => {
+  $('#main').scrollTo({ top: 0, behavior: 'smooth' });
   const h = $('#runTitle');
   if ($('#renameInput')) return;
   const input = document.createElement('input');
@@ -817,7 +1345,8 @@ $('#renameBtn').onclick = () => {
       if (r.name) currentRun.name = r.name; else delete currentRun.name;
       h.textContent = runName(currentRun);
       loadHistory();
-    } catch (e) { alert(`Não foi possível renomear: ${e.message}`); }
+      toast('Nome atualizado');
+    } catch (e) { toast(`Não foi possível renomear: ${e.message}`, 'error'); }
   };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } });
   input.addEventListener('blur', () => finish(true));
@@ -842,17 +1371,8 @@ $('#cards').addEventListener('click', async (e) => {
     case 'open': api(`${base}/open`, { method: 'POST' }); break;
     case 'cancel': api(`${base}/cancel`, { method: 'POST' }); break;
     case 'timeline': openTimeline(inst); break;
-    case 'rerun':
-      if (confirm('Rodar esta instância do zero? Os arquivos parciais da execução interrompida são apagados.')) {
-        logTails[id] = [];
-        try { await api(`${base}/rerun`, { method: 'POST' }); } catch (err) { alert(err.message); }
-      }
-      break;
-    case 'retry':
-      if (confirm('Rodar uma nova repetição desta configuração? Esta execução fica guardada e entra na média.')) {
-        try { await api(`${base}/retry`, { method: 'POST' }); await refreshRunQuiet(); } catch (err) { alert(err.message); }
-      }
-      break;
+    case 'rerun': if (armConfirm(btn, 'Confirmar?')) { logTails[id] = []; await api(`${base}/rerun`, { method: 'POST' }); toast('Instância reiniciada'); } break;
+    case 'retry': if (armConfirm(btn, 'Nova repetição?')) { try { await api(`${base}/retry`, { method: 'POST' }); await refreshRunQuiet(); toast('Repetição criada; a anterior fica guardada'); } catch (err) { alert(err.message); } } break;
   }
 });
 // Recarrega o benchmark aberto (instâncias novas, retomadas) sem trocar de tela.
@@ -891,17 +1411,165 @@ $('#cards').addEventListener('input', (e) => {
     api(`/api/runs/${currentRun.id}/${card.dataset.id}/rate`, { method: 'POST', body: { score: v === '' ? null : Number(v), notes: $('[data-notes]', card).value } });
   }, 400);
 });
-$('#blindToggle').onchange = (e) => { store.set(`mm.blindOn.${currentRun.id}`, e.target.checked); renderCards(); };
-$('#deleteRunBtn').onclick = async () => {
-  if (!confirm('Excluir este benchmark e todos os arquivos gerados?')) return;
-  await api(`/api/runs/${currentRun.id}`, { method: 'DELETE' });
-  location.hash = '#/'; loadHistory();
+function hydrateLazyThumb(thumbEl) {
+  if (!thumbEl || !thumbEl.dataset.lazyThumb) return;
+  delete thumbEl.dataset.lazyThumb;
+  const card = thumbEl.closest('.icard');
+  const inst = currentRun?.instances.find((i) => i.id === card?.dataset.id);
+  if (!inst || !viewOf(inst)) return;
+  const cta = $('.thumb-cta', thumbEl);
+  thumbEl.innerHTML = `<div class="thumb-live">${MMOut.thumbHtml(inst, (p) => previewUrl(inst, p))}</div>`;
+  if (cta) thumbEl.appendChild(cta);
+  MMOut.hydrate(card, getText(inst));
+  scaleThumbs();
+}
+$('#cards').addEventListener('pointerover', (e) => { const t = e.target.closest('.thumb[data-lazy-thumb="1"]'); if (t) hydrateLazyThumb(t); });
+$('#cards').addEventListener('focusin', (e) => { const t = e.target.closest('.thumb[data-lazy-thumb="1"]'); if (t) hydrateLazyThumb(t); });
+$('#blindBtn').onclick = () => {
+  if (!currentRun) return;
+  const next = !isBlind();
+  store.set(`mm.blindOn.${currentRun.id}`, next);
+  renderBlindBtn(true);
+  renderCards(true);
+  toast(next ? 'Avaliação às cegas ativada' : 'Nomes exibidos');
 };
+(function initHoldDelete() {
+  const btn = $('#deleteRunBtn');
+  const HOLD_MS = 1400;
+  let timer = null, startAt = 0, active = false;
+  const reset = () => {
+    clearTimeout(timer); timer = null;
+    if (!active) return;
+    active = false;
+    btn.classList.remove('is-holding');
+    btn.dataset.tip = 'Segure para excluir';
+  };
+  const commit = async () => {
+    clearTimeout(timer); timer = null; active = false;
+    btn.classList.remove('is-holding');
+    btn.dataset.tip = 'Segure para excluir';
+    if (!currentRun) return;
+    try {
+      await api(`/api/runs/${currentRun.id}`, { method: 'DELETE' });
+      location.hash = '#/';
+      loadHistory();
+      toast('Benchmark excluído');
+    } catch (e) { toast(`Não foi possível excluir: ${e.message}`, 'error'); }
+  };
+  const begin = () => {
+    if (active || !currentRun) return;
+    active = true; startAt = Date.now();
+    btn.classList.add('is-holding');
+    btn.dataset.tip = 'Segurando… solte para cancelar';
+    timer = setTimeout(commit, HOLD_MS);
+  };
+  const cancel = () => {
+    if (!active) return;
+    const held = Date.now() - startAt;
+    reset();
+    if (held < 260) toast('Segure o botão para excluir');
+  };
+  btn.addEventListener('pointerdown', (e) => { if (e.button === 0) { begin(); try { btn.setPointerCapture?.(e.pointerId); } catch {} } });
+  btn.addEventListener('pointerup', cancel);
+  btn.addEventListener('pointercancel', reset);
+  btn.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); begin(); } });
+  btn.addEventListener('keyup', (e) => { if (e.key === 'Enter' || e.key === ' ') cancel(); });
+  btn.addEventListener('blur', reset);
+})();
+(function initQuotaPopovers() {
+  const box = $('#quotaBox');
+  let openTimer = null, closeTimer = null;
+  box.addEventListener('pointerover', (e) => {
+    if (!e.target.closest('.ring-item')) return;
+    clearTimeout(closeTimer);
+    if (!box.dataset.instant && !openTimer) {
+      openTimer = setTimeout(() => { box.dataset.instant = '1'; openTimer = null; }, 500);
+    }
+  });
+  box.addEventListener('pointerleave', () => {
+    clearTimeout(openTimer); openTimer = null;
+    closeTimer = setTimeout(() => { delete box.dataset.instant; }, 180);
+  });
+})();
+(function initDockTooltips() {
+  const dock = $('#runDock');
+  let openTimer = null, closeTimer = null;
+  dock.addEventListener('pointerover', (e) => {
+    if (!e.target.closest('.round')) return;
+    clearTimeout(closeTimer);
+    if (!dock.dataset.instant && !openTimer) {
+      openTimer = setTimeout(() => { dock.dataset.instant = '1'; openTimer = null; }, 230);
+    }
+  });
+  dock.addEventListener('pointerleave', () => {
+    clearTimeout(openTimer); openTimer = null;
+    closeTimer = setTimeout(() => { delete dock.dataset.instant; }, 180);
+  });
+})();
 $('#reuseBtn').onclick = () => {
   const r = currentRun;
   location.hash = '#/';
-  showNew({ prompt: r.prompt, promptId: r.promptRef?.id, rules: r.rules, settings: r.settings, followUps: r.followUps || [], instances: r.instances.filter((i) => !i.rep || i.rep === 1).map((i) => ({ provider: i.provider, model: i.model, effort: i.effort, mode: i.mode, skills: i.skills })) });
+  showNew({
+    prompt: r.prompt, promptId: r.promptRef?.id, rules: r.rules, settings: r.settings, followUps: r.followUps || [],
+    instances: r.instances.filter((i) => !i.rep || i.rep === 1).map((i) => ({
+      provider: i.provider, model: i.model, effort: i.effort, mode: i.mode, skills: i.skills,
+      options: i.options, ...(Array.isArray(i.plugins) ? { plugins: i.plugins } : {}),
+    })),
+  });
 };
+$('#runCsvBtn').onclick = () => {
+  if (!currentRun) return;
+  const blind = isBlind();
+  const cols = blind
+    ? ['label', 'mode', 'status', 'durationMs', 'turns', 'tokensIn', 'tokensOut', 'verifyPassed', 'verifyTotal', 'checkScore', 'score']
+    : ['provider', 'model', 'effort', 'mode', 'status', 'durationMs', 'turns', 'tokensIn', 'cacheRead', 'tokensOut', 'costUsd', 'costEstimate', 'verifyPassed', 'verifyTotal', 'checkScore', 'score', 'cliVersion'];
+  const val = (i, c) => c === 'label' ? instTitle(i)
+    : c === 'cacheRead' ? i.usage?.cacheRead
+    : c === 'verifyPassed' ? i.verify?.passed
+    : c === 'verifyTotal' ? i.verify?.total
+    : i[c];
+  const csv = [cols.join(','), ...visibleRunInstances().map((i) => cols.map((c) => { const v = val(i, c); return v == null ? '' : `"${String(v).replace(/"/g, '""')}"`; }).join(','))].join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `crucible-${currentRun.id}.csv`;
+  a.click();
+  toast('CSV baixado');
+};
+$('#runTotals').addEventListener('click', (e) => {
+  const nav = e.target.closest('[data-quota-dir]');
+  if (nav) {
+    const pager = nav.closest('[data-quota-pages]');
+    const n = Number(pager?.dataset.quotaPages || 0);
+    if (n > 1) {
+      quotaCardPage = (quotaCardPage + Number(nav.dataset.quotaDir) + n) % n;
+      const meta = JSON.parse($('#runTotals').dataset.quotaMeta || '[]')[quotaCardPage];
+      if (meta) {
+        $('#quotaPageLabel').textContent = meta.label;
+        $('#quotaPageDelta').textContent = meta.delta;
+      }
+      const track = pager.querySelector('.metric-track');
+      if (track) track.style.transform = `translateX(-${quotaCardPage * 100}%)`;
+    }
+    return;
+  }
+  if (!e.target.closest('[data-go-cost]')) return;
+  runViewMode = 'table';
+  sortState = { key: 'custo', dir: 1 };
+  if ($('#runSort')) $('#runSort').value = 'custo';
+  applyRunViewMode();
+  renderCompare();
+  $('#comparePanel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+});
+$('#runSearch').addEventListener('input', renderCards);
+$('#runSort').addEventListener('change', (e) => {
+  const key = e.target.value;
+  sortState = key ? { key, dir: key === 'nota' || key === 'testes' ? -1 : 1 } : null;
+  renderCards(true);
+});
+$$('#runViewSeg button[data-run-view]').forEach((b) => b.onclick = () => {
+  runViewMode = b.dataset.runView;
+  applyRunViewMode();
+});
 
 // ---------------- HISTÓRICO E USO ----------------
 let historyData = null;
@@ -943,7 +1611,8 @@ function renderHistory() {
     metricHtml('Benchmarks', String(runIds.size), `${rows.length} instâncias`) +
     metricHtml('Tokens de entrada', fmtTok(sum((r) => r.tokensIn)), `${fmtTok(sum((r) => r.tokensOut))} de saída`) +
     metricHtml('Custo', costs.length ? (anyEst ? '~' : '') + fmtUsd(costs.reduce((a, c) => a + c.v, 0) + probeCost) : '—', anyEst ? 'Inclui estimativas' : 'Informado pelos CLIs') +
-    metricHtml('Cota 5 horas agora', w5 ? pct(w5.utilization) : '—', w5 ? `${w7 ? `7 dias: ${pct(w7.utilization)} · ` : ''}${fmtReset(w5.resetsAt)}` : 'Sem leitura ainda');
+    metricHtml('Cota 5 horas agora', w5 ? pct(w5.utilization) : '—', w5 ? `${w7 ? `7 dias: ${pct(w7.utilization)} · ` : ''}${fmtReset(w5.resetsAt)}` : 'Sem leitura ainda',
+      { topRight: w5 && w7 ? `<span class="c3 num">7d ${pct(w7.utilization)}</span>` : '', bar: w5 ? { pct: Math.round((w5.utilization ?? 0) * 100), over: (w5.utilization ?? 0) > 0.8 } : null });
 
   // Ranking: uma linha por configuração (ferramenta, modelo, esforço, modo, skills), agregando todos os benchmarks do filtro.
   // Cada repetição conta como uma amostra, então o desvio mostra a instabilidade do modelo.
@@ -1024,8 +1693,9 @@ $('#csvBtn').onclick = () => {
   const csv = [cols.join(','), ...filteredRows().map((r) => cols.map((c) => { const v = val(r, c); return v == null ? '' : `"${String(v).replace(/"/g, '""')}"`; }).join(','))].join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = `modelmark-historico-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `crucible-historico-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
+  toast('CSV baixado');
 };
 
 // ---------------- CHECKLIST ----------------
@@ -1114,7 +1784,7 @@ $('#previewStage').addEventListener('click', async (e) => {
   if (!b || !preview.inst) return;
   b.disabled = true; b.textContent = 'Verificando…';
   try { await api(`/api/runs/${currentRun.id}/${preview.inst.id}/verify`, { method: 'POST' }); }
-  catch (err) { b.disabled = false; b.textContent = 'Verificar de novo'; alert(err.message); }
+  catch (err) { b.disabled = false; b.textContent = 'Verificar de novo'; toast(err.message, 'error'); }
 });
 function openText(title, body, logRef = null) {
   $('#textTitle').textContent = title;
@@ -1159,7 +1829,7 @@ function connectEvents() {
       if (currentRun && (!msg.runId || currentRun.id === msg.runId)) refreshRunQuiet();
       if (currentSuite) refreshSuiteSoon();
     } else if (msg.type === 'run') {
-      if (currentRun?.id === msg.runId) { currentRun.quota = msg.quota; currentRun.probe = msg.probe; renderCards(); }
+      if (currentRun?.id === msg.runId) { currentRun.quota = msg.quota; if (msg.agyQuota !== undefined) currentRun.agyQuota = msg.agyQuota; currentRun.probe = msg.probe; renderCards(); }
     } else if (msg.type === 'quota') {
       config.quota[msg.provider] = msg.quota; renderQuotaBox();
     } else if (msg.type === 'log') {
@@ -1211,9 +1881,9 @@ const via = () => $('input[name="shareVia"]:checked').value;
 enhanceSelect($('#shareDays'));
 $('#shareList').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-revoke]');
-  if (!b || !confirm('Revogar este link? Quem tiver o endereço deixa de conseguir abri-lo.')) return;
+  if (!b || !armConfirm(b, 'Confirmar?')) return;
   b.disabled = true; b.textContent = 'Revogando…';
-  try { await api(`/api/runs/${currentRun.id}/shares/${b.dataset.revoke}/revoke`, { method: 'POST' }); $('#shareResult').textContent = 'Link revogado.'; await refreshRun(); }
+  try { await api(`/api/runs/${currentRun.id}/shares/${b.dataset.revoke}/revoke`, { method: 'POST' }); $('#shareResult').textContent = 'Link revogado.'; toast('Link revogado'); await refreshRun(); }
   catch (err) { $('#shareResult').innerHTML = `<span class="text-danger">${esc(err.message)}</span>`; b.disabled = false; b.textContent = 'Revogar'; }
 });
 function syncShareUi() {
@@ -1257,19 +1927,50 @@ function renderSettings() {
     ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   }
 }
+function renderPerfPrefs() {
+  const prefs = getPrefs();
+  $('#prefPreviewRealtime').checked = prefs.previewRealtime;
+  $('#prefPreviewHover').checked = prefs.previewHover;
+  $('#prefPreviewHover').disabled = !prefs.previewRealtime;
+  $('#prefPreviewHoverRow').classList.toggle('is-disabled', !prefs.previewRealtime);
+}
+$('#prefPreviewRealtime').onchange = (e) => { setPrefs({ previewRealtime: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
+$('#prefPreviewHover').onchange = (e) => { setPrefs({ previewHover: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
 async function showSettings() {
   showView('settings');
   currentRun = null; markHistory();
+  renderThemeSeg(true);
+  renderPerfPrefs();
+  renderPricingSyncStatus();
   cfEditing = false; $('#cfResult').textContent = ''; $('#cfToken').value = ''; $('#cfAccountField').classList.add('hidden');
   try { cloud = await api('/api/cloud/status'); } catch { cloud = { configured: false }; }
-  $('#cfProject').value = cloud.projectName || 'modelmark-shares';
+  $('#cfProject').value = cloud.projectName || 'crucible-shares';
   renderSettings();
 }
+function renderPricingSyncStatus() {
+  const s = config?.pricing?.sync;
+  const el = $('#pricingSyncStatus');
+  if (!el) return;
+  el.textContent = s?.syncedAt
+    ? `Última sincronização: ${fmtDateTime(s.syncedAt)} · ${s.count} entradas em cache.`
+    : 'Nenhuma sincronização realizada ainda.';
+}
+$('#pricingSyncBtn').onclick = async () => {
+  const b = $('#pricingSyncBtn'); b.disabled = true; b.textContent = 'Atualizando…';
+  try {
+    const res = await api('/api/pricing/sync', { method: 'POST' });
+    config.pricing = res.pricing;
+    renderPricingSyncStatus();
+    toast(`Preços atualizados (${res.synced?.count || 0} entradas)`);
+  } catch (e) { toast(e.message, 'error'); }
+  finally { b.disabled = false; b.textContent = 'Atualizar preços agora'; }
+};
 $('#cfChange').onclick = () => { cfEditing = true; $('#cfResult').textContent = ''; renderSettings(); $('#cfToken').focus(); };
 $('#cfCancel').onclick = () => { cfEditing = false; $('#cfResult').textContent = ''; $('#cfAccountField').classList.add('hidden'); renderSettings(); };
 $('#cfDisconnect').onclick = async () => {
-  if (!confirm('Desconectar a Cloudflare? Os links já publicados continuam funcionando até vencer e ainda podem ser revogados. Novos links só depois de conectar de novo.')) return;
-  try { cloud = await api('/api/cloud/reset', { method: 'POST' }); $('#cfResult').textContent = 'Cloudflare desconectada.'; }
+  const btn = $('#cfDisconnect');
+  if (!armConfirm(btn, 'Confirmar desconexão?')) return;
+  try { cloud = await api('/api/cloud/reset', { method: 'POST' }); $('#cfResult').textContent = 'Cloudflare desconectada.'; toast('Cloudflare desconectada'); }
   catch (e) { $('#cfResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`; }
   renderSettings();
 };
@@ -1298,7 +1999,7 @@ $('#cfResult').addEventListener('click', (e) => {
   if (!e.target.closest('#cfBack')) return;
   reopenShare = settingsReturn; location.hash = `#/run/${encodeURIComponent(settingsReturn)}`;
 });
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) { navigator.clipboard?.writeText(b.dataset.copy); b.textContent = 'Copiado'; setTimeout(() => (b.textContent = 'Copiar link'), 1500); } });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) { navigator.clipboard?.writeText(b.dataset.copy); b.textContent = 'Copiado'; toast('Link copiado'); setTimeout(() => (b.textContent = 'Copiar link'), 1500); } });
 $$('[data-dialog-close]').forEach((b) => b.onclick = () => $('#shareModal').classList.add('hidden'));
 $$('input[name="shareType"]').forEach((r) => r.onchange = () => { const open = $('input[name="shareType"]:checked').value === 'open'; $('#shareLogs').disabled = !open; if (!open) $('#shareLogs').checked = false; });
 $('#shareGo').onclick = async () => {
@@ -1317,7 +2018,7 @@ $('#shareGo').onclick = async () => {
 $('#shareResult').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-copy-link]'); if (!b) return;
   const n = b.querySelector('.note');
-  try { await navigator.clipboard.writeText(b.dataset.copyLink); n.textContent = 'Copiado'; } catch { n.textContent = 'Não foi possível copiar. Selecione e copie manualmente.'; }
+  try { await navigator.clipboard.writeText(b.dataset.copyLink); n.textContent = 'Copiado'; toast('Link copiado'); } catch { n.textContent = 'Não foi possível copiar. Selecione e copie manualmente.'; }
 });
 $('#shareList').addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) api('/api/shares/open', { method: 'POST', body: { name: b.dataset.open } }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#shareModal').classList.add('hidden'); });
@@ -1679,27 +2380,38 @@ function route() {
 }
 
 (async function init() {
-  renderThemeBtn();
-  $('#themeBtn').onclick = () => MMUI.theme.toggle();
-  document.addEventListener('mm-theme', renderThemeBtn);
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderThemeBtn);
+  MMUI.enhanceSegmented($('#themeSeg'));
+  renderThemeSeg(true);
+  $$('#themeSeg button[data-theme-opt]').forEach((b) => b.onclick = () => {
+    const opt = b.dataset.themeOpt;
+    MMUI.theme.set(opt === 'system' ? null : opt);
+    renderThemeSeg();
+    toast('Tema atualizado');
+  });
+  document.addEventListener('mm-theme', () => renderThemeSeg());
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => renderThemeSeg());
 
   config = await api('/api/config');
   config.quota ||= {};
   config.prompts = await api('/api/prompts');
-  ['promptLib', 'permissions', 'schedule', 'hProvider', 'hPrompt', 'hCategory', 'hPeriod', 'hRankBy', 'hQualityAxis', 'previewView', 'diffA', 'diffB'].forEach((id) => enhanceSelect($('#' + id)));
+  ['promptLib', 'permissions', 'schedule', 'runSort', 'hProvider', 'hPrompt', 'hCategory', 'hPeriod', 'hRankBy', 'hQualityAxis', 'previewView', 'diffA', 'diffB'].forEach((id) => enhanceSelect($('#' + id)));
+  MMUI.enhanceSegmented($('#runViewSeg'));
+  MMUI.enhanceSegmented($('#deviceSeg'));
   renderPromptLib();
   $('#promptLib').onchange = (e) => selectLibPrompt(e.target.value);
   $('#prompt').addEventListener('input', updatePromptLibInfo);
   renderQuotaBox();
   $('#rules').value = config.rules;
   $('#resetRules').onclick = () => { $('#rules').value = config.rules; };
-  $('#addInstBtn').onclick = () => { const last = readInstances().at(-1); addInstanceRow(last ? { ...last } : {}); };
+  $('#addInstBtn').onclick = () => {
+    const last = readInstances().at(-1);
+    addInstanceRow(last ? { provider: last.provider, model: last.model, effort: last.effort, mode: last.mode === 'full' ? 'full' : 'pure', skills: [], plugins: [] } : {});
+  };
   $('#tripleBtn').onclick = () => {
     const last = readInstances().at(-1);
     if (!last) return;
     $$('#instances .inst-row').at(-1).remove();
-    ['pure', 'skills', 'full'].forEach((mode) => addInstanceRow({ ...last, mode }));
+    ['pure', 'skills', 'full'].forEach((mode) => addInstanceRow({ ...last, mode, skills: mode === 'skills' ? last.skills : [], plugins: last.plugins || [] }));
   };
   $('#runBtn').onclick = submitRun;
   ['permissions', 'timeoutMin', 'schedule'].forEach((id) => $('#' + id).addEventListener('change', renderNeutrality));

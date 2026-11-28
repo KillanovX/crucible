@@ -3,7 +3,7 @@
 // Configuração pela interface (Compartilhar > Link) ou pela linha de comando:
 //   node cloudflare-publish.js token <token de API>     salva o token
 //   node cloudflare-publish.js account <id da conta>    só se o token enxergar mais de uma conta
-//   node cloudflare-publish.js project <nome>           opcional, padrão modelmark-shares
+//   node cloudflare-publish.js project <nome>           opcional, padrão crucible-shares
 //   node cloudflare-publish.js setup                    cria KV, projeto Pages e segredo, e publica
 //   node cloudflare-publish.js deploy                   publica a pasta cloudflare/site de novo
 //   node cloudflare-publish.js reset                    esquece a conta configurada
@@ -17,7 +17,7 @@ const CF_DIR = path.join(ROOT, 'cloudflare');
 const SITE_DIR = path.join(CF_DIR, 'site');
 const CFG = path.join(ROOT, 'data', 'cloudflare.json');
 const API = 'https://api.cloudflare.com/client/v4';
-const DEFAULT_PROJECT = 'modelmark-shares';
+const DEFAULT_PROJECT = 'crucible-shares';
 const IS_WIN = process.platform === 'win32';
 
 const readCfg = () => { try { return JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch { return {}; } };
@@ -130,7 +130,7 @@ async function setup() {
   });
   writeToml(cfg);
   fs.mkdirSync(SITE_DIR, { recursive: true });
-  if (!fs.existsSync(path.join(SITE_DIR, 'index.html'))) fs.writeFileSync(path.join(SITE_DIR, 'index.html'), '<!doctype html><meta charset="utf-8"><title>ModelMark</title>');
+  if (!fs.existsSync(path.join(SITE_DIR, 'index.html'))) fs.writeFileSync(path.join(SITE_DIR, 'index.html'), '<!doctype html><meta charset="utf-8"><title>Crucible</title>');
   return deploy();
 }
 

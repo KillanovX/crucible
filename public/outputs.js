@@ -1,4 +1,4 @@
-/* ModelMark — visualização das saídas por tipo (página, imagem, vídeo, tabela, JSON, texto e testes automáticos).
+/* Crucible — visualização das saídas por tipo (página, imagem, vídeo, tabela, JSON, texto e testes automáticos).
    Usado pelo app e pela página compartilhada. Um "item" tem: preview {kind, path}, outputs [{path, kind, size}],
    verify {status, passed, total, checks, error}, e opcionalmente texts {path: conteúdo} (pacote compartilhado). */
 (() => {
@@ -108,13 +108,21 @@
   }
 
   // ---------- miniatura ----------
+  const iframeSandbox = (url) => {
+    try {
+      if (new URL(url, location.href).origin !== location.origin) {
+        return 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-pointer-lock';
+      }
+    } catch {}
+    return 'allow-scripts';
+  };
   // Retorna o HTML de dentro do .thumb. Saídas de texto são preenchidas depois por hydrate().
   function thumbHtml(item, urlOf, fallbackText) {
     const v = defaultView(item);
     if (!v) return `<div class="tail">${esc(fallbackText || 'Nenhuma saída visualizável.')}</div>`;
     if (v.kind === 'report') return reportThumb(item.verify);
     const url = urlOf(v.path);
-    if (v.kind === 'html') return `<iframe loading="lazy" sandbox="allow-scripts" src="${esc(url)}" tabindex="-1" title="Miniatura"></iframe>`;
+    if (v.kind === 'html') return `<iframe loading="lazy" sandbox="${iframeSandbox(url)}" src="${esc(url)}" tabindex="-1" title="Miniatura"></iframe>`;
     if (v.kind === 'image') return `<img class="thumb-media" src="${esc(url)}" alt="" loading="lazy">`;
     if (v.kind === 'video') return `<video class="thumb-media" src="${esc(url)}" muted loop autoplay playsinline preload="metadata" tabindex="-1"></video>`;
     return `<div class="thumb-text" data-text-kind="${v.kind}" data-text-path="${esc(v.path)}"></div>`;
@@ -135,7 +143,7 @@
     if (!view) { el.innerHTML = '<div class="doc-stage"><p class="c3">Nenhuma saída visualizável.</p></div>'; return; }
     if (view.kind === 'report') { el.innerHTML = reportStage(item.verify, opts); return; }
     const url = urlOf(view.path);
-    if (view.kind === 'html') { el.innerHTML = `<iframe class="stage-frame" sandbox="allow-scripts" src="${esc(url)}" title="Preview" style="width:${esc(opts.width || '100%')}"></iframe>`; return; }
+    if (view.kind === 'html') { el.innerHTML = `<iframe class="stage-frame" sandbox="${iframeSandbox(url)}" src="${esc(url)}" title="Preview" style="width:${esc(opts.width || '100%')}"></iframe>`; return; }
     if (view.kind === 'image') { el.innerHTML = `<div class="media-stage"><img src="${esc(url)}" alt="${esc(view.path)}"></div>`; return; }
     if (view.kind === 'video') { el.innerHTML = `<div class="media-stage"><video src="${esc(url)}" controls autoplay loop muted playsinline></video></div>`; return; }
     el.innerHTML = '<div class="doc-stage"><p class="c3">Carregando…</p></div>';
