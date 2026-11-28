@@ -54,6 +54,8 @@ const { openBrowser } = require('./_browser');
       const forbidden = ['modelmark', 'cursor cli', 'aider'].filter((term) =>
         new RegExp(term === 'aider' ? '\\\\baider\\\\b' : term, 'i').test(bodyText)
       );
+      const gh = document.getElementById('githubBtn');
+      const ghSt = gh ? getComputedStyle(gh) : null;
       return {
         imgCount: imgs.length,
         brokenImgs,
@@ -63,6 +65,14 @@ const { openBrowser } = require('./_browser');
         themeColor: document.querySelector('meta[name="theme-color"]')?.getAttribute('content') || '',
         forbidden,
         harnessCount: document.querySelectorAll('#harnessGrid .harness-card').length,
+        github: gh ? {
+          href: gh.getAttribute('href') || '',
+          target: gh.getAttribute('target') || '',
+          text: (gh.textContent || '').trim(),
+          hasSvg: !!gh.querySelector('svg'),
+          bg: ghSt?.backgroundColor || '',
+          color: ghSt?.color || '',
+        } : null,
       };
     })()`);
 
@@ -96,6 +106,17 @@ const { openBrowser } = require('./_browser');
       '1. Desktop dark 1a visita: #harnessGrid tem exatamente 4 cards',
       v1 && v1.harnessCount === 4,
       v1 ? `count=${v1.harnessCount}` : ''
+    );
+    t.ok(
+      '1. Desktop dark 1a visita: botão GitHub com logo, link do repo e tema invertido (branco/preto)',
+      v1 && v1.github &&
+        v1.github.href === 'https://github.com/KillanovX/crucible' &&
+        v1.github.target === '_blank' &&
+        v1.github.text === 'GitHub' &&
+        v1.github.hasSvg &&
+        v1.github.bg === 'rgb(255, 255, 255)' &&
+        v1.github.color === 'rgb(9, 9, 11)',
+      v1 ? JSON.stringify(v1.github) : ''
     );
 
     if (shotsDir) {
@@ -280,15 +301,26 @@ const { openBrowser } = require('./_browser');
     await b.ev(`window.scrollTo({ top: 0, behavior: 'instant' })`);
     await b.sleep(150);
     await b.ev(`document.getElementById('themeToggle')?.click()`);
-    await b.sleep(150);
+    await b.sleep(260);
 
-    const lightState = await b.ev(`(() => ({
-      dataTheme: document.documentElement.getAttribute('data-theme'),
-      themeColor: document.getElementById('themeColorMeta')?.getAttribute('content') || '',
-    }))()`);
+    const lightState = await b.ev(`(() => {
+      const gh = document.getElementById('githubBtn');
+      const ghSt = gh ? getComputedStyle(gh) : null;
+      return {
+        dataTheme: document.documentElement.getAttribute('data-theme'),
+        themeColor: document.getElementById('themeColorMeta')?.getAttribute('content') || '',
+        ghBg: ghSt?.backgroundColor || '',
+        ghColor: ghSt?.color || '',
+      };
+    })()`);
     t.ok(
       '5. Light theme: data-theme="light" e #themeColorMeta="#F3F3F5"',
       lightState && lightState.dataTheme === 'light' && lightState.themeColor.toUpperCase() === '#F3F3F5',
+      JSON.stringify(lightState)
+    );
+    t.ok(
+      '5. Light theme: botão GitHub preto com texto/logo brancos',
+      lightState && lightState.ghBg === 'rgb(9, 9, 11)' && lightState.ghColor === 'rgb(255, 255, 255)',
       JSON.stringify(lightState)
     );
 
