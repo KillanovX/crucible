@@ -129,7 +129,7 @@ function renderThemeSeg(instant = false) {
 
 // ---------------- PREFERENCIAS ----------------
 const PREF_KEY = 'mm.prefs';
-const getPrefs = () => ({ previewRealtime: true, previewHover: false, ...store.get(PREF_KEY, {}) });
+const getPrefs = () => ({ previewRealtime: true, previewHover: false, runningGlyphAnim: true, ...store.get(PREF_KEY, {}) });
 const setPrefs = (patch) => { const next = { ...getPrefs(), ...patch }; store.set(PREF_KEY, next); return next; };
 
 // ---------------- COTA E ICONES (lateral) ----------------
@@ -696,6 +696,7 @@ async function submitRun() {
 }
 
 function showView(name) {
+  if (name !== 'run') window.CrucibleGlyph?.disposeAll($('#cards'));
   $('#newView').classList.toggle('hidden', name !== 'new');
   $('#runView').classList.toggle('hidden', name !== 'run');
   $('#historyView').classList.toggle('hidden', name !== 'history');
@@ -831,7 +832,8 @@ function applyRunViewMode() {
   $('#comparePanel').classList.toggle('hidden', runViewMode !== 'table');
   $('#repeatsPanel').classList.toggle('hidden', runViewMode !== 'table' || !currentRun?.instances?.some((i) => i.repTotal > 1));
   $('#compareTabView').classList.toggle('hidden', runViewMode !== 'compare');
-  if (runViewMode === 'cards') scaleThumbs();
+  if (runViewMode === 'cards') { scaleThumbs(); window.CrucibleGlyph?.mountAll($('#cards')); }
+  else window.CrucibleGlyph?.disposeAll($('#cards'));
   if (runViewMode === 'compare') renderCompareSide();
 }
 const EYE_OPEN = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>';
@@ -1088,7 +1090,13 @@ function testsText(i) {
   return `${v.passed}/${v.total}`;
 }
 function thumbContentHtml(i, view, prefs) {
-  if (!view) return `<div class="tail">${esc((logTails[i.id] || []).join('\n') || (i.status === 'done' ? 'Nenhuma saída visualizável. Veja os arquivos.' : 'Aguardando…'))}</div>`;
+  const runningGlyph = i.status === 'running' && prefs.runningGlyphAnim;
+  if (runningGlyph) {
+    return '<div class="glyph-bg" data-glyph-bg data-glyph-rest="0.06" data-glyph-haze="0.34" data-glyph-hover-ink="0.45"></div>';
+  }
+  if (!view) {
+    return `<div class="tail">${esc((logTails[i.id] || []).join('\n') || (i.status === 'done' ? 'Nenhuma saída visualizável. Veja os arquivos.' : 'Aguardando…'))}</div>`;
+  }
   if (!prefs.previewRealtime) {
     return `<div class="thumb-placeholder"><strong>Preview em tempo real desativado</strong><span>${esc(MMOut.KIND_LABEL[view.kind] || 'Saída')}${view.path ? ` · ${esc(view.path)}` : ''} · clique para abrir</span></div>`;
   }
@@ -1100,7 +1108,10 @@ function thumbContentHtml(i, view, prefs) {
 function cardHtml(i, deltas) {
   const view = viewOf(i);
   const prefs = getPrefs();
-  const lazyAttr = view && prefs.previewRealtime && prefs.previewHover ? ' data-lazy-thumb="1"' : '';
+  const runningGlyph = i.status === 'running' && prefs.runningGlyphAnim;
+  const showView = view && !runningGlyph;
+  const lazyAttr = showView && prefs.previewRealtime && prefs.previewHover ? ' data-lazy-thumb="1"' : '';
+  const glyphAttr = runningGlyph ? ' data-glyph-running="1"' : '';
   const thumb = thumbContentHtml(i, view, prefs);
   const running = ACTIVE_ST.has(i.status);
   const dq = deltas[i.id];
@@ -1118,7 +1129,7 @@ function cardHtml(i, deltas) {
       ${statusHtml(i.status)}
     </div>
     ${instTagsHtml(i)}
-    <div class="thumb" data-act="preview" data-view="${esc(view ? `${view.kind}|${view.path || ''}` : '')}"${lazyAttr} role="button" aria-label="Abrir preview" tabindex="${view ? 0 : -1}">${thumb}${view ? '<span class="thumb-cta" aria-hidden="true"><svg class="ico" viewBox="0 0 16 16"><path d="M9.5 3H13v3.5M6.5 13H3V9.5M13 3L8.5 7.5M3 13l4.5-4.5"/></svg>Expandir preview</span>' : ''}</div>
+    <div class="thumb" data-act="preview" data-view="${esc(showView ? `${view.kind}|${view.path || ''}` : '')}"${lazyAttr}${glyphAttr}${showView ? ' role="button" aria-label="Abrir preview" tabindex="0"' : ''}>${thumb}${showView ? '<span class="thumb-cta" aria-hidden="true"><svg class="ico" viewBox="0 0 16 16"><path d="M9.5 3H13v3.5M6.5 13H3V9.5M13 3L8.5 7.5M3 13l4.5-4.5"/></svg>Expandir preview</span>' : ''}</div>
     <div class="stats">
       <div><span class="k">Tempo</span><span class="v" data-timer>${fmtDur(i.durationMs ?? (i.startedAt ? Date.now() - new Date(i.startedAt) : null))}</span></div>
       <div title="Inclui cache: ${fmtTok(i.usage?.cacheRead)} lidos, ${fmtTok((i.usage?.cacheWrite5m || 0) + (i.usage?.cacheWrite1h || 0))} gravados"><span class="k">Entrada</span><span class="v">${fmtTok(i.tokensIn)}</span></div>
@@ -1156,6 +1167,7 @@ const STAGGER_MS = [0, 45, 80, 105, 125, 140];
 function renderCards(animate = false) {
   const deltas = quotaDeltas(currentRun);
   const list = visibleRunInstances();
+  window.CrucibleGlyph?.disposeAll($('#cards'));
   $('#cards').innerHTML = list.length
     ? list.map((i, idx) => {
         const html = cardHtml(i, deltas);
@@ -1163,6 +1175,7 @@ function renderCards(animate = false) {
       }).join('')
     : '<section class="panel"><p class="c3">Nenhuma instância corresponde ao filtro atual.</p></section>';
   hydrateThumbs();
+  if (runViewMode === 'cards') window.CrucibleGlyph?.mountAll($('#cards'));
   scaleThumbs();
   renderCompare();
   if (runViewMode === 'compare') renderCompareSide();
@@ -1180,16 +1193,24 @@ function updateCard(inst) {
   const el = $(`.icard[data-id="${CSS.escape(inst.id)}"]`);
   if (!el) return renderCards();
   const active = document.activeElement;
-  if (!(active && el.contains(active))) {
+  if (!(active && el.contains(active) && active.matches('input, textarea, select'))) {
     // Mantém a miniatura quando a saída exibida é a mesma (evita piscar a cada atualização de tokens).
+    // Também preserva a animação de glifos contínua enquanto a instância segue rodando.
     // O relatório de testes sempre redesenha, porque o conteúdo muda com a verificação.
     const tmp = document.createElement('div');
     tmp.innerHTML = cardHtml(inst, quotaDeltas(currentRun));
     const fresh = tmp.firstElementChild;
     const oldThumb = $('.thumb', el), newThumb = $('.thumb', fresh);
-    if (oldThumb.dataset.view && oldThumb.dataset.view === newThumb.dataset.view && !oldThumb.dataset.view.startsWith('report|')) newThumb.replaceWith(oldThumb);
+    const keepView = oldThumb.dataset.view && oldThumb.dataset.view === newThumb.dataset.view && !oldThumb.dataset.view.startsWith('report|');
+    const keepGlyph = !oldThumb.dataset.view && !newThumb.dataset.view && oldThumb.dataset.glyphRunning === '1' && newThumb.dataset.glyphRunning === '1';
+    if (keepView || keepGlyph) {
+      newThumb.replaceWith(oldThumb);
+    } else {
+      window.CrucibleGlyph?.disposeAll(oldThumb);
+    }
     el.replaceWith(fresh);
     MMOut.hydrate(fresh, getText(inst));
+    if (runViewMode === 'cards') window.CrucibleGlyph?.mountAll(fresh);
     scaleThumbs();
   }
   renderCompare();
@@ -1933,9 +1954,11 @@ function renderPerfPrefs() {
   $('#prefPreviewHover').checked = prefs.previewHover;
   $('#prefPreviewHover').disabled = !prefs.previewRealtime;
   $('#prefPreviewHoverRow').classList.toggle('is-disabled', !prefs.previewRealtime);
+  $('#prefRunningGlyph').checked = prefs.runningGlyphAnim;
 }
 $('#prefPreviewRealtime').onchange = (e) => { setPrefs({ previewRealtime: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
 $('#prefPreviewHover').onchange = (e) => { setPrefs({ previewHover: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
+$('#prefRunningGlyph').onchange = (e) => { setPrefs({ runningGlyphAnim: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
 async function showSettings() {
   showView('settings');
   currentRun = null; markHistory();

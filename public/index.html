@@ -307,6 +307,10 @@
             <span><span class="strong-text">Carregar preview apenas ao passar o mouse na miniatura</span><br><span class="c3 t-small">Mantém o card leve até o cursor passar sobre a área de preview.</span></span>
             <input type="checkbox" role="switch" class="switch" id="prefPreviewHover">
           </label>
+          <label class="pref-row">
+            <span><span class="strong-text">Animação de glifos nos cards em execução</span><br><span class="c3 t-small">Exibe o fundo animado de caracteres no preview do card enquanto a instância está rodando.</span></span>
+            <input type="checkbox" role="switch" class="switch" id="prefRunningGlyph" checked>
+          </label>
         </div>
       </section>
       <section class="panel settings-panel" aria-labelledby="pricingTitle">
@@ -514,6 +518,7 @@
 
   <div id="toaster" class="toaster" aria-live="polite" aria-atomic="false"></div>
 
+  <script src="/glyph-background.js"></script>
   <script src="/app.js"></script>
   <script src="/metallic-button.js"></script>
 </body>
