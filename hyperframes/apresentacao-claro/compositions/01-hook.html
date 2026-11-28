@@ -1,0 +1,54 @@
+<template>
+  <style>
+    #h-logo { top: 470px; width: 360px; height: 360px; margin-left: -180px; }
+    #h-wrap { position: absolute; left: 60px; right: 60px; top: 960px; display: flex; flex-direction: column; align-items: center; gap: 32px; text-align: center; }
+    #h-title { font-size: 104px; line-height: 108px; font-weight: 500; letter-spacing: -0.045em; color: #111111; }
+    #h-title .w { display: inline-block; }
+    #h-sub { font-size: 36px; line-height: 46px; color: #474747; }
+    #h-mark { position: absolute; left: 0; right: 0; top: 240px; text-align: center; font-family: 'Geist Mono', monospace; font-size: 30px; color: #6b6b6b; }
+  </style>
+
+  <div id="root" data-composition-id="a-hook" data-width="1080" data-height="1920">
+    <div id="h-mark" class="clip" data-start="0" data-duration="4" data-track-index="0">modelmark</div>
+
+    <svg id="h-logo" class="ap-logo clip" viewBox="0 0 32 32" data-start="0" data-duration="4" data-track-index="2" data-layout-ignore>
+      <line id="h-base" x1="2" y1="28.6" x2="30" y2="28.6" stroke="#8c8c8c" stroke-width="0.35" stroke-linecap="round" />
+      <g id="h-cols">
+        <path class="h-fill" id="h-c1" d="M4 5L10 11V27H4V5Z" fill="#111111" />
+        <path class="h-fill" id="h-c2" d="M13 14L16 17L19 14V27H13V14Z" fill="#111111" />
+        <path class="h-fill" id="h-c3" d="M22 11L28 5V27H22V11Z" fill="#111111" />
+      </g>
+
+    </svg>
+
+    <div id="h-wrap" class="clip" data-start="0" data-duration="4" data-track-index="1">
+      <h1 id="h-title"><span class="w">Qual</span> <span class="w">agente</span> <span class="w">de</span> <span class="w">código</span> <span class="w">faz</span> <span class="w">melhor?</span></h1>
+      <p id="h-sub">Mesmo prompt, mesmas regras, lado a lado.</p>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo('#h-mark', { opacity: 0, y: -12 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, 0.1);
+
+      // Logo: cada coluna surge devagar, subindo de leve e ganhando opacidade, uma vez só
+      tl.fromTo('.h-fill', { opacity: 0, y: 3 }, { opacity: 1, y: 0, duration: 1.4, ease: 'power2.out', stagger: 0.22 }, 0.1);
+      tl.fromTo('#h-base', { opacity: 0, scaleX: 0.6, transformOrigin: '50% 50%' }, { opacity: 1, scaleX: 1, duration: 1.4, ease: 'power2.out' }, 0.5);
+
+      // Título palavra por palavra
+      tl.fromTo('#h-title .w', { opacity: 0, y: 50, rotationX: -50 }, { opacity: 1, y: 0, rotationX: 0, duration: 0.6, ease: 'power4.out', stagger: 0.09 }, 0.9);
+      tl.fromTo('#h-sub', { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, 1.8);
+
+      // Saída: tudo some suavemente
+      tl.fromTo('#h-logo', { opacity: 1, y: 0 }, { opacity: 0, y: -30, duration: 0.5, ease: 'power2.in', immediateRender: false }, 3.35);
+      tl.fromTo('#h-title', { opacity: 1, y: 0 }, { opacity: 0, y: -40, duration: 0.45, ease: 'power3.in', immediateRender: false }, 3.3);
+      tl.fromTo('#h-sub', { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.4, ease: 'power3.in', immediateRender: false }, 3.32);
+      tl.fromTo('#h-mark', { opacity: 1 }, { opacity: 0, duration: 0.35, ease: 'power2.in', immediateRender: false }, 3.4);
+
+      window.__timelines = window.__timelines || {};
+      window.__timelines['a-hook'] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

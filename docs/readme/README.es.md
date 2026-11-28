@@ -18,6 +18,13 @@
 - **Evaluación a ciegas**: las tarjetas aparecen como "Modelo A/B/C" en orden aleatorio hasta que lo desactives.
 - **Compartir**: enlace con vencimiento y revocación inmediata, o un zip para abrir sin conexión.
 - **Biblioteca de prompts**: prompts de web, backend, datos, imagen, video, SQL y más, con verificación automática y una lista de verificación que nunca se envía al modelo.
+- **Suites**: varios prompts de la biblioteca a la vez, un benchmark tras otro, con un marcador combinado por configuración.
+- **Conversaciones de varios turnos**: hasta 5 pedidos de ajuste enviados en la misma sesión a todas las instancias.
+- **Repeticiones y reanudación**: "Ejecutar de nuevo" agrega una repetición y conserva la anterior; las instancias interrumpidas se pueden reanudar.
+- **Línea de tiempo y diff de código**: cada llamada a herramienta con categoría y duración; diff archivo por archivo entre dos instancias.
+- **Costo y calidad**: costo por prueba aprobada y gráfico costo × calidad con la frontera de Pareto; estimación de costo y cuota de 5 horas antes de ejecutar.
+- **Votación en los enlaces**: quien abre el enlace elige el mejor resultado, incluso en el paquete ciego.
+- **Más herramientas (experimental)**: OpenCode, Cursor CLI y Aider; consulta [docs/providers.md](../providers.md) (en portugués) para agregar otras.
 - **Neutral por diseño**: mismas reglas, permisos y límite de tiempo para todas las instancias.
 - **Local y sin dependencias**: solo Node, sin `npm install`, sin cuenta.
 

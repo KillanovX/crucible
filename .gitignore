@@ -2,6 +2,7 @@
 data/
 runs/
 shares/
+suites/
 cloudflare/site/
 cloudflare/wrangler.toml
 cloudflare/.wrangler/

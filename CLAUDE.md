@@ -11,8 +11,10 @@ resultados por link. Idioma da interface e da documentação: português do Bras
   Confira antes em `GET /api/runs` (status `running`/`queued`).
 
 ## Estrutura
-- `server.js`: tudo do backend (execução dos CLIs, parsers de saída, custo, cota, compartilhamento, API).
-- `providers.json`: ferramentas, modelos, flags por modo. `pricing.json`: preços por 1M tokens, com vigência por data.
+- `server.js`: backend com estado (execução dos CLIs, fila, turnos, suítes, verificação, cota, compartilhamento, API).
+- `lib/`: partes sem estado. `parsers.js` (saída de cada CLI; contrato no topo), `timeline.js` (linha do tempo), `pricing.js`, `estimate.js` (custo e cota antes de rodar), `util.js`.
+- `providers.json`: ferramentas, modelos, flags por modo, `continue` (como retomar a sessão nos turnos seguintes). OpenCode, Cursor e Aider são `experimental` (parsers não validados com o CLI real).
+  Guia em `docs/providers.md`. `pricing.json`: preços por 1M tokens, com vigência por data.
 - `public/`: interface (`app.js`, `ui.js` com select/combobox próprios, `styles.css`, `index.html`, favicon/logo).
 - `share-viewer/`: página estática de visualização dos pacotes compartilhados (copiada para cada pacote).
 - `prompts/*.md`: biblioteca de prompts; o bloco `=== CHECKLIST ===` nunca vai ao modelo. Frontmatter `type` (web, backend, data, sql,
@@ -23,7 +25,8 @@ resultados por link. Idioma da interface e da documentação: português do Bras
   conta (token, conta e projeto em `data/cloudflare.json`, pela tela Configurações; o Compartilhar só aponta para lá). Nunca fixe conta, projeto ou URL `*.pages.dev`
   no código: o endereço vem do `subdomain` que a API da Cloudflare devolve. Configuração usa a API REST; o wrangler só faz o deploy.
 - `design/DNA.md`: linguagem visual (Monocromo). `design/prompt-template.md` é GERADO: `node design/build-prompt-template.js`.
-- Dados locais, **nunca versionar**: `data/` (token da Cloudflare), `runs/` (benchmarks), `shares/`, `cloudflare/site/`, `cloudflare/wrangler.toml`.
+- `cloudflare/functions/api/vote.js`: votação nos links (KV `v:<id>`; só aceita voto em link ativo criado com votação e nas chaves registradas).
+- Dados locais, **nunca versionar**: `data/` (token da Cloudflare), `runs/` (benchmarks), `suites/`, `shares/`, `cloudflare/site/`, `cloudflare/wrangler.toml`.
 
 ## Regras do produto (não quebrar)
 - **Neutralidade**: mesmo prompt, mesmas regras (`rules.default.md` vira CLAUDE.md/AGENTS.md/GEMINI.md em cada pasta),
@@ -33,6 +36,9 @@ resultados por link. Idioma da interface e da documentação: português do Bras
 - A cota só é lida do Claude (evento `rate_limit_event`). O agy em modo `-p` não expõe cota. Custo no agy/Codex é estimado.
 - Em assinatura o custo mostrado é o equivalente em API, não cobrança.
 - Antes de rodar o checklist de um benchmark real, lembre: benchmarks do Claude gastam a mesma cota de 5 horas do usuário.
+- Fila única por benchmark (`pump`): ordem cega sorteada, limite de simultâneas (`maxParallel`; sequencial = 1). Benchmark com `held` (próximo da suíte) não inicia.
+- "Rodar de novo" cria repetição nova (`retry`) e **nunca apaga** a execução anterior. Apagar e rodar na mesma pasta (`rerun`) só para instância `interrupted`.
+- Turnos seguintes (`followUps`): os mesmos para todas, na mesma sessão do CLI; tempo limite por turno; custo e turnos somados entre turnos.
 - Verificação automática: o mesmo verificador para todas as instâncias, copiado para `data/verify/<run>/` no início (resultado reproduzível).
   Ao criar um verificador, valide com uma solução de referência (tem que passar tudo) e com pasta vazia (tem que falhar tudo).
 
@@ -46,16 +52,20 @@ resultados por link. Idioma da interface e da documentação: português do Bras
 - **Pasta `~/.wrangler`**: se existir, o wrangler passa a procurar o login nela (vazia) e perde a sessão no meio do `pages deploy`.
   O app usa token de API (`data/cloudflare.json`, `node cloudflare-publish.js token <t>`) justamente para não depender disso.
 - No Windows o `!` do Claude Code usa Git Bash (não PowerShell). Comandos `Remove-Item` falham lá.
+- Git Bash converte argumentos que começam com `/` em caminhos (`"// texto"` vira `"/ texto"`). Ao passar marcadores ou regex para
+  scripts Node pelo Bash, use `MSYS_NO_PATHCONV=1` ou leia o texto de um arquivo.
+- `public/app.js` e `index.html` podem estar com CRLF no checkout (autocrlf): scripts de busca e troca precisam aceitar `\r\n`.
 - Instâncias do agy usam conversas separadas (verificado nos transcripts em `~/.gemini/antigravity-cli/brain`); semelhança entre
   resultados costuma ser viés do modelo/prompt (ex.: "inspirado na Binance" leva todas às mesmas cores e fonte), não contexto compartilhado.
 - `run.json` é gravado de forma atômica (temporário + rename). Não escreva nele por fora com o servidor rodando.
 
 ## Testes
-Não há suíte no repositório. A verificação foi feita com scripts CDP em um Edge headless (screenshots, cliques, teclado, auditoria de
-estilos do DOM contra o DNA). Ao mudar a UI, confira claro e escuro e rode um teste real de interação, não só `node --check`.
-Prefira scripts em arquivo; o escape de aspas no shell já causou erros.
-Para testar o fluxo sem gastar cota: suba uma segunda cópia com `PORT=4399` e um provider temporário em `providers.json` cujo comando
-é um script Node que copia soluções de referência para o cwd (reverta o `providers.json` depois).
+`node scripts/tests/run-all.js` roda tudo (filtro por nome: `run-all.js ft cr02`; `--sem-navegador` pula os de Edge headless).
+Cada teste sobe uma **cópia** do app na porta >= 4399 (`_helper.js`), nunca toca a 4317, `runs/` nem CLIs reais. Testes de UI usam CDP
+em Edge headless (`_browser.js`). Ao mudar a UI, confira claro e escuro e rode um teste real de interação, não só `node --check`
+(`MM_SHOTS=<pasta>` grava screenshots). Prefira scripts em arquivo; o escape de aspas no shell já causou erros.
+Para testar o fluxo sem gastar cota: `addFakeProvider(app)` acrescenta à cópia o provider `fake` (`scripts/tests/_fake-cli.js`, saída no
+formato do Claude Code, com `--resume`; marcadores `DORMIR=<ms>` e `FALHAR` no prompt).
 
 ## Git
 Repositório privado `KillanovX/modelmark`, branch `main`. Commits terminam com a linha `Co-Authored-By` do sistema. Só commitar quando o usuário pedir.

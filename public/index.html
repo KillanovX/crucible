@@ -37,15 +37,42 @@
       <header class="page-head"><h1>Novo benchmark</h1></header>
 
       <section class="panel stack">
-        <div class="lib-row">
-          <div class="field"><label for="promptLib">Biblioteca</label>
-            <select id="promptLib"><option value="">Prompt livre</option></select></div>
-          <span id="promptLibInfo" class="hint"></span>
+        <label class="check"><input type="checkbox" id="suiteToggle"> Rodar vários prompts da biblioteca (suíte)</label>
+        <div id="singleBox" class="stack">
+          <div class="lib-row">
+            <div class="field"><label for="promptLib">Biblioteca</label>
+              <select id="promptLib"><option value="">Prompt livre</option></select></div>
+            <span id="promptLibInfo" class="hint"></span>
+          </div>
+          <div class="field">
+            <label for="prompt">Prompt</label>
+            <textarea id="prompt" rows="6" placeholder="Construa uma landing page para uma cafeteria artesanal chamada Grão Norte."></textarea>
+            <span class="hint">Enviado sem alteração para todas as instâncias.</span>
+          </div>
         </div>
-        <div class="field">
-          <label for="prompt">Prompt</label>
-          <textarea id="prompt" rows="6" placeholder="Construa uma landing page para uma cafeteria artesanal chamada Grão Norte."></textarea>
-          <span class="hint">Enviado sem alteração para todas as instâncias.</span>
+        <div id="suiteBox" class="stack hidden">
+          <div class="field form-narrow">
+            <label for="suiteName">Nome da suíte</label>
+            <input type="text" id="suiteName" maxlength="80" placeholder="Suíte de prompts">
+          </div>
+          <div class="section-head">
+            <span class="label" id="suitePickLabel">Prompts da suíte</span>
+            <div class="row">
+              <button type="button" class="btn btn-text" id="suiteVerified">Marcar com testes</button>
+              <button type="button" class="btn btn-text" id="suiteAll">Marcar todos</button>
+              <button type="button" class="btn btn-text" id="suiteNone">Limpar</button>
+            </div>
+          </div>
+          <div id="suitePick" class="suite-pick" role="group" aria-labelledby="suitePickLabel"></div>
+          <span class="hint" id="suiteHint">Um benchmark por prompt, um depois do outro, com as mesmas instâncias e regras.</span>
+        </div>
+        <div class="stack-sm">
+          <div class="section-head">
+            <span class="label">Turnos seguintes</span>
+            <button type="button" class="btn btn-text" id="addTurnBtn">Adicionar turno</button>
+          </div>
+          <div id="followUps" class="stack-sm"></div>
+          <span class="hint" id="followHint">Opcional. Cada turno vai na mesma conversa, para todas as instâncias, quando o anterior termina.</span>
         </div>
       </section>
 
@@ -79,6 +106,8 @@
               <option value="parallel">Paralela, todas juntas</option>
               <option value="sequential">Sequencial, em ordem aleatória</option>
             </select>
+            <label class="label" for="maxParallel" id="maxParallelLabel">Simultâneas no máximo</label>
+            <input id="maxParallel" type="number" min="0" max="20" value="4" title="0 = sem limite">
             <span></span>
             <label class="check"><input type="checkbox" id="measureQuota" checked> Ler a cota do Claude ao final</label>
           </div>
@@ -98,9 +127,40 @@
       </div>
 
       <div class="form-foot">
-        <span id="formError" class="error" role="alert"></span>
+        <div class="stack-sm foot-info">
+          <span id="estimate" class="t-small c3" role="status"></span>
+          <span id="formError" class="error" role="alert"></span>
+        </div>
         <button type="button" class="btn btn-primary" id="runBtn">Rodar benchmark</button>
       </div>
+    </section>
+
+    <!-- SUÍTE -->
+    <section id="suiteView" class="view hidden">
+      <header class="page-head">
+        <div>
+          <h1 id="suiteTitle"></h1>
+          <p class="sub" id="suiteDate"></p>
+        </div>
+        <div class="row">
+          <button type="button" class="btn btn-text" id="suiteRenameBtn">Renomear</button>
+          <button type="button" class="btn btn-text danger" id="suiteDeleteBtn">Excluir</button>
+          <button type="button" class="btn btn-secondary" id="suiteActionBtn"></button>
+        </div>
+      </header>
+      <section class="metrics" id="suiteTotals" aria-label="Totais"></section>
+      <section class="panel">
+        <div class="panel-head"><h2>Placar por configuração</h2><span class="t-small c3" id="suiteBoardNote"></span></div>
+        <div class="table-wrap"><table id="suiteBoard"></table></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Resultado por prompt</h2></div>
+        <div class="table-wrap"><table id="suiteMatrix"></table></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Benchmarks</h2></div>
+        <div class="table-wrap"><table id="suiteRuns"></table></div>
+      </section>
     </section>
 
     <!-- EXECUÇÃO -->
@@ -139,6 +199,7 @@
       </header>
 
       <section class="metrics" id="runTotals" aria-label="Totais"></section>
+      <div class="notice hidden" id="runNotice" role="status"></div>
 
       <div id="cards" class="cards"></div>
 
@@ -159,6 +220,7 @@
         <section class="panel" id="runPromptPanel">
           <div class="panel-head"><h2>Prompt enviado</h2></div>
           <pre class="prompt-text prompt-open" id="runPromptText"></pre>
+          <div id="runFollowUps"></div>
         </section>
         <section class="panel" id="runConfigPanel">
           <div class="panel-head"><h2>Configuração</h2></div>
@@ -170,6 +232,7 @@
         <button type="button" class="round" id="blindBtn" aria-pressed="false" aria-label="Avaliação às cegas" data-tip="Avaliação às cegas"><span class="ico-swap"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg></span></button>
         <button type="button" class="round" id="reuseBtn" aria-label="Reusar configuração" data-tip="Reusar configuração"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3"/></svg></button>
         <button type="button" class="round" id="runCsvBtn" aria-label="Baixar CSV" data-tip="Baixar CSV"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/></svg></button>
+        <button type="button" class="round" id="diffBtn" aria-label="Comparar código" data-tip="Comparar código"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3v10M10.5 3v10M3 5.5h5M8 10.5h5"/></svg></button>
         <button type="button" class="round" id="renameBtn" aria-label="Renomear" data-tip="Renomear"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z"/></svg></button>
         <button type="button" class="round danger hold-btn" id="deleteRunBtn" aria-label="Segure para excluir benchmark" data-tip="Segure para excluir"><span class="hold-fill" aria-hidden="true"></span><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5"/></svg></button>
       </div>
@@ -192,9 +255,18 @@
       </div>
       <section class="metrics" id="hTiles" aria-label="Totais"></section>
       <section class="panel">
+        <div class="panel-head"><h2>Custo e qualidade</h2>
+          <select id="hQualityAxis" aria-label="Qualidade medida por" style="width: 220px">
+            <option value="tests">Testes automáticos</option><option value="check">Checklist</option><option value="score">Nota</option>
+          </select>
+        </div>
+        <div id="hScatter" class="scatter"></div>
+      </section>
+      <section class="panel">
         <div class="panel-head"><h2>Ranking</h2>
           <select id="hRankBy" aria-label="Ordenar ranking por" style="width: 220px">
-            <option value="score">Nota média</option><option value="check">Checklist médio</option>
+            <option value="score">Nota média</option><option value="check">Checklist médio</option><option value="tests">Testes médio</option>
+            <option value="costPerTest">Menor custo por teste</option>
             <option value="cost">Menor custo médio</option><option value="time">Menor tempo médio</option>
           </select>
         </div>
@@ -324,6 +396,32 @@
     <pre id="textBody" class="text-body"></pre>
   </div>
 
+  <!-- LINHA DO TEMPO -->
+  <div id="timelineModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="timelineTitle">
+    <div class="modal-bar">
+      <span class="title" id="timelineTitle"></span>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-secondary" data-close>Fechar</button>
+    </div>
+    <div class="modal-body" id="timelineBody"></div>
+  </div>
+
+  <!-- COMPARAR CÓDIGO -->
+  <div id="diffModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="diffTitle">
+    <div class="modal-bar">
+      <span class="title" id="diffTitle">Comparar código</span>
+      <select id="diffA" aria-label="Instância A" style="width: 240px"></select>
+      <select id="diffB" aria-label="Instância B" style="width: 240px"></select>
+      <span class="spacer"></span>
+      <label class="check"><input type="checkbox" id="diffOnlyChanged" checked> Só arquivos diferentes</label>
+      <button type="button" class="btn btn-secondary" data-close>Fechar</button>
+    </div>
+    <div class="diff-layout">
+      <nav class="diff-files" id="diffFiles" aria-label="Arquivos"></nav>
+      <div class="diff-view" id="diffView"></div>
+    </div>
+  </div>
+
   <!-- CHECKLIST -->
   <div id="checkModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="checkTitle">
     <div class="modal-bar">
@@ -379,6 +477,7 @@
           <div><button type="button" class="btn btn-secondary" id="cloudGoSettings">Configurar Cloudflare</button></div>
         </div>
         <label class="check"><input type="checkbox" id="shareLogs" disabled> Incluir logs</label>
+        <label class="check" id="shareVotingRow"><input type="checkbox" id="shareVoting"> Permitir votação: quem abre o link escolhe o melhor resultado</label>
         <p class="hint">A página compartilhada é só para visualização. No pacote cego, os arquivos gerados podem ter pistas do modelo, como comentários no código.</p>
       </div>
       <div class="form-foot" style="margin-top: var(--s6)">

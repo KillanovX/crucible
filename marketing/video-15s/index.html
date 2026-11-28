@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>ModelMark 15s</title>
+<link rel="stylesheet" href="../../hyperframes/assets/fonts/fonts.css">
+<style>
+  html, body { margin: 0; background: #0A0A0A; }
+  canvas { display: block; width: 100vw; max-width: 1920px; height: auto; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script src="film.js"></script>
+<script>
+  // Prévia no navegador. O render final chama window.renderAt(t) quadro a quadro.
+  if (!navigator.webdriver) window.filmReady.then(() => {
+    const t0 = performance.now();
+    const loop = (n) => { window.renderAt(((n - t0) / 1000) % 15); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  });
+</script>
+</body>
+</html>

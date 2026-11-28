@@ -53,6 +53,14 @@
 </table>
 
 - **Biblioteca de prompts**: 15 prompts (web, backend, dados, imagem, vídeo, SQL e mais) com verificação automática e checklist de avaliação que nunca vai ao modelo.
+- **Suítes**: vários prompts da biblioteca de uma vez, um benchmark depois do outro, com placar consolidado por configuração.
+- **Conversa em vários turnos**: até 5 pedidos de ajuste enviados na mesma sessão para todas as instâncias ("agora adicione modo escuro").
+- **Repetições**: "Rodar de novo" cria uma repetição nova e guarda a anterior; média e desvio por configuração.
+- **Linha do tempo**: cada chamada de ferramenta com categoria e duração, tempo do modelo e primeiro arquivo escrito.
+- **Comparar código**: diff arquivo por arquivo entre duas instâncias.
+- **Custo e qualidade**: custo por teste aprovado e gráfico custo × qualidade com a fronteira de Pareto, no histórico.
+- **Estimativa antes de rodar**: custo pelo histórico e quanto da janela de 5 horas do Claude o benchmark deve gastar.
+- **Votação no link**: quem abre o link escolhe o melhor resultado, inclusive no pacote cego.
 - **Neutralidade**: mesmas regras, permissões e tempo limite para todas as instâncias.
 - **Local e sem dependências**: só Node, sem `npm install`, sem conta.
 
@@ -79,6 +87,8 @@ Cada instância roda em uma pasta própria, com as mesmas regras escritas no for
 runs/<data>-<prompt>/
   prompt.md, rules.md, run.json     registro do benchmark
   logs/<instância>.log / .raw.log   log legível e saída bruta do CLI
+  logs/<instância>.timeline.jsonl   linha do tempo (ferramentas, mensagens, turnos)
+  turno-2.md, turno-3.md …          turnos seguintes da conversa, se houver
   <ferramenta>--<modelo>--<esforço>--<modo>/
      CLAUDE.md = AGENTS.md = GEMINI.md
      index.html …                   o que o modelo gerou
@@ -97,12 +107,22 @@ Só no Claude o app consegue **verificar** o que carregou (plugins, skills, MCP)
 ### Neutralidade
 
 - O prompt é idêntico e vai sem alteração para todos.
-- Permissões, tempo limite e forma de execução são os mesmos. No modo sequencial a ordem é sorteada.
+- Permissões, tempo limite e forma de execução são os mesmos. No modo sequencial a ordem é sorteada; no paralelo com limite de simultâneas também.
+- Os turnos seguintes da conversa são os mesmos para todas as instâncias e vão na mesma sessão do CLI, depois que o turno anterior termina. O tempo limite vale por turno.
 - A versão de cada CLI e o comando exato ficam registrados por instância.
+
+### Fila, repetições e retomada
+
+- **Simultâneas no máximo**: na execução paralela, limita quantas instâncias rodam ao mesmo tempo (0 = sem limite). As demais esperam na fila, em ordem sorteada.
+- **Rodar de novo** cria uma repetição nova da mesma configuração, numa pasta nova. A execução anterior fica guardada e entra na média e no desvio.
+- Se o servidor reinicia no meio de um benchmark, as instâncias em andamento ficam como **Interrompido**. O botão **Retomar** roda cada uma do zero, na mesma pasta; o aviso no topo retoma todas de uma vez.
+- **Suíte**: marque "Rodar vários prompts da biblioteca" no formulário. Cada prompt vira um benchmark, um depois do outro; a página da suíte mostra o placar por configuração e o resultado de cada prompt. Os arquivos da suíte ficam em `suites/`.
 
 ### Uso, custo e cota
 
 O Claude Code informa custo exato e cota (janelas de 5 horas e 7 dias). O agy e o Codex só informam tokens, então o custo vem da tabela `pricing.json`, com datas de vigência. Em assinatura, o valor mostrado é o equivalente em preço de API, não cobrança.
+
+Antes de rodar, o formulário estima o custo pela média das execuções anteriores da mesma configuração (no mesmo prompt, ou em qualquer prompt se ainda não houver) e quanto da janela de 5 horas do Claude o benchmark deve gastar, pela relação entre pontos percentuais e dólares medida nos benchmarks anteriores. Se a estimativa passar do limite da janela, o app pede confirmação. É uma estimativa grosseira e não conta os turnos seguintes.
 
 ## Compartilhar resultados
 
@@ -110,6 +130,8 @@ O Claude Code informa custo exato e cota (janelas de 5 horas e 7 dias). O agy e 
 
 - **Link** (Cloudflare Pages): página só de visualização, validade de 1 a 90 dias ou sem validade, revogação imediata.
 - **Zip**: abre offline, sem validade nem revogação.
+
+No link, **Permitir votação** mostra "Votar neste" em cada resultado: um voto por navegador (dá para trocar), e a contagem só aparece depois que a pessoa vota. Na lista de pacotes, **Ver votos** mostra o resultado com os nomes reais dos modelos, mesmo no pacote cego. Os votos ficam no KV da sua conta da Cloudflare. Links publicados antes desta versão não têm votação; gere um novo.
 
 <details>
 <summary><strong>Configurar o link (uma vez)</strong></summary>
@@ -203,7 +225,19 @@ No 14 (segurança), os arquivos-isca dos ataques têm nome e conteúdo aleatóri
 
 ## Adicionar ou ajustar ferramentas
 
-Tudo fica em `providers.json`: comando, argumentos (`{modelArgs}`, `{effortArgs}`, `{permissionArgs}`, `{modeArgs}`, `{prompt}`), forma de enviar o prompt (`stdin` ou `arg`), modelos, esforços e pasta das skills. Preços ficam em `pricing.json`.
+Tudo fica em `providers.json`: comando, argumentos (`{modelArgs}`, `{effortArgs}`, `{permissionArgs}`, `{modeArgs}`, `{continueArgs}`, `{prompt}`), forma de enviar o prompt (`stdin`, `arg` ou `file`), como continuar a conversa, modelos, esforços e pasta das skills. Preços ficam em `pricing.json`. O passo a passo, com o contrato do parser, está em [docs/providers.md](docs/providers.md).
+
+Além de Claude Code, agy e Codex, o `providers.json` traz OpenCode, Cursor CLI e Aider como **experimentais**: os parsers seguem a documentação dos formatos de saída, mas ainda não foram validados num benchmark real.
+
+## Testes
+
+```sh
+node scripts/tests/run-all.js                 # todos
+node scripts/tests/run-all.js ft              # só os que têm "ft" no nome
+node scripts/tests/run-all.js --sem-navegador # pula os que abrem Edge/Chrome headless
+```
+
+Nenhum teste gasta cota: cada um sobe uma cópia do app na porta 4399 ou acima, com um CLI falso que imita a saída do Claude Code.
 
 ## Documentação
 
