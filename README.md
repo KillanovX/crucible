@@ -1,5 +1,5 @@
 <div align="center">
-  <h1><sub><img src="public/logo.svg" alt="" width="36" height="36" /></sub> Crucible</h1>
+  <img src="public/logo.svg" alt="Crucible" width="96" height="96" />
   <h3>Mesmo prompt, vários modelos, lado a lado.</h3>
   <p>Benchmark local para Claude Code, Antigravity (<code>agy</code>) e Codex, com preview, tokens, custo e cota.</p>
   <p>
