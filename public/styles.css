@@ -113,6 +113,8 @@
 
 /* ---------- base ---------- */
 html, body { margin: 0; height: 100%; }
+:where(body, body *) { caret-color: transparent; }
+input, textarea, [contenteditable="true"] { caret-color: auto; }
 body {
   display: flex; gap: var(--gap); padding: var(--s4); height: 100vh; overflow: hidden;
   background: var(--bg); color: var(--text);
@@ -146,11 +148,11 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
   border: 1px solid var(--surface-border); box-shadow: var(--surface-shadow);
 }
 .brand {
-  display: inline-flex; align-items: center; gap: var(--s2); height: 40px; padding: 0 var(--s4);
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); height: 42px; padding: 0 var(--s4);
   border-radius: var(--r-pill); background: var(--field); align-self: flex-start;
-  font-size: var(--body-size); line-height: var(--body-lh); font-weight: 600;
+  font-size: var(--body-size); line-height: 1; font-weight: 600;
 }
-.brand-mark { width: 18px; height: 18px; flex-shrink: 0; fill: var(--text); }
+.brand-mark { width: 15px; height: 12px; flex-shrink: 0; fill: var(--text); display: block; transform: translateY(-1px); }
 .nav { display: flex; flex-direction: column; gap: var(--s1); }
 .nav a {
   display: flex; align-items: center; gap: var(--s3); height: var(--nav-h); padding: 0 var(--s4);
