@@ -148,8 +148,8 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
   border: 1px solid var(--surface-border); box-shadow: var(--surface-shadow);
 }
 .brand {
-  display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); height: 42px; padding: 0 var(--s4);
-  border-radius: var(--r-pill); background: var(--field); align-self: flex-start;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); height: 42px; min-height: 42px; flex-shrink: 0; padding: 0 var(--s4);
+  border-radius: var(--r-pill); background: var(--field); border: 1px solid transparent; align-self: flex-start;
   font-size: var(--body-size); line-height: 1; font-weight: 600;
 }
 .brand-mark { width: 15px; height: 12px; flex-shrink: 0; fill: var(--text); display: block; transform: translateY(-1px); }
