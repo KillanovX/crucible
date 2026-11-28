@@ -1,13 +1,26 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Crucible — Benchmark local para Claude Code, agy, Codex e OpenCode</title>
-  <meta name="description" content="Rode o mesmo prompt em Claude Code, Antigravity (agy), Codex CLI e OpenCode lado a lado. Meça tokens, custo, cota de 5 horas, testes automáticos e avalie às cegas na sua máquina.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" id="themeColorMeta" content="#09090B">
+  <title>Crucible — Local benchmark for Claude Code, agy, Codex, and OpenCode</title>
+  <meta name="description" content="Every model wins its own chart. Run the same prompt across Claude Code, Antigravity (agy), Codex CLI, and OpenCode on your machine — with automated tests, real cost, 5-hour quota impact, and blind review.">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="icon" href="../favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+  <script>
+    (function () {
+      try {
+        var r = document.documentElement;
+        var s = localStorage.getItem('mm.theme');
+        if (s === 'dark' || s === 'light') r.setAttribute('data-theme', s);
+        var dark = s ? s === 'dark' : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        var m = document.getElementById('themeColorMeta');
+        if (m) m.setAttribute('content', dark ? '#09090B' : '#F3F3F5');
+      } catch (e) {}
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -17,122 +30,114 @@
   <header class="topbar-wrap">
     <div class="topbar">
       <a href="#topo" class="brand">
-        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M8.5 4h10.5l-6.5 24H2z"/><path d="M21 12h10l-4.3 16H16.7z"/></svg>
+        <svg class="brand-mark" viewBox="2 4 29 24" aria-hidden="true"><path d="M8.5 4h10.5l-6.5 24H2z"/><path d="M21 12h10l-4.3 16H16.7z"/></svg>
         <span>Crucible</span>
       </a>
 
-      <nav class="topnav" aria-label="Seções da página">
-        <a href="#problema">Por que comparar</a>
-        <a href="#como-funciona">Como funciona</a>
-        <a href="#para-quem">Para quem é</a>
-        <a href="#prova">Caso prático</a>
-        <a href="#faq">Dúvidas</a>
+      <nav class="topnav" data-i18n-aria="nav.aria" aria-label="Page sections">
+        <a href="#teoria-vs-pratica" data-i18n="nav.theory">Theory vs. reality</a>
+        <a href="#decisao" data-i18n="nav.decision">Worth switching?</a>
+        <a href="#como-funciona" data-i18n="nav.how">How it works</a>
+        <a href="#agentes" data-i18n="nav.agents">Agents</a>
+        <a href="#faq" data-i18n="nav.faq">FAQ</a>
       </nav>
 
       <div class="topbar-actions">
-        <button type="button" id="themeToggle" class="btn btn-secondary btn-icon" aria-label="Alternar tema">
+        <div class="seg seg-compact" id="langSeg" role="group" data-i18n-aria="lang.aria" aria-label="Switch language">
+          <button type="button" data-lang="en" aria-pressed="true">EN</button>
+          <button type="button" data-lang="pt" aria-pressed="false">PT</button>
+        </div>
+        <button type="button" id="themeToggle" class="btn btn-secondary btn-icon" aria-label="Switch to light theme" title="Light theme">
           <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.5 5.5 0 1 0 7 7z"/></svg>
         </button>
-        <a href="#comecar" class="btn btn-primary">Rodar em 30s</a>
+        <a href="#comecar" class="btn btn-primary topbar-cta" data-i18n="nav.cta">Run locally</a>
       </div>
     </div>
   </header>
 
   <main id="topo" class="wrap lp-main">
-    <!-- 1. HERO: teste dos 5s, coreografia em camadas e janela interativa do produto -->
+    <!-- 1. HERO -->
     <section class="hero" aria-labelledby="heroTitle">
       <div class="hero-top">
-        <p class="hero-kicker">Benchmark local para engenheiros e tech leads · sem conta e sem dependências</p>
-        <h1 id="heroTitle" class="hero-title">Teste Claude Code, agy e Codex no mesmo prompt</h1>
-        <p class="hero-sub">
-          Pare de escolher modelo de código por ranking público ou achismo. Rode várias instâncias em paralelo na sua máquina, meça tokens, custo, testes automáticos e cota de 5 horas e decida em avaliação às cegas.
-        </p>
+        <p class="hero-kicker" data-i18n="hero.kicker">Local benchmark for agent CLIs · Node 18+ · 0 dependencies</p>
+        <h1 id="heroTitle" class="hero-title">Every model wins its own chart. Test it on your code.</h1>
+        <p class="hero-sub" data-i18n="hero.sub">Every model release drops fifteen synthetic charts and a per-token price table. Crucible puts the new model side by side with your current stack — same prompt, blind review, automated tests, cost per passing check, and 5-hour quota impact.</p>
 
         <div class="hero-cta-group">
           <div class="hero-cta-row">
-            <a href="#comecar" class="btn btn-primary">Rodar localmente em 30s</a>
-            <a href="#problema" class="btn btn-text">Ver o que muda</a>
+            <a href="#comecar" class="btn btn-primary" data-i18n="hero.ctaPrimary">Run locally in 30s</a>
+            <a href="#teoria-vs-pratica" class="btn btn-text" data-i18n="hero.ctaSecondary">Why blog charts mislead</a>
           </div>
-          <p class="click-trigger">Node 18+ · 0 dependências externas · código e logs ficam só no seu disco</p>
+          <p class="click-trigger" data-i18n="hero.trust">No account · no npm install · code and logs stay on your disk</p>
         </div>
 
-        <div class="proof-strip" aria-label="Números do produto">
-          <span class="proof-item"><span class="num">4</span> CLIs nativos</span>
-          <span class="proof-item"><span class="num">0</span> dependências npm</span>
-          <span class="proof-item"><span class="num">15</span> prompts com gabarito</span>
-          <span class="proof-item"><span class="num">100%</span> execução local</span>
+        <div class="proof-strip" data-i18n-aria="proof.aria" aria-label="Product facts">
+          <span class="proof-item"><span class="num">4</span> <span data-i18n="proof.clis">supported CLIs</span></span>
+          <span class="proof-item"><span class="num">0</span> <span data-i18n="proof.deps">npm dependencies</span></span>
+          <span class="proof-item"><span class="num">15</span> <span data-i18n="proof.prompts">graded prompts</span></span>
+          <span class="proof-item"><span class="num">100%</span> <span data-i18n="proof.local">local execution</span></span>
         </div>
       </div>
 
-      <!-- Janela realista do Crucible com sidebar flutuante, palco interativo e micro-dock -->
-      <section class="app-window" aria-label="Demonstração interativa do Crucible">
-        <aside class="win-sidebar" aria-hidden="true">
-          <div class="brand">
-            <svg class="brand-mark" viewBox="0 0 32 32"><path d="M8.5 4h10.5l-6.5 24H2z"/><path d="M21 12h10l-4.3 16H16.7z"/></svg>
+      <!-- Interactive Crucible simulator window -->
+      <section class="app-window" data-i18n-aria="sim.windowAria" aria-label="Interactive Crucible preview">
+        <aside class="win-sidebar">
+          <div class="brand" aria-hidden="true">
+            <svg class="brand-mark" viewBox="2 4 29 24"><path d="M8.5 4h10.5l-6.5 24H2z"/><path d="M21 12h10l-4.3 16H16.7z"/></svg>
             <span>Crucible</span>
           </div>
 
-          <div class="win-nav">
-            <span class="win-nav-item"><svg class="ico" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>Novo benchmark</span>
-            <span class="win-nav-item is-active"><svg class="ico" viewBox="0 0 16 16"><path d="M2.5 13V3M6 13V7M9.5 13V5M13 13V9"/></svg>Execução atual</span>
-            <span class="win-nav-item"><svg class="ico" viewBox="0 0 16 16"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"/><circle cx="10" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/></svg>Configurações</span>
+          <div class="win-nav" aria-hidden="true">
+            <span class="win-nav-item"><svg class="ico" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg><span data-i18n="sim.navNew">New benchmark</span></span>
+            <span class="win-nav-item is-active"><svg class="ico" viewBox="0 0 16 16"><path d="M2.5 13V3M6 13V7M9.5 13V5M13 13V9"/></svg><span data-i18n="sim.navCurrent">Current run</span></span>
+            <span class="win-nav-item"><svg class="ico" viewBox="0 0 16 16"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"/><circle cx="10" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/></svg><span data-i18n="sim.navSettings">Settings</span></span>
           </div>
 
           <div class="win-section">
-            <div class="win-label">Benchmarks</div>
-            <div class="win-history">
-              <div class="win-hist-item is-active">
-                <span class="win-hist-title">06 · API de tarefas</span>
-                <span class="win-hist-meta num">3 inst · 16/16</span>
-              </div>
-              <div class="win-hist-item">
-                <span class="win-hist-title">14 · Segurança: 5 falhas</span>
-                <span class="win-hist-meta num">4 inst · $1,14</span>
-              </div>
-              <div class="win-hist-item">
-                <span class="win-hist-title">04 · Dashboard de receita</span>
-                <span class="win-hist-meta num">3 inst · 4m12s</span>
-              </div>
-            </div>
+            <div class="win-label" data-i18n="sim.benchmarksLabel">Benchmarks</div>
+            <div id="demoHistory" class="win-history" role="tablist"></div>
           </div>
 
           <div class="win-foot">
             <div class="ring-item" tabindex="0">
-              <svg class="ring" viewBox="0 0 44 44">
+              <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
                 <circle class="t" cx="22" cy="22" r="17"/>
                 <circle class="a" cx="22" cy="22" r="17" stroke-dasharray="43.8 106.8" transform="rotate(-90 22 22)"/>
               </svg>
-              <span class="ring-icon num" style="font-size:10px;font-weight:500;">41%</span>
+              <span class="ring-icon num">41%</span>
               <div class="ring-pop">
-                <div class="rp-head"><span>Cota Claude</span><span class="num">41%</span></div>
+                <div class="rp-head"><span data-i18n="sim.quotaHead">Claude quota</span><span class="num">41%</span></div>
                 <div class="rp-row">
-                  <div class="rp-row-top"><span>Janela 5 horas</span><span class="num">34 &gt; 41%</span></div>
-                  <div class="rp-bar"><i style="width:41%"></i></div>
+                  <div class="rp-row-top"><span data-i18n="sim.quota5h">5-hour window</span><span class="num">34 &gt; 41%</span></div>
+                  <div class="rp-bar"><i style="transform:scaleX(0.41)"></i></div>
                 </div>
                 <div class="rp-row">
-                  <div class="rp-row-top"><span>Janela 7 dias</span><span class="num">18 &gt; 19%</span></div>
-                  <div class="rp-bar"><i style="width:19%"></i></div>
+                  <div class="rp-row-top"><span data-i18n="sim.quota7d">7-day window</span><span class="num">18 &gt; 19%</span></div>
+                  <div class="rp-bar"><i style="transform:scaleX(0.19)"></i></div>
                 </div>
               </div>
             </div>
-            <span class="t-caption c3">Cota 5h ao vivo</span>
+            <span class="t-caption c3" data-i18n="sim.quotaLive">5h quota live</span>
           </div>
         </aside>
 
         <div class="win-stage">
           <div class="stage-bar">
             <div class="stage-title">
-              <h2 class="t-h2">Exemplo real da tela de execução</h2>
-              <span id="demoSummary" class="t-small c3">Prompt 06 · API de tarefas · 16 testes HTTP automáticos</span>
+              <h2 class="t-h2" data-i18n="sim.stageTitle">Live run view</h2>
+              <span id="demoSummary" class="t-small c3">Prompt 06 · Tasks API · 16 automated HTTP tests</span>
             </div>
             <div class="stage-controls">
               <label class="check-toggle">
                 <input type="checkbox" id="demoBlind" class="switch">
-                <span>Avaliação às cegas</span>
+                <span data-i18n="sim.blindLabel">Blind review</span>
               </label>
-              <div class="seg" id="demoSeg" role="group" aria-label="Alternar visualização do exemplo">
-                <button type="button" data-view="cards" aria-pressed="true">Cards</button>
-                <button type="button" data-view="table" aria-pressed="false">Tabela</button>
+              <div class="seg-scroll">
+                <div class="seg" id="demoSeg" role="group" data-i18n-aria="sim.viewGroupAria" aria-label="Switch run view">
+                  <button type="button" data-view="cards" aria-pressed="true" data-i18n="sim.viewCards">Cards</button>
+                  <button type="button" data-view="table" aria-pressed="false" data-i18n="sim.viewTable">Table</button>
+                  <button type="button" data-view="pareto" aria-pressed="false" data-i18n="sim.viewPareto">Pareto</button>
+                </div>
               </div>
             </div>
           </div>
@@ -144,28 +149,48 @@
               <table>
                 <thead>
                   <tr>
-                    <th>Instância</th>
-                    <th>Configuração</th>
-                    <th>Isolamento</th>
-                    <th class="r">Tempo</th>
-                    <th class="r">Entrada / saída</th>
-                    <th class="r">Custo</th>
-                    <th class="r">Testes</th>
+                    <th data-i18n="sim.colInstance">Instance</th>
+                    <th data-i18n="sim.colConfig">Setup</th>
+                    <th data-i18n="sim.colIsolation">Isolation</th>
+                    <th class="r" aria-sort="none">
+                      <button type="button" class="th-sort" data-sort="timeSec">
+                        <span data-i18n="sim.colTime">Time</span>
+                        <svg class="ico sort-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
+                      </button>
+                    </th>
+                    <th class="r" data-i18n="sim.colTokens">In / out</th>
+                    <th class="r" aria-sort="none">
+                      <button type="button" class="th-sort" data-sort="costNum">
+                        <span data-i18n="sim.colCost">Cost</span>
+                        <svg class="ico sort-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
+                      </button>
+                    </th>
+                    <th class="r" aria-sort="none">
+                      <button type="button" class="th-sort" data-sort="passed">
+                        <span data-i18n="sim.colTests">Tests</span>
+                        <svg class="ico sort-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
+                      </button>
+                    </th>
                   </tr>
                 </thead>
                 <tbody id="demoTableBody"></tbody>
               </table>
             </div>
+
+            <div id="demoParetoWrap" class="panel mini-pareto-wrap hidden">
+              <div id="demoParetoChart" class="pareto-chart"></div>
+              <p id="demoParetoNote" class="t-caption c3" data-i18n="sim.paretoMiniFootnote">Upper-left is better: more passing tests for less cost.</p>
+            </div>
           </div>
 
-          <div id="winDock" class="win-dock" role="toolbar" aria-label="Atalhos da demonstração">
-            <button type="button" id="dockBlindBtn" class="round" data-tip="Avaliação às cegas" aria-label="Alternar avaliação às cegas">
+          <div id="winDock" class="win-dock" role="toolbar" data-i18n-aria="sim.dockAria" aria-label="Simulator shortcuts">
+            <button type="button" id="dockBlindBtn" class="round" data-i18n-tip="sim.dockBlindTip" data-tip="Blind review (B)" data-i18n-aria="sim.dockBlindTip" aria-label="Blind review (B)">
               <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8s2.4-4 6-4 6 4 6 4-2.4 4-6 4-6-4-6-4z"/><circle cx="8" cy="8" r="1.5"/></svg>
             </button>
-            <button type="button" id="dockViewBtn" class="round" data-tip="Trocar Cards / Tabela" aria-label="Alternar entre cards e tabela">
+            <button type="button" id="dockViewBtn" class="round" data-i18n-tip="sim.dockViewTip" data-tip="Switch Cards / Table / Pareto (1 2 3)" data-i18n-aria="sim.dockViewTip" aria-label="Switch Cards / Table / Pareto (1 2 3)">
               <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3" width="4.5" height="10" rx="1"/><rect x="9" y="3" width="4.5" height="10" rx="1"/></svg>
             </button>
-            <button type="button" id="dockCopyBtn" class="round" data-tip="Copiar comandos de início" aria-label="Copiar comandos de instalação">
+            <button type="button" id="dockCopyBtn" class="round" data-i18n-tip="sim.dockCopyTip" data-tip="Copy setup commands" data-i18n-aria="sim.dockCopyTip" aria-label="Copy setup commands">
               <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11"/></svg>
             </button>
           </div>
@@ -173,78 +198,110 @@
       </section>
     </section>
 
-    <!-- 2. O PROBLEMA: custo de decidir no escuro + comparativo honesto -->
-    <section id="problema" class="section reveal" aria-labelledby="problemaTitle">
+    <!-- 2. THEORY VS. REALITY -->
+    <section id="teoria-vs-pratica" class="section" aria-labelledby="theoryTitle">
       <div class="section-intro">
-        <h2 id="problemaTitle" class="t-h1">Por que testar em abas soltas engana sua escolha</h2>
-        <p>Quando você testa um modelo por vez manualmente, três variáveis invisíveis distorcem o resultado e desperdiçam a cota da assinatura.</p>
+        <h2 id="theoryTitle" class="t-h1" data-i18n="theory.title">What the launch post shows vs. what you actually need to decide</h2>
+        <p data-i18n="theory.sub">Release blogs are built to show theoretical ceilings. None of them tell you if the model survives your repo, your rules, or your 5-hour quota.</p>
       </div>
 
-      <div class="grid3">
-        <article class="panel card-stack">
-          <h3 class="t-h2">Viés de marca na avaliação</h3>
-          <p>Ao saber que uma saída veio do Opus ou do Codex antes de testar, você perdoa falhas ou procura defeitos por hábito. O modo às cegas embaralha as instâncias em Modelo A, B e C até você fechar a nota.</p>
-          <span class="card-meta">Sem viés: só o resultado e os testes aparecem primeiro</span>
+      <div class="grid2 theory-grid">
+        <article class="panel theory-panel theory-left">
+          <div class="panel-head">
+            <h3 class="t-h2" data-i18n="theory.leftHead">What a release post gives you</h3>
+            <span class="t-caption c3" data-i18n="theory.leftTag">Synthetic charts</span>
+          </div>
+          <ul class="theory-list">
+            <li class="theory-row">
+              <span class="num theory-metric" data-i18n="theory.left1Metric">Terminal-Bench 65.2%</span>
+              <p class="theory-desc" data-i18n="theory.left1Desc">Lab tasks nobody on your team writes, on prompts you cannot inspect.</p>
+            </li>
+            <li class="theory-row">
+              <span class="num theory-metric" data-i18n="theory.left2Metric">Vals Index 70.9%</span>
+              <p class="theory-desc" data-i18n="theory.left2Desc">A single headline percentage hides whether it choked on edge cases, types, or broken migrations.</p>
+            </li>
+            <li class="theory-row">
+              <span class="num theory-metric" data-i18n="theory.left3Metric">$3 / 1M tokens</span>
+              <p class="theory-desc" data-i18n="theory.left3Desc">Sticker price says nothing about tool loops, cache misses, or how many retry turns it burns.</p>
+            </li>
+            <li class="theory-row">
+              <span class="num theory-metric" data-i18n="theory.left4Metric">SWE-sweep 12.8% to 39.0%</span>
+              <p class="theory-desc" data-i18n="theory.left4Desc">Same model, 3x swing just by swapping the harness. You never run a model in a vacuum.</p>
+            </li>
+          </ul>
         </article>
 
-        <article class="panel card-stack">
-          <h3 class="t-h2">Contexto global vazando no teste</h3>
-          <p>Seu CLAUDE.md, skills globais e MCPs instalados mudam o comportamento do modelo sem você perceber. No Crucible cada instância roda em pasta própria, com as mesmas regras e registro explícito de vazamentos.</p>
-          <span class="card-meta">Mesmas regras: CLAUDE.md, AGENTS.md e GEMINI.md idênticos</span>
-        </article>
-
-        <article class="panel card-stack">
-          <h3 class="t-h2">Custo e cota de 5 horas sem registro</h3>
-          <p>Alternar terminais não mostra quantos tokens de cache, entrada e saída cada tentativa consumiu. O app lê o custo exato no Claude, estima agy e Codex pela tabela datada e grava a cota usada na janela de 5h e 7 dias.</p>
-          <span class="card-meta">Transparência: custo equivalente em API mesmo em assinatura</span>
+        <article class="panel theory-panel theory-right">
+          <div class="panel-head">
+            <h3 class="t-h2" data-i18n="theory.rightHead">What you need to know on Monday</h3>
+            <span class="t-caption text-success" data-i18n="theory.rightTag">Measured on your machine</span>
+          </div>
+          <ul class="theory-list">
+            <li class="theory-row">
+              <span class="strong-text" data-i18n="theory.right1Title">Does it pass my tests?</span>
+              <p class="theory-desc" data-i18n="theory.right1Desc">Run the same prompt in parallel, each in its own folder, graded by hidden checks the model never sees.</p>
+            </li>
+            <li class="theory-row">
+              <span class="strong-text" data-i18n="theory.right2Title">Model gain or harness gain?</span>
+              <p class="theory-desc" data-i18n="theory.right2Desc">Hold rules, permissions, and skills constant so you know what came from the model vs. your setup.</p>
+            </li>
+            <li class="theory-row">
+              <span class="strong-text" data-i18n="theory.right3Title">What did one working fix actually cost?</span>
+              <p class="theory-desc" data-i18n="theory.right3Desc">Exact cost on Claude Code, dated pricing.json estimate on agy, Codex, and OpenCode — plus cost per passing check.</p>
+            </li>
+            <li class="theory-row">
+              <span class="strong-text" data-i18n="theory.right4Title">How hard does it hit my 5h quota?</span>
+              <p class="theory-desc" data-i18n="theory.right4Desc">Crucible reads Claude 5h and 7d quota before and after the run. No guessing when you will hit the cap.</p>
+            </li>
+          </ul>
         </article>
       </div>
 
       <div class="panel">
         <div class="panel-head">
-          <h3 class="t-h2">Como o Crucible se compara às alternativas atuais</h3>
-          <span class="t-small c3">Critérios objetivos de uso diário</span>
+          <h3 class="t-h2" data-i18n="compare.title">How Crucible stacks up against what you do today</h3>
+          <span class="t-small c3" data-i18n="compare.sub">Practical day-to-day criteria</span>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Critério</th>
-                <th>Terminais manuais</th>
-                <th>Rankings públicos</th>
-                <th>Crucible</th>
+                <th data-i18n="compare.colCriteria">What matters</th>
+                <th data-i18n="compare.colManual">Juggling terminals</th>
+                <th data-i18n="compare.colBlogs">Launch posts &amp; leaderboards</th>
+                <th data-i18n="compare.colCrucible">Crucible</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td class="strong">Mesmo prompt e mesmas regras em paralelo</td>
-                <td class="c2">Cópia manual sujeita a erro</td>
-                <td class="c2">Prompts sintéticos genéricos</td>
-                <td class="text-success">Automático em pastas isoladas</td>
+                <td class="strong" data-i18n="compare.r1.label">Same prompt and rules in parallel</td>
+                <td class="c2" data-i18n="compare.r1.manual">Manual copy-paste, easy to drift</td>
+                <td class="c2" data-i18n="compare.r1.blogs">Generic synthetic prompts</td>
+                <td class="text-success" data-i18n="compare.r1.crucible">Automatic in isolated folders</td>
               </tr>
               <tr>
-                <td class="strong">Avaliação às cegas no seu próprio código</td>
-                <td class="c2">Impossível sem script próprio</td>
-                <td class="c2">Só em chats curtos públicos</td>
-                <td class="text-success">Switch nativo com ordem sorteada</td>
+                <td class="strong" data-i18n="compare.r2.label">Blind review on your own code</td>
+                <td class="c2" data-i18n="compare.r2.manual">Impossible without custom scripts</td>
+                <td class="c2" data-i18n="compare.r2.blogs">Short public chats only</td>
+                <td class="text-success" data-i18n="compare.r2.crucible">Built-in toggle with shuffled order</td>
               </tr>
               <tr>
-                <td class="strong">Medição de tokens, custo e cota de 5h</td>
-                <td class="c2">Dispersa nos logs de cada CLI</td>
-                <td class="c2">Não mede seu uso real</td>
-                <td class="text-success">Tabela unificada por instância</td>
+                <td class="strong" data-i18n="compare.r3.label">Tokens, cost, and 5h quota tracking</td>
+                <td class="c2" data-i18n="compare.r3.manual">Scattered across CLI logs</td>
+                <td class="c2" data-i18n="compare.r3.blogs">Raw $/1M token tables only</td>
+                <td class="text-success" data-i18n="compare.r3.crucible">Unified table per instance</td>
               </tr>
               <tr>
-                <td class="strong">Verificação automática com suíte oculta</td>
-                <td class="c2">Rodada manualmente por pasta</td>
-                <td class="c2">Sem acesso ao seu projeto</td>
-                <td class="text-success">verify.js isolado ao fim de cada run</td>
+                <td class="strong" data-i18n="compare.r4.label">Hidden automated test suite</td>
+                <td class="c2" data-i18n="compare.r4.manual">Run by hand folder by folder</td>
+                <td class="c2" data-i18n="compare.r4.blogs">No access to your repo</td>
+                <td class="text-success" data-i18n="compare.r4.crucible">verify.js runs outside the workspace</td>
               </tr>
               <tr>
-                <td class="strong">Privacidade do código e dos prompts</td>
-                <td class="c2">Local</td>
-                <td class="c2">Prompts enviados a terceiros</td>
-                <td class="text-success">100% local até você publicar um link</td>
+                <td class="strong" data-i18n="compare.r5.label">Code and prompt privacy</td>
+                <td class="c2" data-i18n="compare.r5.manual">Local</td>
+                <td class="c2" data-i18n="compare.r5.blogs">Sent to third-party platforms</td>
+                <td class="text-success" data-i18n="compare.r5.crucible">100% local until you publish a link</td>
               </tr>
             </tbody>
           </table>
@@ -252,92 +309,188 @@
       </div>
     </section>
 
-    <!-- 3. COMO FUNCIONA: Bento assimetrico com artefatos reais + seletor de modos -->
-    <section id="como-funciona" class="section reveal" aria-labelledby="comoTitle">
+    <!-- 3. DECISION / PARETO FRONTIER + SKILLS PRACTICAL CASE -->
+    <section id="decisao" class="section" aria-labelledby="decisaoTitle">
       <div class="section-intro">
-        <h2 id="comoTitle" class="t-h1">Do prompt à decisão com rastreabilidade completa</h2>
-        <p>Cada execução cria uma pasta própria com versão exata do CLI, comando rodado, logs legível e bruto, arquivos gerados e resultado dos verificadores.</p>
+        <h2 id="decisaoTitle" class="t-h1" data-i18n="pareto.title">Worth the upgrade? Check the Pareto frontier.</h2>
+        <p data-i18n="pareto.sub">Paying more for a model only makes sense when it sits on the frontier for your actual workload. Switch the goal below to see which setup wins and which ones lose on both axes.</p>
+      </div>
+
+      <div class="panel pareto-panel">
+        <div class="mode-head">
+          <h3 class="t-h2" data-i18n="pareto.panelTitle">Stack tradeoff · 3-run average across 15 prompts</h3>
+          <div class="seg-scroll">
+            <div class="seg" id="paretoSeg" role="group" data-i18n-aria="pareto.segAria" aria-label="Optimization goal">
+              <button type="button" data-goal="quality" aria-pressed="true" data-i18n="pareto.goalQuality">Tests vs. Cost</button>
+              <button type="button" data-goal="costPerTest" aria-pressed="false" data-i18n="pareto.goalCostPerTest">Cost per passed test</button>
+              <button type="button" data-goal="speed" aria-pressed="false" data-i18n="pareto.goalSpeed">Tests vs. Speed</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="paretoChart" class="pareto-chart pareto-chart-lg"></div>
+
+        <div class="pareto-legend">
+          <span>
+            <svg viewBox="0 0 12 12" aria-hidden="true"><circle class="front" cx="6" cy="6" r="4.5"/></svg>
+            <span data-i18n="pareto.legendFrontier">Pareto frontier (worth considering)</span>
+          </span>
+          <span>
+            <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.5"/></svg>
+            <span data-i18n="pareto.legendDominated">Dominated (worse on both axes)</span>
+          </span>
+        </div>
+
+        <p id="paretoVerdict" class="pareto-verdict">Gemini 4 Neon hits 96% pass rate at ~$0.16; Opus 5.5 closes 100% at $0.31 (+7 pp on your 5h Claude quota). GPT-5 Codex is dominated on this set.</p>
+      </div>
+
+      <div class="panel card-stack skills-case">
+        <div class="skills-case-intro">
+          <h3 class="t-h2" data-i18n="skillsCase.title">Practical check: is that skill paying for its tokens?</h3>
+          <p data-i18n="skillsCase.sub">Hit Vary modes to clone the same setup across Pure model, With skills, and Full setup. One run tells you if the extra skill boosted pass rate or just inflated context.</p>
+        </div>
+
+        <div class="panel-head skills-case-meta">
+          <span class="t-small strong-text" data-i18n="skillsCase.head">Illustrative run · Pure model vs. With skills (Prompt 06)</span>
+          <span class="t-caption c3" data-i18n="skillsCase.meta">Same model, same effort, parallel run</span>
+        </div>
+
+        <div class="delta-row">
+          <div class="delta-card">
+            <span class="t-caption c3" data-i18n="skillsCase.d1Label">HTTP tests passing</span>
+            <span class="val" data-i18n="skillsCase.d1Val">12/16 &gt; 16/16</span>
+            <span class="t-small text-success" data-i18n="skillsCase.d1Sub">+4 passing checks</span>
+          </div>
+          <div class="delta-card">
+            <span class="t-caption c3" data-i18n="skillsCase.d2Label">Total input tokens</span>
+            <span class="val" data-i18n="skillsCase.d2Val">42.4k &gt; 64.2k</span>
+            <span class="t-small c2" data-i18n="skillsCase.d2Sub">+21.8k tokens from skill context</span>
+          </div>
+          <div class="delta-card">
+            <span class="t-caption c3" data-i18n="skillsCase.d3Label">API-equivalent cost</span>
+            <span class="val" data-i18n="skillsCase.d3Val">$0.31 &gt; $0.48</span>
+            <span class="t-small c2" data-i18n="skillsCase.d3Sub">+$0.17 to fix 4 failures</span>
+          </div>
+        </div>
+
+        <p class="t-small c2" data-i18n="skillsCase.body">When a skill does not improve pass rate, you spot the extra token bill right away and trim dead weight. When it works, the full run stays in history so you can re-check after the next model release.</p>
+
+        <div class="section-foot">
+          <span class="click-trigger" data-i18n="skillsCase.footNote">Everything saved in runs/ with run.json, raw logs, and searchable history</span>
+          <a href="#comecar" class="btn btn-primary" data-i18n="skillsCase.footCta">Test in my setup</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. HOW IT WORKS: BENTO GRID + ISOLATION MODES -->
+    <section id="como-funciona" class="section" aria-labelledby="comoTitle">
+      <div class="section-intro">
+        <h2 id="comoTitle" class="t-h1" data-i18n="how.title">From prompt to decision, with full receipts</h2>
+        <p data-i18n="how.sub">Every run gets its own folder with exact CLI version, executed command, readable and raw logs, generated files, and verifier output.</p>
       </div>
 
       <div class="bento-grid">
         <article class="panel bento-card bento-7">
           <div class="bento-copy">
-            <h3 class="t-h2">Neutralidade e detecção de vazamento</h3>
-            <p>Mesmas regras, permissões e tempo limite para todas as instâncias. Na execução sequencial, a ordem é sorteada. No Claude Code o app lê a sessão e confirma se algum plugin ou MCP externo carregou.</p>
+            <h3 class="t-h2" data-i18n="bento.iso.title">Neutrality and leak detection</h3>
+            <p data-i18n="bento.iso.body">Same rules, permissions, and timeouts across every instance. Sequential runs shuffle order automatically. On Claude Code, Crucible inspects the session and flags if any external plugin or MCP snuck in.</p>
           </div>
-          <div class="artifact" aria-label="Exemplo de verificação de isolamento">
+          <div class="artifact">
             <div class="artifact-row">
               <div>
-                <div class="strong-text">Claude Code · Só o modelo</div>
+                <div class="strong-text" data-i18n="bento.iso.row1Title">Claude Code · Pure model</div>
                 <div class="t-caption c3"><code>--setting-sources project --strict-mcp-config</code></div>
               </div>
-              <span class="text-success t-small">Garantido · 0 vazamentos</span>
+              <span class="text-success t-small" data-i18n="bento.iso.row1Status">Verified · 0 leaks</span>
             </div>
             <div class="artifact-row">
               <div>
-                <div class="strong-text">Antigravity (agy) · Só o modelo</div>
-                <div class="t-caption c3">Sem flag para desligar contexto global</div>
+                <div class="strong-text" data-i18n="bento.iso.row2Title">Antigravity (agy) · Pure model</div>
+                <div class="t-caption c3" data-i18n="bento.iso.row2Sub">No CLI flag to block global context</div>
               </div>
-              <span class="text-warning t-small">Parcial · ~/.gemini acessível</span>
+              <span class="text-warning t-small" data-i18n="bento.iso.row2Status">Partial · ~/.gemini accessible</span>
             </div>
           </div>
         </article>
 
         <article class="panel bento-card bento-5">
           <div class="bento-copy">
-            <h3 class="t-h2">Impacto na cota de 5h antes e depois</h3>
-            <p>O Claude informa a variação real nas janelas de 5 horas e 7 dias. Nos outros CLIs, o custo vem da tabela datada em <code>pricing.json</code>.</p>
+            <h3 class="t-h2" data-i18n="bento.quota.title">5-hour quota impact, before and after</h3>
+            <p data-i18n="bento.quota.body">Claude Code reports real 5-hour and 7-day window deltas. On agy, Codex, and OpenCode, Crucible estimates API-equivalent cost from dated pricing.json — never faking quota data the CLI does not expose.</p>
           </div>
-          <div class="artifact" aria-label="Exemplo de variação de cota">
+          <div class="artifact">
             <div class="artifact-row">
-              <span class="t-small c2">Janela de 5 horas</span>
-              <span class="num t-small">34 &gt; 41% (+7 pp)</span>
+              <span class="t-small c2" data-i18n="bento.quota.label">5-hour window</span>
+              <span class="num t-small" data-i18n="bento.quota.delta">34 &gt; 41% (+7 pp)</span>
             </div>
             <div class="quota-bar" aria-hidden="true"><i style="transform:scaleX(0.41)"></i></div>
-            <span class="t-caption c3">Reinicia em 3h18 · custo equivalente em API registrado no run.json</span>
-          </div>
-        </article>
-
-        <article class="panel bento-card bento-5">
-          <div class="bento-copy">
-            <h3 class="t-h2">15 prompts com gabarito fora da pasta</h3>
-            <p>De API HTTP e limpeza de CSV a SQLite, PNG fractal, MP4 e correção de 5 falhas de segurança. O verificador nunca é copiado para o workspace.</p>
-          </div>
-          <div class="artifact" aria-label="Estrutura de prompt com verificador">
-            <div class="tree-line"><code>prompts/06-api-tarefas.md</code><span class="c3">Vai ao modelo</span></div>
-            <div class="tree-line"><code>prompts/06-api-tarefas/fixtures/</code><span class="c3">Copiado antes</span></div>
-            <div class="tree-line"><code>prompts/06-api-tarefas/verify.js</code><span class="text-success">Roda isolado</span></div>
-            <div class="tree-line"><code>prompts/06-api-tarefas/expected.json</code><span class="text-success">Gabarito oculto</span></div>
+            <span class="t-caption c3" data-i18n="bento.quota.foot">Resets in 3h18 · API-equivalent cost logged in run.json</span>
           </div>
         </article>
 
         <article class="panel bento-card bento-7">
           <div class="bento-copy">
-            <h3 class="t-h2">Compartilhamento cego na sua própria Cloudflare</h3>
-            <p>Exporte um zip offline ou publique uma página só de leitura no seu próprio Cloudflare Pages. Sem servidor central nosso — você define validade de 1 a 90 dias e revoga quando quiser.</p>
+            <h3 class="t-h2" data-i18n="bento.timeline.title">Tool timeline and file-by-file diff</h3>
+            <p data-i18n="bento.timeline.body">Inspect every shell command, file edit, and retry turn side by side — not just the final output. Catch when a model got lucky on try four or looped on a broken import.</p>
           </div>
-          <div class="artifact" aria-label="Exemplo de link compartilhado">
-            <div class="share-preview">
-              <div>
-                <div class="share-url">crucible-shares.pages.dev/s/k9x4m2</div>
-                <div class="t-caption c3">Pacote cego · Modelo A, B, C · expira em 14 dias</div>
+          <figure class="media-frame">
+            <picture>
+              <source srcset="./assets/media/feature-timeline-diff-poster.png" media="(prefers-reduced-motion: reduce)">
+              <img src="./assets/media/feature-timeline-diff.gif" data-i18n-alt="bento.timeline.alt" alt="Crucible tool timeline and side-by-side file diff" loading="lazy" width="960" height="600">
+            </picture>
+          </figure>
+        </article>
+
+        <article class="panel bento-card bento-5">
+          <div class="bento-copy">
+            <h3 class="t-h2" data-i18n="bento.suite.title">15 built-in prompts with hidden verifiers</h3>
+            <p data-i18n="bento.suite.body">From HTTP APIs and CSV cleanup to SQLite, fractal PNG, MP4, and patching 5 security bugs. verify.js and expected answers stay outside the workspace so no model can peek.</p>
+          </div>
+          <div class="artifact">
+            <div class="tree-line"><code>prompts/06-api-tarefas.md</code><span class="c3" data-i18n="bento.suite.treePrompt">Sent to model</span></div>
+            <div class="tree-line"><code>prompts/06-api-tarefas/fixtures/</code><span class="c3" data-i18n="bento.suite.treeFixtures">Copied before run</span></div>
+            <div class="tree-line"><code>prompts/06-api-tarefas/verify.js</code><span class="text-success" data-i18n="bento.suite.treeVerify">Runs isolated</span></div>
+            <div class="tree-line"><code>prompts/06-api-tarefas/expected.json</code><span class="text-success" data-i18n="bento.suite.treeExpected">Hidden rubric</span></div>
+          </div>
+          <figure class="media-frame">
+            <img src="./assets/media/feature-suite.png" data-i18n-alt="bento.suite.alt" alt="Crucible suite consolidated scoreboard" loading="lazy" width="1440" height="900">
+          </figure>
+        </article>
+
+        <article class="panel bento-card bento-12 bento-split">
+          <div class="bento-split-copy">
+            <div class="bento-copy">
+              <h3 class="t-h2" data-i18n="bento.share.title">Blind share links on your own Cloudflare</h3>
+              <p data-i18n="bento.share.body">Export an offline zip or publish a read-only voting page on your own Cloudflare Pages + KV. No central server on our side — pick 1 to 90 days expiry and revoke anytime.</p>
+            </div>
+            <div class="artifact">
+              <div class="share-preview">
+                <div>
+                  <div class="share-url">crucible-shares.pages.dev/s/k9x4m2</div>
+                  <div class="t-caption c3" data-i18n="bento.share.meta">Blind bundle · Model A, B, C · expires in 14 days</div>
+                </div>
+                <span class="t-small c2" data-i18n="bento.share.badge">Your Pages + KV</span>
               </div>
-              <span class="t-small c2">Pages + KV próprios</span>
             </div>
           </div>
+          <figure class="media-frame">
+            <img src="./assets/media/feature-share.png" data-i18n-alt="bento.share.alt" alt="Crucible blind share link with team voting" loading="lazy" width="1440" height="900">
+          </figure>
         </article>
       </div>
 
       <div class="panel mode-box">
         <div class="mode-head">
           <div>
-            <h3 class="t-h2">Escolha o quanto do seu ambiente entra na comparação</h3>
+            <h3 class="t-h2" data-i18n="modes.title">Pick how much of your environment enters the test</h3>
             <p id="modeNote" class="mode-note"></p>
           </div>
-          <div class="seg" id="modeSeg" role="group" aria-label="Modos de isolamento">
-            <button type="button" data-mode="pure" aria-pressed="true">Só o modelo</button>
-            <button type="button" data-mode="skills" aria-pressed="false">Com skills</button>
-            <button type="button" data-mode="full" aria-pressed="false">Livre</button>
+          <div class="seg-scroll">
+            <div class="seg" id="modeSeg" role="group" data-i18n-aria="modes.aria" aria-label="Isolation modes">
+              <button type="button" data-mode="pure" aria-pressed="true" data-i18n="modes.pure">Pure model</button>
+              <button type="button" data-mode="skills" aria-pressed="false" data-i18n="modes.skills">With skills</button>
+              <button type="button" data-mode="full" aria-pressed="false" data-i18n="modes.full">Full setup</button>
+            </div>
           </div>
         </div>
 
@@ -345,10 +498,10 @@
           <table>
             <thead>
               <tr>
-                <th>Ferramenta</th>
-                <th>Isolamento</th>
-                <th>Flags aplicadas</th>
-                <th>Comportamento real na máquina</th>
+                <th data-i18n="modes.colCli">CLI</th>
+                <th data-i18n="modes.colIso">Isolation</th>
+                <th data-i18n="modes.colFlags">Applied flags</th>
+                <th data-i18n="modes.colBehavior">Real behavior on disk</th>
               </tr>
             </thead>
             <tbody id="modeBody"></tbody>
@@ -357,184 +510,154 @@
       </div>
 
       <div class="section-foot">
-        <span class="click-trigger">Compatível com Claude Code, Antigravity (agy), Codex CLI e OpenCode já logados na máquina</span>
-        <a href="#comecar" class="btn btn-secondary">Ver comandos de início</a>
+        <span class="click-trigger" data-i18n="modes.footNote">Works with Claude Code, Antigravity (agy), Codex CLI, and OpenCode already logged in on your machine</span>
+        <a href="#comecar" class="btn btn-secondary" data-i18n="modes.footCta">See setup commands</a>
       </div>
     </section>
 
-    <!-- 4. FILTRO EXPLICITO DE ICP -->
-    <section id="para-quem" class="section reveal" aria-labelledby="icpTitle">
+    <!-- 5. SUPPORTED AGENTS -->
+    <section id="agentes" class="section" aria-labelledby="agentsTitle">
       <div class="section-intro">
-        <h2 id="icpTitle" class="t-h1">Para quem o Crucible foi desenhado</h2>
-        <p>Uma ferramenta de benchmark só economiza dinheiro quando o seu fluxo já depende de comparação recorrente entre agentes.</p>
+        <h2 id="agentsTitle" class="t-h1" data-i18n="agents.title">Four supported agent CLIs, zero lock-in</h2>
+        <p data-i18n="agents.sub">Crucible runs the official CLIs already authenticated on your machine. No proxy, no extra keys if you use a subscription, and straight talk about what each CLI can isolate or report.</p>
+      </div>
+
+      <div id="harnessGrid" class="harness-grid"></div>
+
+      <p class="click-trigger" data-i18n="agents.extNote">Want custom model IDs, effort flags, or pricing updates? Edit providers.json and pricing.json directly.</p>
+    </section>
+
+    <!-- 6A. ICP -->
+    <section id="para-quem" class="section" aria-labelledby="icpTitle">
+      <div class="section-intro">
+        <h2 id="icpTitle" class="t-h1" data-i18n="icp.title">Who Crucible is built for</h2>
+        <p data-i18n="icp.sub">A local benchmark saves real money once your workflow actually depends on comparing models or tuning agent setups.</p>
       </div>
 
       <div class="grid2">
         <article class="panel">
           <div class="panel-head">
-            <h3 class="t-h2">Feito para você se</h3>
-            <span class="text-success t-caption">Alto retorno imediato</span>
+            <h3 class="t-h2" data-i18n="icp.forTitle">Built for you if</h3>
+            <span class="text-success t-caption" data-i18n="icp.forTag">Immediate payoff</span>
           </div>
           <ul class="bullet-list">
             <li>
               <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6"/></svg>
-              <span>Você alterna entre Claude Code, agy, Codex ou OpenCode e quer prova objetiva de qual resolve melhor cada tipo de tarefa.</span>
+              <span data-i18n="icp.for1">You switch between Claude Code, agy, Codex, or OpenCode and want real proof of which one handles each task best.</span>
             </li>
             <li>
               <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6"/></svg>
-              <span>Você cria ou ajusta skills, arquivos de regras e prompts do time e precisa saber se a mudança melhora a entrega ou só gasta mais tokens.</span>
+              <span data-i18n="icp.for2">You write or tune skills, CLAUDE.md / AGENTS.md rules, or team prompts and need to know if edits improve output or just burn tokens.</span>
             </li>
             <li>
               <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6"/></svg>
-              <span>Você lidera um time técnico e precisa justificar troca de modelo, nível de esforço ou assinatura com dados reais e link de review às cegas.</span>
+              <span data-i18n="icp.for3">You lead a dev team and want real numbers plus blind voting links before changing models, effort levels, or plans.</span>
             </li>
             <li>
               <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6"/></svg>
-              <span>Você quer comparar saída, tempo e custo equivalente em API sem enviar seu código para plataformas de terceiros.</span>
+              <span data-i18n="icp.for4">You want side-by-side diffs, runtime, and cost tracking without uploading private code to a third-party platform.</span>
             </li>
           </ul>
         </article>
 
         <article class="panel">
           <div class="panel-head">
-            <h3 class="t-h2">Não é para você se</h3>
-            <span class="c3 t-caption">Evita perda de tempo</span>
+            <h3 class="t-h2" data-i18n="icp.notTitle">Not for you if</h3>
+            <span class="c3 t-caption" data-i18n="icp.notTag">Saves your time</span>
           </div>
           <ul class="bullet-list">
             <li>
               <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-              <span>Você não tem nenhum CLI de agente instalado ou usa IA apenas em interface web de chat para perguntas rápidas.</span>
+              <span data-i18n="icp.not1">You do not have any agent CLI installed and only use web chat for quick questions.</span>
             </li>
             <li>
               <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-              <span>Você busca um editor ou chat interativo no lugar do terminal — o Crucible executa benchmarks em lote, não substitui sua IDE.</span>
+              <span data-i18n="icp.not2">You want an interactive editor or chat client — Crucible runs batch benchmarks, it does not replace your IDE.</span>
             </li>
             <li>
               <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-              <span>Você precisa rodar benchmarks hospedados em nuvem sem usar sua própria máquina ou suas próprias assinaturas e chaves de CLI.</span>
+              <span data-i18n="icp.not3">You need hosted cloud runners instead of running locally with your own machine and CLI logins.</span>
             </li>
           </ul>
         </article>
       </div>
     </section>
 
-    <!-- 5. PROVA E CASO PRATICO -->
-    <section id="prova" class="section reveal" aria-labelledby="provaTitle">
+    <!-- 6B. FAQ -->
+    <section id="faq" class="section" aria-labelledby="faqTitle">
       <div class="section-intro">
-        <h2 id="provaTitle" class="t-h1">Caso prático: medir se uma skill compensa o custo</h2>
-        <p>Com o botão Variar modos, você duplica a mesma configuração em Só o modelo, Com skills e Livre. Em segundos descobre se a skill extra aumentou os acertos ou só inflamou o contexto.</p>
-      </div>
-
-      <div class="panel card-stack">
-        <div class="panel-head">
-          <h3 class="t-h2">Comparativo ilustrativo · Só o modelo vs. Com skills (Prompt 06)</h3>
-          <span class="t-small c3">Mesmo modelo, mesmo nível de esforço, execução paralela</span>
-        </div>
-
-        <div class="delta-row">
-          <div class="delta-card">
-            <span class="t-caption c3">Testes HTTP aprovados</span>
-            <span class="val">12/16 &gt; 16/16</span>
-            <span class="t-small text-success">+4 testes passando</span>
-          </div>
-          <div class="delta-card">
-            <span class="t-caption c3">Tokens totais de entrada</span>
-            <span class="val">42,4k &gt; 64,2k</span>
-            <span class="t-small c2">+21,8k tokens pelo contexto da skill</span>
-          </div>
-          <div class="delta-card">
-            <span class="t-caption c3">Custo equivalente</span>
-            <span class="val">$0,31 &gt; $0,48</span>
-            <span class="t-small c2">+$0,17 para eliminar 4 falhas</span>
-          </div>
-        </div>
-
-        <p class="t-small c2">
-          Quando a skill não melhora a taxa de aprovação, você vê o custo extra na hora e corta peso morto do seu fluxo de trabalho. Quando melhora, você tem o registro salvo em histórico para repetir a qualquer momento.
-        </p>
-
-        <div class="section-foot">
-          <span class="click-trigger">Tudo salvo em runs/ com run.json, logs brutos e histórico pesquisável por modelo e data</span>
-          <a href="#comecar" class="btn btn-primary">Testar no meu ambiente</a>
-        </div>
-      </div>
-    </section>
-
-    <!-- 6. FAQ EM PAINEL UNICO -->
-    <section id="faq" class="section reveal" aria-labelledby="faqTitle">
-      <div class="section-intro">
-        <h2 id="faqTitle" class="t-h1">Dúvidas frequentes</h2>
-        <p>Respostas diretas sobre cota, isolamento, custo e requisitos antes de rodar o primeiro comando.</p>
+        <h2 id="faqTitle" class="t-h1" data-i18n="faq.title">Common questions</h2>
+        <p data-i18n="faq.sub">Direct answers on privacy, quota, partial isolation, dependencies, and custom prompts.</p>
       </div>
 
       <div class="panel faq-panel">
         <details class="faq-item">
           <summary>
-            <span>O Crucible envia meu código ou meus prompts para algum servidor?</span>
+            <span data-i18n="faq.q1">Does Crucible send my code or prompts to any server?</span>
             <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
           </summary>
-          <p>Não. O servidor roda em 127.0.0.1 na sua máquina, usando apenas os CLIs já autenticados por você. Os resultados ficam nas pastas locais runs/ e data/. Nada sai do seu computador a menos que você configure sua própria conta do Cloudflare Pages para publicar um link.</p>
+          <p data-i18n="faq.a1">No. The server runs on 127.0.0.1 on your machine using only the CLIs you already authenticated. Everything stays in local runs/ and data/ folders. Nothing leaves your computer unless you connect your own Cloudflare Pages account to publish a link.</p>
         </details>
 
         <details class="faq-item">
           <summary>
-            <span>Benchmarks do Claude Code e do agy gastam a cota da minha assinatura?</span>
+            <span data-i18n="faq.q2">Do Claude Code and agy benchmarks use my subscription quota?</span>
             <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
           </summary>
-          <p>Sim. Como o app invoca os CLIs oficiais instalados na sua máquina, cada instância consome a cota normal da sua conta (como a janela de 5 horas e 7 dias do Claude Code). O Crucible lê a cota antes e depois no Claude para mostrar o impacto exato da rodada. Em assinaturas, o valor em dólar exibido é apenas o equivalente em preço de API para comparação, não uma cobrança.</p>
+          <p data-i18n="faq.a2">Yes. Crucible invokes the real CLIs installed locally, so each instance uses your normal account quota (like Claude 5-hour and 7-day windows). On Claude Code, Crucible checks quota before and after to show the exact delta. On subscriptions, the dollar number is API-equivalent cost for comparison, not a bill.</p>
         </details>
 
         <details class="faq-item">
           <summary>
-            <span>Por que o isolamento no agy, Codex e OpenCode aparece como parcial?</span>
+            <span data-i18n="faq.q3">Why does isolation show as Partial on agy, Codex, and OpenCode?</span>
             <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
           </summary>
-          <p>Porque hoje apenas o Claude Code oferece flags para desligar fontes globais e MCPs externos e ainda expõe na saída quais plugins e skills carregaram na sessão. Nos outros CLIs, o Crucible cria pastas isoladas e escreve as mesmas regras locais, mas sinaliza claramente como Parcial quando o CLI não bloqueia o contexto global do usuário.</p>
+          <p data-i18n="faq.a3">Today only Claude Code exposes flags to block global user settings and external MCPs while also reporting what actually loaded in the session. On agy, Codex, and OpenCode, Crucible creates isolated folders with the same local rules, and labels isolation Partial whenever the CLI cannot block global user config.</p>
         </details>
 
         <details class="faq-item">
           <summary>
-            <span>Preciso instalar banco de dados, Docker ou rodar npm install?</span>
+            <span data-i18n="faq.q4">Do I need Docker, a database, or npm install?</span>
             <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
           </summary>
-          <p>Não. O projeto tem zero dependências externas. Basta ter Node 18+ e ao menos um dos CLIs suportados (claude, agy, codex ou opencode) já logado no sistema. Para rodar os verificadores de navegador headless ou SQLite da biblioteca pronta, recomenda-se Node 22.5+.</p>
+          <p data-i18n="faq.a4">No. Zero external dependencies. You only need Node 18+ and at least one supported CLI (claude, agy, codex, or opencode) already logged in. For the built-in SQLite and headless browser verifiers, Node 22.5+ is recommended.</p>
         </details>
 
         <details class="faq-item">
           <summary>
-            <span>Posso criar meus próprios prompts e verificações para o meu projeto?</span>
+            <span data-i18n="faq.q5">Can I add my own prompts, fixtures, and verifiers?</span>
             <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
           </summary>
-          <p>Sim. Você pode digitar qualquer prompt livre direto na interface ou salvar novos arquivos em prompts/*.md com bloco === CHECKLIST ===, fixtures/ e um script verify.js próprio que roda ao final de cada instância sem nunca ser enviado ao modelo.</p>
+          <p data-i18n="faq.a5">Yes. Type any prompt right in the UI or add files in prompts/*.md with a === CHECKLIST === section, optional fixtures/, and your own verify.js script. Verifiers run after each instance finishes and are never copied into the model workspace.</p>
         </details>
       </div>
     </section>
 
-    <!-- 7. CTA FINAL -->
-    <section id="comecar" class="section reveal" aria-labelledby="comecarTitle">
+    <!-- 7. FINAL CTA -->
+    <section id="comecar" class="section" aria-labelledby="comecarTitle">
       <div class="panel cta-panel">
         <div class="card-stack">
-          <h2 id="comecarTitle" class="t-h1">Rode seu primeiro comparativo em menos de 1 minuto</h2>
-          <p>Clone o repositório, inicie o servidor sem instalar pacotes e abra em localhost:4317. Selecione um dos 15 prompts prontos, marque 2 ou 3 instâncias e veja qual entrega melhor na prática.</p>
+          <h2 id="comecarTitle" class="t-h1" data-i18n="cta.title">Run your first side-by-side check in under a minute</h2>
+          <p data-i18n="cta.sub">Clone the repo, start the server with zero packages to install, and open localhost:4317. Pick one of the 15 built-in prompts or paste your own, check 2 or 3 setups, and see who ships.</p>
           <div class="hero-cta-row">
             <button type="button" id="copyCmdBtn" class="btn btn-primary">
               <span id="copyCmdSwap" class="ico-swap">
                 <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11"/></svg>
-                <span>Copiar comandos</span>
+                <span data-i18n="cta.copy">Copy commands</span>
               </span>
             </button>
-            <a href="../" class="btn btn-secondary">Abrir Crucible</a>
+            <a href="../" class="btn btn-secondary" data-i18n="cta.openApp">Open Crucible</a>
           </div>
-          <span class="click-trigger">Requer Node 18+ e seus CLIs já autenticados · no Windows você também pode abrir start.cmd</span>
+          <span class="click-trigger" data-i18n="cta.note">Requires Node 18+ and your already-authenticated CLIs · on Windows you can also run start.cmd</span>
         </div>
 
         <div class="code-box">
           <div class="code-actions">
-            <span class="t-caption c3">Terminal (Linux, macOS ou Windows)</span>
+            <span class="t-caption c3" data-i18n="cta.termLabel">Terminal (Linux, macOS, or Windows)</span>
             <span class="t-caption c3 num">localhost:4317</span>
           </div>
-          <pre id="installCmds">git clone https://github.com/KillanovX/modelmark.git
-cd modelmark
+          <pre id="installCmds" data-i18n="cta.commands">git clone https://github.com/KillanovX/crucible.git
+cd crucible
 node server.js</pre>
         </div>
       </div>
@@ -543,24 +666,26 @@ node server.js</pre>
 
   <footer class="footer">
     <div class="wrap footer-inner">
-      <div class="topbar-actions">
+      <div class="footer-brand">
         <a href="#topo" class="brand">
-          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M8.5 4h10.5l-6.5 24H2z"/><path d="M21 12h10l-4.3 16H16.7z"/></svg>
+          <svg class="brand-mark" viewBox="2 4 29 24" aria-hidden="true"><path d="M8.5 4h10.5l-6.5 24H2z"/><path d="M21 12h10l-4.3 16H16.7z"/></svg>
           <span>Crucible</span>
         </a>
-        <span class="t-small c3">Benchmark local de CLIs de agente · zero dependências</span>
+        <span class="t-small c3" data-i18n="footer.tagline">Local benchmark for agent CLIs · zero dependencies</span>
       </div>
       <div class="footer-links">
-        <a href="#problema">Por que comparar</a>
-        <a href="#como-funciona">Como funciona</a>
-        <a href="#para-quem">Para quem é</a>
-        <a href="#faq">Dúvidas</a>
-        <a href="../">Abrir app</a>
+        <a href="#teoria-vs-pratica" data-i18n="nav.theory">Theory vs. reality</a>
+        <a href="#decisao" data-i18n="nav.decision">Worth switching?</a>
+        <a href="#como-funciona" data-i18n="nav.how">How it works</a>
+        <a href="#agentes" data-i18n="nav.agents">Agents</a>
+        <a href="#faq" data-i18n="nav.faq">FAQ</a>
+        <a href="../" data-i18n="footer.openApp">Open app</a>
       </div>
     </div>
   </footer>
 
   <div id="toaster" class="toaster" aria-live="polite" aria-atomic="true"></div>
+  <script src="./landing-data.js"></script>
   <script src="./landing.js"></script>
 </body>
 </html>
