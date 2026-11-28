@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>ModelMark — Apresentação 9:16</title>
+    <link rel="stylesheet" href="assets/fonts/fonts.css" />
+    <link rel="stylesheet" href="assets/apresentacao.css" />
+    <script src="assets/vendor/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        width: 1080px; height: 1920px; overflow: hidden;
+        background: #08080a; color: #ededed;
+        font-family: 'Geist', sans-serif; -webkit-font-smoothing: antialiased;
+      }
+      #root { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
+      #bg-3d { position: absolute; inset: 0; width: 1080px; height: 1920px; display: block; z-index: 1; pointer-events: none; }
+      #shade {
+        position: absolute; inset: 0; z-index: 2; pointer-events: none;
+        background: radial-gradient(ellipse 120% 90% at 50% 45%, rgba(8, 8, 10, 0) 40%, rgba(8, 8, 10, 0.78) 100%);
+      }
+      .scene-host { position: absolute; inset: 0; z-index: 5; }
+      #progress { position: absolute; left: 0; bottom: 0; width: 1080px; height: 3px; z-index: 6; background: rgba(255, 255, 255, 0.06); }
+      #progress-fill { width: 100%; height: 100%; background: rgba(237, 237, 237, 0.5); transform-origin: left center; }
+      #fade-out { position: absolute; inset: 0; z-index: 9; background: #08080a; opacity: 0; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="apresentacao" data-start="0" data-duration="30" data-width="1080" data-height="1920" data-fps="30">
+      <canvas id="bg-3d" width="1080" height="1920" data-layout-ignore></canvas>
+      <div id="shade" data-layout-ignore></div>
+
+      <div id="a-hook" class="scene-host" data-composition-id="a-hook" data-composition-src="compositions/01-hook.html"
+        data-track-kind="graphics" data-start="0" data-duration="4" data-track-index="1" data-width="1080" data-height="1920"></div>
+      <div id="a-setup" class="scene-host" data-composition-id="a-setup" data-composition-src="compositions/02-setup.html"
+        data-track-kind="graphics" data-start="4" data-duration="7.8" data-track-index="1" data-width="1080" data-height="1920"></div>
+      <div id="a-run" class="scene-host" data-composition-id="a-run" data-composition-src="compositions/03-run.html"
+        data-track-kind="graphics" data-start="11.8" data-duration="4.4" data-track-index="1" data-width="1080" data-height="1920"></div>
+      <div id="a-blind" class="scene-host" data-composition-id="a-blind" data-composition-src="compositions/04-blind.html"
+        data-track-kind="graphics" data-start="16.2" data-duration="5.2" data-track-index="1" data-width="1080" data-height="1920"></div>
+      <div id="a-metrics" class="scene-host" data-composition-id="a-metrics" data-composition-src="compositions/05-metrics.html"
+        data-track-kind="graphics" data-start="21.4" data-duration="4.6" data-track-index="1" data-width="1080" data-height="1920"></div>
+      <div id="a-outro" class="scene-host" data-composition-id="a-outro" data-composition-src="compositions/06-outro.html"
+        data-track-kind="graphics" data-start="26" data-duration="4" data-track-index="1" data-width="1080" data-height="1920"></div>
+
+      <div id="progress" data-layout-ignore><div id="progress-fill"></div></div>
+      <div id="fade-out" data-layout-ignore></div>
+
+      <audio id="trilha" class="clip" data-start="0" data-duration="30" data-track-index="2" data-volume="0.95" src="assets/audio/apresentacao.wav"></audio>
+    </div>
+
+    <script type="module">
+      import { initSceneWide } from './assets/scene3d.js';
+
+      window.__hf = window.__hf || {};
+      window.__hf.buildReady = window.__hf.buildReady || {};
+      window.__timelines = window.__timelines || {};
+
+      const sceneCtrl = initSceneWide(document.getElementById('bg-3d'));
+      const clock = { t: 0 };
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo(clock, { t: 0 }, { t: 30, duration: 30, ease: 'none', onUpdate: () => sceneCtrl.renderAt(clock.t) }, 0);
+      tl.fromTo('#progress-fill', { scaleX: 0 }, { scaleX: 1, duration: 30, ease: 'none' }, 0);
+      tl.fromTo('#fade-out', { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'power2.in' }, 29.5);
+
+      window.__hf.buildReady.scene3d = document.fonts.ready.then(() => sceneCtrl.renderAt(0));
+      document.fonts.ready.then(() => {
+        window.__timelines['apresentacao'] = tl;
+        tl.seek(0);
+        sceneCtrl.renderAt(0);
+      });
+    </script>
+  </body>
+</html>

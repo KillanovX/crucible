@@ -29,6 +29,39 @@
   $('#sub').textContent = fmtDate(D.createdAt);
   $('#prompt').textContent = D.prompt;
 
+  // Votação: só no link publicado (precisa do servidor da Cloudflare). Um voto por navegador; dá para trocar.
+  const canVote = !!D.voting && /^https?:$/.test(location.protocol);
+  const voterId = (() => {
+    if (!canVote) return null;
+    try { let v = localStorage.getItem('mm.voter'); if (!/^[a-f0-9]{32}$/.test(v || '')) { v = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('mm.voter', v); } return v; }
+    catch { return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join(''); }
+  })();
+  function showVotes(v) {
+    for (const card of $$('#cards .icard')) {
+      const key = card.dataset.key, btn = $('[data-act="vote"]', card), out = $('[data-votes]', card);
+      if (!btn) continue;
+      const mine = v?.mine === key;
+      btn.textContent = mine ? 'Seu voto' : 'Votar neste';
+      btn.setAttribute('aria-pressed', String(mine));
+      // A contagem só aparece depois que o visitante vota, para não influenciar a escolha.
+      const n = v?.counts?.[key] || 0;
+      out.textContent = v?.mine ? `${n} ${n === 1 ? 'voto' : 'votos'}` : '';
+    }
+  }
+  async function loadVotes() {
+    try { const r = await fetch(`/api/vote?id=${D.shareId}&voter=${voterId}`); if (r.ok) showVotes(await r.json()); } catch {}
+  }
+  async function vote(key, btn) {
+    btn.disabled = true;
+    try {
+      const r = await fetch('/api/vote', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: D.shareId, key, voter: voterId }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || r.status);
+      showVotes(d);
+    } catch (e) { $('[data-votes]', btn.closest('.icard')).textContent = `Voto não registrado: ${e.message}`; }
+    finally { btn.disabled = false; }
+  }
+
   const ICON_EXT = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 3h4v4M13 3L7.5 8.5M12 9.5V13H3V4h3.5"/></svg>';
   function cardHtml(it) {
     const view = O.defaultView(it);
@@ -46,6 +79,7 @@
         ${it.verify ? `<div><span class="k">Testes</span><span class="v">${it.verify.passed}/${it.verify.total}</span></div>` : ''}
       </div>` : ''}
       <div class="icard-actions">
+        ${canVote ? `<button type="button" class="btn btn-text" data-act="vote" aria-pressed="false">Votar neste</button><span class="vote-line" data-votes></span>` : ''}
         ${tab ? `<a class="btn btn-text" href="${fileUrl(it, tab)}" target="_blank" rel="noopener">${ICON_EXT}Abrir aba</a>` : ''}
         ${it.verify && view?.kind !== 'report' ? '<button type="button" class="btn btn-text" data-act="tests">Ver testes</button>' : ''}
         ${it.hasLog ? `<a class="btn btn-text" href="logs/${encodeURIComponent(it.key)}.txt" target="_blank" rel="noopener">Ver log</a>` : ''}
@@ -123,7 +157,9 @@
     const it = D.items.find((i) => i.key === btn.closest('.icard').dataset.key);
     if (btn.dataset.act === 'preview' && O.defaultView(it)) openPreview(it, O.defaultView(it));
     if (btn.dataset.act === 'tests') openPreview(it, { kind: 'report', path: null });
+    if (btn.dataset.act === 'vote') vote(it.key, btn);
   });
+  if (canVote) loadVotes();
   $('#cards').addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.thumb[data-act]')) { e.preventDefault(); e.target.click(); } });
   $('#prevBtn').onclick = () => step(-1);
   $('#nextBtn').onclick = () => step(1);

@@ -1,0 +1,140 @@
+<template>
+  <style>
+    #s4-tools { display: flex; align-items: center; justify-content: space-between; }
+    #s4-toggle { display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 500; }
+    #s4-toggle .ap-check svg { opacity: 0; }
+    #s4-tools .r { display: flex; gap: 12px; }
+    #s4-row { position: relative; height: 724px; }
+    .s4-card { position: absolute; top: 0; left: 0; width: 360px; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+    .s4-thumb { height: 236px; border-radius: 8px; overflow: hidden; position: relative; border: 1px solid #262626; background: #fff; }
+    .s4-info { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
+    .s4-top { display: flex; justify-content: space-between; align-items: baseline; }
+    .s4-name { font-size: 18px; line-height: 24px; font-weight: 500; white-space: nowrap; }
+    .s4-st { font-size: 14px; color: #a3a3a3; display: inline-flex; align-items: center; gap: 6px; }
+    .s4-meta { font-size: 14px; line-height: 20px; color: #858585; white-space: nowrap; }
+    .s4-meta b { font-family: 'Geist Mono', monospace; font-weight: 400; color: #ededed; }
+    /* Mini landing pages "Fernway" geradas por cada instância */
+    .pg { position: absolute; inset: 0; font-family: Arial, Helvetica, sans-serif; color: #0B1220; background: #fff; }
+    .pg-nav { height: 26px; border-bottom: 1px solid #E6E8EF; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; font-size: 8px; font-weight: 700; }
+    .pg-nav .lg { display: flex; align-items: center; gap: 4px; }
+    .pg-nav .lg i { width: 10px; height: 10px; border-radius: 3px; background: #4F46E5; display: block; }
+    .pg-nav .lk { display: flex; gap: 8px; color: #5B6474; font-weight: 500; font-size: 6px; }
+    .pg-nav .gs { background: #4F46E5; color: #fff; font-size: 6px; padding: 3px 6px; border-radius: 3px; }
+    .pg-hero { padding: 18px 14px 12px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 7px; }
+    .pg-pill { font-size: 6px; font-weight: 700; color: #4F46E5; background: #EEF0FF; padding: 2px 6px; border-radius: 99px; }
+    .pg-h { font-size: 19px; line-height: 21px; font-weight: 800; letter-spacing: -0.02em; max-width: 250px; }
+    .pg-p { font-size: 7px; line-height: 10px; color: #5B6474; max-width: 210px; }
+    .pg-b { display: flex; gap: 5px; margin-top: 3px; }
+    .pg-b span { font-size: 6.5px; font-weight: 700; padding: 5px 8px; border-radius: 4px; border: 1px solid #E6E8EF; }
+    .pg-b span:first-child { background: #4F46E5; color: #fff; border-color: #4F46E5; }
+    .pg-logos { background: #F6F7FB; padding: 9px 0; text-align: center; font-size: 5.5px; color: #5B6474; font-weight: 700; letter-spacing: 0.08em; }
+    .pg-logos div { margin-top: 5px; display: flex; justify-content: center; gap: 12px; font-size: 8px; color: #9AA1AE; letter-spacing: 0; }
+    .pg-scan { position: absolute; inset: 0; background: #141414; transform-origin: bottom center; }
+  </style>
+
+  <div id="root" data-composition-id="a-blind" data-width="1080" data-height="1920">
+    <div id="s4-caps" class="clip" data-start="0" data-duration="5.2" data-track-index="0">
+      <div class="ap-c" id="s4-c5"><span class="n">05 / 08</span><h2>Veja os resultados</h2><p>O preview de cada página gerada.</p></div>
+      <div class="ap-c" id="s4-c6"><span class="n">06 / 08</span><h2>Avalie às cegas</h2><p>Nomes ocultos e ordem sorteada.</p></div>
+    </div>
+
+    <div id="s4-stage" class="ap-stage clip" data-start="0" data-duration="5.2" data-track-index="1" data-layout-ignore>
+      <div id="s4-win" class="ap-win">
+        <div id="s4-in" class="ap-in">
+          <div class="ap-bar"><span class="ap-dot"></span><span class="ap-dot"></span><span class="ap-dot"></span><span class="ap-url">localhost:4317</span>
+            <span class="ap-brand"><svg width="16" height="16" viewBox="0 0 32 32"><path fill="#ededed" d="M4 5L10 11V27H4V5ZM13 14L16 17L19 14V27H13V14ZM22 11L28 5V27H22V11Z" /></svg>ModelMark</span></div>
+          <main id="s4-main" class="ap-main">
+            <div id="s4-tools">
+              <div id="s4-toggle"><span id="s4-check" class="ap-check"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#0a0a0a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" /></svg></span>Avaliação às cegas</div>
+              <div class="r"><span class="ap-btn ghost">Comparar código</span><span class="ap-btn ghost">Compartilhar</span></div>
+            </div>
+            <div id="s4-row"></div>
+          </main>
+          <div id="s4-ripple" class="ap-ripple"></div>
+          <svg id="s4-cursor" class="ap-cursor" viewBox="0 0 36 36"><path d="M7 4L29 16.5L18.5 19.5L14 29.5L7 4Z" fill="#EDEDED" stroke="#0A0A0A" stroke-width="2.2" stroke-linejoin="round" /></svg>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const W = 360, H = 354, GAP = 16;
+      const sx = (k) => (k % 2) * (W + GAP);
+      const sy = (k) => Math.floor(k / 2) * (H + GAP);
+      // to = posição depois do sorteio; a letra vem da posição nova
+      const items = [
+        { name: 'Opus 5.5', tool: 'Claude Code', to: 2, time: '3:10', tok: '1,42M', cost: '$0,62', v: { r: 4, align: 'center' } },
+        { name: 'Sonnet 5.5', tool: 'Claude Code', to: 1, time: '2:41', tok: '1,15M', cost: '$0,21', v: { r: 3, align: 'center', pill: '#E8EAFF' } },
+        { name: 'Fable 5.2', tool: 'Claude Code', to: 0, time: '2:55', tok: '1,86M', cost: '$1,14', v: { r: 4, align: 'center' } },
+        { name: 'GPT-5 Codex', tool: 'Codex CLI', to: 3, time: '4:02', tok: '0,98M', cost: '$0,38', v: { r: 2, align: 'center', upper: true } },
+      ];
+      const okSvg = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#3dd68c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" /></svg>';
+      const row = document.getElementById('s4-row');
+      items.forEach((it, i) => {
+        const el = document.createElement('div');
+        el.className = 'ap-card s4-card';
+        el.id = 's4-c' + i;
+        el.style.left = sx(i) + 'px';
+        el.style.top = sy(i) + 'px';
+        el.innerHTML = `<div class="s4-thumb"><div class="pg">
+            <div class="pg-nav"><span class="lg"><i></i>Fernway</span><span class="lk"><span>Product</span><span>Pricing</span><span>Customers</span><span>Docs</span></span><span class="gs" style="border-radius:${it.v.r}px">Get started</span></div>
+            <div class="pg-hero"><span class="pg-pill" style="${it.v.pill ? `background:${it.v.pill}` : ''}">New · Automated reconciliation</span>
+              <div class="pg-h">Close your books in days, not weeks.</div>
+              <div class="pg-p">Fernway connects your bank, billing and ledger so finance teams can reconcile every transaction automatically.</div>
+              <div class="pg-b"><span style="border-radius:${it.v.r}px">Start free trial</span><span style="border-radius:${it.v.r}px">Book a demo</span></div></div>
+            <div class="pg-logos">${it.v.upper ? 'Trusted by finance teams at' : 'TRUSTED BY FINANCE TEAMS AT'}<div><span>Halcyon</span><span>Brightwater</span><span>Northpeak</span><span>Quillfield</span></div></div>
+          </div><div class="pg-scan"></div></div>
+          <div class="s4-info"><div class="s4-top"><span class="s4-name">${it.name}</span><span class="s4-st">${okSvg}Concluída</span></div>
+            <div class="s4-meta s4-tool">${it.tool} · Só o modelo</div>
+            <div class="s4-meta">Tempo <b>${it.time}</b> · Tokens <b>${it.tok}</b> · <b>${it.cost}</b></div></div>`;
+        row.appendChild(el);
+        it.el = el; it.nm = el.querySelector('.s4-name'); it.tl = el.querySelector('.s4-tool');
+      });
+
+      const ref = document.getElementById('s4-in');
+      const at = (el) => { let x = 0, y = 0; while (el && el !== ref) { x += el.offsetLeft; y += el.offsetTop; el = el.offsetParent; } return { x, y }; };
+      const chk = at(document.getElementById('s4-check'));
+
+      const state = { blind: 0 };
+      function apply() {
+        const on = state.blind >= 0.5;
+        items.forEach((it) => { it.nm.textContent = on ? 'Modelo ' + 'ABCD'[it.to] : it.name; it.tl.textContent = on ? 'Só o modelo' : it.tool + ' · Só o modelo'; });
+        const c = document.getElementById('s4-check');
+        c.style.background = on ? '#ededed' : '#1a1a1a';
+        c.style.borderColor = on ? '#ededed' : '#666666';
+      }
+
+      const tl = gsap.timeline({ paused: true });
+      [[5, 0, 2.4], [6, 2.4, 5.2]].forEach(([i, a, b]) => {
+        tl.fromTo(`#s4-c${i}`, { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.4, ease: 'power3.out' }, a + 0.08);
+        tl.fromTo(`#s4-c${i}`, { opacity: 1, y: 0 }, { opacity: 0, y: -22, duration: 0.25, ease: 'power2.in', immediateRender: false }, b - 0.25);
+      });
+      tl.fromTo('#s4-win', { rotationX: 3, rotationY: -2 }, { rotationX: 3, rotationY: 0, duration: 5.2, ease: 'sine.inOut' }, 0);
+
+      // 05 Resultados: os cards aparecem e cada preview "carrega" de cima para baixo
+      tl.fromTo('#s4-tools', { opacity: 0 }, { opacity: 1, duration: 0.3 }, 0.05);
+      tl.fromTo('.s4-card', { opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1, duration: 0.45, ease: 'power3.out', stagger: 0.08 }, 0.05);
+      tl.fromTo('.pg-scan', { scaleY: 1 }, { scaleY: 0, duration: 0.6, ease: 'power2.inOut', stagger: 0.12 }, 0.4);
+
+      // 06 Às cegas: o cursor liga o seletor (19,8 s no vídeo) e os cards são sorteados
+      tl.fromTo('#s4-cursor', { opacity: 0, x: chk.x + 280, y: chk.y + 320 }, { opacity: 1, x: chk.x + 6, y: chk.y + 6, duration: 0.7, ease: 'power3.out' }, 2.85);
+      tl.fromTo('#s4-ripple', { opacity: 0.9, scale: 0.4, x: chk.x + 11, y: chk.y + 11 }, { opacity: 0, scale: 1.5, duration: 0.45, ease: 'power2.out' }, 3.6);
+      tl.fromTo('#s4-check svg', { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 0.2, ease: 'power2.out' }, 3.62);
+      tl.fromTo(state, { blind: 0 }, { blind: 1, duration: 0.05, ease: 'none', onUpdate: apply }, 3.64);
+      tl.fromTo('.s4-name', { opacity: 0.2, y: 6 }, { opacity: 1, y: 0, duration: 0.3, ease: 'power2.out', immediateRender: false }, 3.66);
+      items.forEach((it, i) => {
+        const dx = sx(it.to) - sx(i), dy = sy(it.to) - sy(i);
+        tl.fromTo(it.el, { x: 0, y: 0 }, { x: dx, y: dy, duration: 0.8, ease: 'power3.inOut', immediateRender: false }, 3.72 + i * 0.05);
+        tl.fromTo(it.el, { scale: 1 }, { scale: 0.92, duration: 0.4, ease: 'sine.out', yoyo: true, repeat: 1, immediateRender: false }, 3.72 + i * 0.05);
+      });
+      tl.fromTo('#s4-cursor', { opacity: 1 }, { opacity: 0, duration: 0.3, immediateRender: false }, 4.2);
+      tl.fromTo('#s4-main', { opacity: 1 }, { opacity: 0, duration: 0.3, ease: 'power2.in', immediateRender: false }, 4.9);
+
+      apply();
+      window.__timelines = window.__timelines || {};
+      window.__timelines['a-blind'] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

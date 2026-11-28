@@ -23,6 +23,7 @@ const ICON_EXT = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path 
 
 let config = null;
 let currentRun = null;
+let currentSuite = null;
 const logTails = {};
 let openLog = null;
 
@@ -258,26 +259,123 @@ function selectLibPrompt(id) {
   updatePromptLibInfo();
 }
 
+// ---------------- TURNOS SEGUINTES ----------------
+// Até 5 textos extras, enviados na mesma conversa depois que o turno anterior termina (o mesmo para todas as instâncias).
+const MAX_TURNS = 5;
+const ICON_X = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+let turnSeq = 0;
+function renumberTurns() {
+  $$('#followUps .turn-row').forEach((row, k) => { $('label', row).textContent = `Turno ${k + 2}`; $('button', row).setAttribute('aria-label', `Remover turno ${k + 2}`); });
+  $('#addTurnBtn').disabled = $$('#followUps .turn-row').length >= MAX_TURNS;
+}
+function addFollowUp(text = '') {
+  if ($$('#followUps .turn-row').length >= MAX_TURNS) return null;
+  const id = `turn-${++turnSeq}`;
+  const row = document.createElement('div');
+  row.className = 'turn-row';
+  row.innerHTML = `<div class="field"><label for="${id}"></label><textarea id="${id}" rows="3" placeholder="Agora adicione um modo escuro, sem quebrar o que já funciona."></textarea></div>
+    <button type="button" class="btn btn-text btn-icon" style="margin-top: var(--s6)">${ICON_X}</button>`;
+  $('textarea', row).value = text;
+  $('button', row).onclick = () => { row.remove(); renumberTurns(); scheduleEstimate(); };
+  $('textarea', row).addEventListener('input', scheduleEstimate);
+  $('#followUps').appendChild(row);
+  renumberTurns();
+  return row;
+}
+const readFollowUps = () => $$('#followUps textarea').map((t) => t.value.trim()).filter(Boolean);
+function setFollowUps(list) { $('#followUps').innerHTML = ''; (list || []).forEach((t) => addFollowUp(t)); renumberTurns(); }
+
+// ---------------- SUÍTE ----------------
+const isSuiteMode = () => $('#suiteToggle').checked;
+function renderSuitePick() {
+  const chosen = new Set(store.get('mm.suitePick', []));
+  $('#suitePick').innerHTML = config.prompts.map((p) => `<label class="check"><input type="checkbox" value="${esc(p.id)}" ${chosen.has(p.id) ? 'checked' : ''}>
+    <span>${esc(p.title)}${p.verify ? ' <small>com testes</small>' : ''}</span></label>`).join('') || '<span class="hint">Nenhum prompt em prompts/.</span>';
+  updateSuiteHint();
+}
+const readSuitePick = () => $$('#suitePick input:checked').map((x) => x.value);
+function updateSuiteHint() {
+  const n = readSuitePick().length;
+  $('#suiteHint').textContent = n ? `${n} ${n > 1 ? 'prompts' : 'prompt'}: ${n > 1 ? `${n} benchmarks, um depois do outro` : '1 benchmark'}, com as mesmas instâncias e regras.` : 'Marque os prompts da suíte. Cada um vira um benchmark, um depois do outro.';
+}
+function syncSuiteMode() {
+  const on = isSuiteMode();
+  $('#singleBox').classList.toggle('hidden', on);
+  $('#suiteBox').classList.toggle('hidden', !on);
+  $('#runBtn').textContent = on ? 'Rodar suíte' : 'Rodar benchmark';
+  scheduleEstimate();
+}
+const setPick = (fn) => { $$('#suitePick input').forEach((x) => { x.checked = fn(config.prompts.find((p) => p.id === x.value)); }); store.set('mm.suitePick', readSuitePick()); updateSuiteHint(); scheduleEstimate(); };
+
+// ---------------- ESTIMATIVA ----------------
+// Custo pela média do histórico da mesma configuração; cota de 5 horas pela relação pp por dólar medida nos benchmarks anteriores.
+let estimateTimer = null, lastEstimate = null;
+function scheduleEstimate() { clearTimeout(estimateTimer); estimateTimer = setTimeout(updateEstimate, 400); }
+async function updateEstimate() {
+  if (!config) return;
+  const instances = readInstances();
+  const repeats = Number($('#repeats').value) || 1;
+  const followUps = readFollowUps();
+  const box = $('#estimate');
+  if (!instances.length) { box.textContent = ''; lastEstimate = null; return; }
+  let ests;
+  try {
+    const targets = isSuiteMode() ? readSuitePick().map((promptId) => ({ promptId })) : [{ promptId: $('#promptLib').value || undefined, prompt: $('#prompt').value }];
+    if (!targets.length) { box.textContent = ''; lastEstimate = null; return; }
+    ests = await Promise.all(targets.map((t) => api('/api/estimate', { method: 'POST', body: { ...t, instances, repeats, followUps } })));
+  } catch { box.textContent = ''; return; }
+  const known = ests.filter((e) => e.totalCost != null);
+  const missing = ests.reduce((a, e) => a + e.missing, 0);
+  const cost = known.reduce((a, e) => a + e.totalCost, 0);
+  const pp = ests.every((e) => !e.claudeCost || e.pp != null) ? ests.reduce((a, e) => a + (e.pp || 0), 0) : null;
+  const e0 = ests[0];
+  const over = e0.hasClaude && pp != null && e0.current != null && e0.current * 100 + pp > 100;
+  lastEstimate = { over, pp, current: e0.current };
+  const parts = [];
+  parts.push(known.length ? `Custo estimado ~${fmtUsd(cost)}${missing ? `, sem histórico para ${missing} ${missing > 1 ? 'instâncias' : 'instância'}` : ''}.` : 'Sem histórico para estimar o custo.');
+  if (e0.hasClaude) {
+    const now = e0.current != null ? ` (agora ${pct(e0.current)})` : '';
+    parts.push(pp != null && pp > 0 ? `Cota de 5 horas: ~+${Math.max(1, Math.round(pp))} pp${now}.` : `Cota de 5 horas: sem leituras suficientes para estimar${now}.`);
+  }
+  if (followUps.length) parts.push('Turnos seguintes não entram na estimativa.');
+  box.className = over ? 't-small text-warning' : 't-small c3';
+  box.textContent = (over ? 'Pode passar do limite da janela de 5 horas. ' : '') + parts.join(' ');
+}
+
 async function submitRun() {
   $('#formError').textContent = '';
+  const suite = isSuiteMode();
   const body = {
-    promptId: $('#promptLib').value || undefined,
-    prompt: $('#prompt').value,
+    promptId: suite ? undefined : $('#promptLib').value || undefined,
+    prompt: suite ? undefined : $('#prompt').value,
     rules: $('#rules').value,
     instances: readInstances(),
-    settings: { permissions: $('#permissions').value, timeoutMin: Number($('#timeoutMin').value), schedule: $('#schedule').value, measureQuota: $('#measureQuota').checked, repeats: Math.max(1, Math.min(10, Math.round(Number($('#repeats').value)) || 1)) },
+    followUps: readFollowUps(),
+    settings: {
+      permissions: $('#permissions').value, timeoutMin: Number($('#timeoutMin').value), schedule: $('#schedule').value, measureQuota: $('#measureQuota').checked,
+      repeats: Math.max(1, Math.min(10, Math.round(Number($('#repeats').value)) || 1)), maxParallel: Math.max(0, Math.min(20, Math.round(Number($('#maxParallel').value)) || 0)),
+    },
   };
-  if (!body.prompt.trim()) return ($('#formError').textContent = 'Escreva um prompt.');
+  if (suite && !readSuitePick().length) return ($('#formError').textContent = 'Marque ao menos um prompt para a suíte.');
+  if (!suite && !body.prompt.trim()) return ($('#formError').textContent = 'Escreva um prompt.');
   if (!body.instances.length) return ($('#formError').textContent = 'Adicione ao menos uma instância.');
   if (body.instances.find((i) => i.mode === 'skills' && !i.skills.length)) return ($('#formError').textContent = 'Selecione ao menos uma skill nas instâncias com skills.');
+  if (lastEstimate?.over && !confirm('A estimativa passa do limite da janela de 5 horas do Claude. As instâncias podem parar no meio. Rodar mesmo assim?')) return;
   store.set('mm.lastForm', { instances: body.instances, settings: body.settings });
+  const label = $('#runBtn').textContent;
   $('#runBtn').disabled = true; $('#runBtn').textContent = 'Iniciando…';
   try {
-    const run = await api('/api/runs', { method: 'POST', body });
-    await loadHistory();
-    location.hash = `#/run/${run.id}`;
+    if (suite) {
+      const s = await api('/api/suites', { method: 'POST', body: { ...body, promptIds: readSuitePick(), name: $('#suiteName').value } });
+      await loadHistory();
+      location.hash = `#/suite/${s.id}`;
+    } else {
+      const run = await api('/api/runs', { method: 'POST', body });
+      await loadHistory();
+      location.hash = `#/run/${run.id}`;
+    }
   } catch (e) { $('#formError').textContent = e.message; }
-  finally { $('#runBtn').disabled = false; $('#runBtn').textContent = 'Rodar benchmark'; }
+  finally { $('#runBtn').disabled = false; $('#runBtn').textContent = label; }
 }
 
 function showView(name) {
@@ -285,6 +383,8 @@ function showView(name) {
   $('#runView').classList.toggle('hidden', name !== 'run');
   $('#historyView').classList.toggle('hidden', name !== 'history');
   $('#settingsView').classList.toggle('hidden', name !== 'settings');
+  $('#suiteView').classList.toggle('hidden', name !== 'suite');
+  if (name !== 'suite') currentSuite = null;
   $('#navNew').classList.toggle('active', name === 'new');
   $('#navHistory').classList.toggle('active', name === 'history');
   $('#navSettings').classList.toggle('active', name === 'settings');
@@ -295,7 +395,12 @@ function showNew(prefill) {
   showView('new');
   currentRun = null; markHistory();
   const last = prefill || store.get('mm.lastForm', null);
-  if (prefill?.prompt != null) { $('#prompt').value = prefill.prompt; $('#promptLib').value = prefill.promptId || ''; updatePromptLibInfo(); }
+  if (prefill?.prompt != null) { $('#suiteToggle').checked = false; syncSuiteMode(); $('#prompt').value = prefill.prompt; $('#promptLib').value = prefill.promptId || ''; updatePromptLibInfo(); }
+  if (prefill?.suitePromptIds) {
+    $('#suiteToggle').checked = true; $('#suiteName').value = prefill.suiteName || '';
+    store.set('mm.suitePick', prefill.suitePromptIds); renderSuitePick(); syncSuiteMode();
+  }
+  if (prefill) setFollowUps(prefill.followUps || []);
   if (prefill?.rules) $('#rules').value = prefill.rules;
   if (last?.settings) {
     $('#permissions').value = last.settings.permissions || 'full';
@@ -303,24 +408,45 @@ function showNew(prefill) {
     $('#schedule').value = last.settings.schedule || 'parallel';
     $('#measureQuota').checked = last.settings.measureQuota !== false;
     $('#repeats').value = last.settings.repeats || 1;
+    $('#maxParallel').value = last.settings.maxParallel ?? 4;
   }
+  syncParallelField();
+  scheduleEstimate();
   if (prefill || !$('#instances').children.length) {
     $('#instances').innerHTML = '';
     (last?.instances?.length ? last.instances : [{ provider: 'claude', model: 'claude-opus-5-5', effort: 'medium', mode: 'pure' }]).forEach(addInstanceRow);
   }
 }
 
+// A execução paralela tem limite de simultâneas; na sequencial o campo some (é sempre uma por vez).
+function syncParallelField() {
+  const seq = $('#schedule').value === 'sequential';
+  $('#maxParallel').classList.toggle('hidden', seq);
+  $('#maxParallelLabel').classList.toggle('hidden', seq);
+}
+
 // ---------------- LISTA LATERAL ----------------
+// Benchmarks avulsos e suítes, do mais recente para o mais antigo. Os benchmarks de uma suíte ficam dentro da página da suíte.
 async function loadHistory() {
-  const runs = await api('/api/runs');
-  $('#history').innerHTML = runs.map((r) => {
-    const running = r.instances.some((i) => i.status === 'running' || i.status === 'queued');
-    return `<a href="#/run/${r.id}" data-id="${r.id}" title="${esc(r.prompt.slice(0, 200))}"><div class="h-prompt">${esc(runName(r, 5))}</div>
-      <div class="h-meta">${running ? '<span class="st run">Rodando</span>' : `${fmtDateTime(r.createdAt)} · ${r.instances.length} instâncias`}</div></a>`;
-  }).join('') || '<span class="hint" style="padding: 0 var(--s2)">Nenhum benchmark ainda.</span>';
+  const [runs, suites] = await Promise.all([api('/api/runs'), api('/api/suites').catch(() => [])]);
+  const items = [
+    ...runs.filter((r) => !r.suiteId || !suites.some((s) => s.id === r.suiteId)).map((r) => ({ at: r.createdAt, html: (() => {
+      const running = r.instances.some((i) => i.status === 'running' || i.status === 'queued');
+      return `<a href="#/run/${r.id}" data-id="${r.id}" title="${esc(r.prompt.slice(0, 200))}"><div class="h-prompt">${esc(runName(r, 5))}</div>
+        <div class="h-meta">${running ? '<span class="st run">Rodando</span>' : `${fmtDateTime(r.createdAt)} · ${r.instances.length} instâncias`}</div></a>`;
+    })() })),
+    ...suites.map((s) => ({ at: s.createdAt, html: `<a href="#/suite/${s.id}" data-suite="${s.id}"><div class="h-prompt">${esc(s.name)}</div>
+      <div class="h-meta">${s.running ? '<span class="st run">Rodando</span> · ' : ''}Suíte · ${s.finished} de ${s.count} prompts</div></a>` })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  $('#history').innerHTML = items.map((x) => x.html).join('') || '<span class="hint" style="padding: 0 var(--s2)">Nenhum benchmark ainda.</span>';
   markHistory();
 }
-function markHistory() { $$('#history a').forEach((a) => { const on = a.dataset.id === currentRun?.id; a.classList.toggle('active', on); a.toggleAttribute('aria-current', on); }); }
+function markHistory() {
+  $$('#history a').forEach((a) => {
+    const on = a.dataset.id ? a.dataset.id === currentRun?.id : a.dataset.suite === (currentSuite?.id || currentRun?.suiteId);
+    a.classList.toggle('active', !!on); a.toggleAttribute('aria-current', !!on);
+  });
+}
 
 // ---------------- EXECUÇÃO ----------------
 // Título de página: no máximo 6 palavras (DNA 1.9)
@@ -381,16 +507,20 @@ async function showRun(id) {
   $('#runTitle').textContent = runName(currentRun);
   $('#runDate').textContent = fmtDate(currentRun.createdAt);
   $('#runPromptText').textContent = currentRun.prompt;
+  $('#runFollowUps').innerHTML = (currentRun.followUps || []).map((t, k) => `<div class="follow-turn"><h3>Turno ${k + 2}</h3><pre class="prompt-text prompt-open">${esc(t)}</pre></div>`).join('');
   const s = currentRun.settings || {};
   const pr = currentRun.promptRef;
+  const suiteName = currentRun.suiteId ? (await api(`/api/suites/${encodeURIComponent(currentRun.suiteId)}`).catch(() => null))?.name : null;
   $('#runConfig').innerHTML = [
+    ...(suiteName ? [['Suíte', `<a href="#/suite/${esc(currentRun.suiteId)}">${esc(suiteName)}</a>`]] : []),
     ['Prompt', pr ? `${esc(pr.title)}${pr.modified ? ' <span class="text-warning">(modificado)</span>' : ''}` : 'Prompt livre'],
+    ...(currentRun.followUps?.length ? [['Conversa', `${currentRun.followUps.length + 1} turnos na mesma sessão`]] : []),
     ['Tipo', pr ? esc(config.types?.[pr.type || 'web']?.label || pr.type) : 'Detectado pelas saídas'],
     ['Verificação', pr?.verify ? 'Testes automáticos ao fim de cada instância' : 'Manual (nota e checklist)'],
     ...(pr?.fixtures?.length ? [['Arquivos de entrada', esc(pr.fixtures.length > 4 ? `${pr.fixtures.length} arquivos` : pr.fixtures.join(', '))]] : []),
     ['Instâncias', String(currentRun.instances.length)],
     ...(s.repeats > 1 ? [['Repetições', `${s.repeats} por configuração`]] : []),
-    ['Execução', s.schedule === 'sequential' ? 'Sequencial, em ordem aleatória' : 'Paralela'],
+    ['Execução', s.schedule === 'sequential' ? 'Sequencial, em ordem aleatória' : s.maxParallel > 0 ? `Paralela, até ${s.maxParallel} ao mesmo tempo, em ordem aleatória` : 'Paralela'],
     ['Permissões', s.permissions === 'edits' ? 'Só editar arquivos' : 'Total'],
     ['Tempo limite', `${s.timeoutMin} min`],
     ['Iniciado em', esc(fmtDateTime(currentRun.createdAt))],
@@ -515,6 +645,8 @@ function cardHtml(i, deltas) {
       ${dq ? `<div><span class="k">Cota 5h</span><span class="v">${fmtDelta(dq.d, dq.reset)}</span></div>` : ''}
       ${ck ? `<div><span class="k">Checklist</span><span class="v">${i.checkScore ?? 0}/${ck}</span></div>` : ''}
       ${hasVerify() ? `<div><span class="k">Testes</span><span class="v">${testsText(i)}</span></div>` : ''}
+      ${i.turnTotal > 1 ? `<div><span class="k">Conversa</span><span class="v">${running ? `turno ${i.turn}/${i.turnTotal}` : `${i.turnTotal} turnos`}</span></div>` : ''}
+      ${i.toolStats ? `<div title="Chamadas de ferramenta registradas na linha do tempo"><span class="k">Ferramentas</span><span class="v">${i.toolStats.calls}</span></div>` : ''}
     </div>
     ${flags ? `<div class="flags">${flags}</div>` : ''}
     <div class="icard-actions">
@@ -522,9 +654,12 @@ function cardHtml(i, deltas) {
       ${i.verify && view?.kind !== 'report' ? '<button type="button" class="btn btn-text" data-act="tests">Ver testes</button>' : ''}
       ${ck ? '<button type="button" class="btn btn-text" data-act="checklist">Avaliar</button>' : ''}
       <button type="button" class="btn btn-text" data-act="log">Ver log</button>
+      <button type="button" class="btn btn-text" data-act="timeline">Linha do tempo</button>
       <button type="button" class="btn btn-text" data-act="files">Ver arquivos</button>
       <button type="button" class="btn btn-text" data-act="open">Abrir pasta</button>
-      ${running ? '<button type="button" class="btn btn-text danger push" data-act="cancel">Cancelar</button>' : '<button type="button" class="btn btn-text push" data-act="rerun">Rodar de novo</button>'}
+      ${running ? '<button type="button" class="btn btn-text danger push" data-act="cancel">Cancelar</button>'
+        : i.status === 'interrupted' ? '<button type="button" class="btn btn-text push" data-act="rerun" title="Roda esta instância do zero, na mesma pasta">Retomar</button>'
+        : '<button type="button" class="btn btn-text push" data-act="retry" title="Nova repetição da mesma configuração. Esta execução fica guardada">Rodar de novo</button>'}
     </div>
     <div class="rating">
       <input type="number" min="0" max="10" step="0.5" placeholder="Nota" aria-label="Nota de 0 a 10" value="${i.score ?? ''}" data-score>
@@ -541,6 +676,7 @@ function renderCards() {
   renderCompare();
   renderRepeats();
   renderRunTotals();
+  renderNotice();
 }
 function hydrateThumbs() {
   for (const card of $$('#cards .icard')) {
@@ -567,6 +703,7 @@ function updateCard(inst) {
   renderCompare();
   renderRepeats();
   renderRunTotals();
+  renderNotice();
   // Preview aberto nesta instância: atualiza o relatório quando a verificação termina.
   if (!$('#previewModal').classList.contains('hidden') && preview.inst?.id === inst.id) {
     preview.inst = inst;
@@ -596,7 +733,17 @@ const SORT_KEYS = {
   testes: { label: 'Testes', get: (i) => (i.verify?.status === 'done' && i.verify.total ? i.verify.passed / i.verify.total : null) },
   turnos: { label: 'Turnos', get: (i) => i.turns },
   arquivos: { label: 'Arquivos', get: (i) => i.fileCount },
+  ferramentas: { label: 'Ferramentas', get: (i) => i.toolStats?.calls },
+  porTeste: { label: 'Custo por teste', get: (i) => costPerPoint(i, 'tests') },
+  porItem: { label: 'Custo por item', get: (i) => costPerPoint(i, 'check') },
 };
+// Custo por ponto: custo dividido pelos testes que passaram (ou pelos itens do checklist marcados). Sem ponto, não há valor.
+function costPerPoint(i, by) {
+  const c = costOf(i)?.v;
+  const pts = by === 'tests' ? (i.verify?.status === 'done' ? i.verify.passed : null) : i.checkScore;
+  return c != null && pts ? c / pts : null;
+}
+const fmtPerPoint = (i, by) => { const v = costPerPoint(i, by); return v == null ? '—' : `${costOf(i).exact ? '' : '~'}${fmtUsd(v)}`; };
 let sortState = null; // { key, dir: 1 | -1 }
 function sortedRows(rows) {
   if (!sortState) return rows;
@@ -621,16 +768,19 @@ function renderCompare() {
   const ckTotal = currentRun.promptRef?.checklist?.length;
   $('#compare').innerHTML = `<thead><tr>
       <th>Modelo</th>${blind ? '' : '<th>Ferramenta</th>'}<th>Modo</th><th>Status</th><th>Alertas</th>
-      ${hasVerify() ? sortTh('testes') : ''}${ckTotal ? '<th class="r">Checklist</th>' : ''}${sortTh('tempo')}${sortTh('entrada')}<th class="r">Cache lido</th>${sortTh('saida')}${sortTh('custo')}${hasDelta ? '<th class="r">Cota 5h</th>' : ''}
-      ${sortTh('turnos')}${sortTh('arquivos')}${sortTh('nota')}<th>Isolamento</th>${blind ? '' : '<th>CLI</th>'}
+      ${hasVerify() ? sortTh('testes') : ''}${ckTotal ? '<th class="r">Checklist</th>' : ''}${sortTh('tempo')}${sortTh('entrada')}<th class="r">Cache lido</th>${sortTh('saida')}${sortTh('custo')}
+      ${hasVerify() ? sortTh('porTeste') : ''}${ckTotal ? sortTh('porItem') : ''}${hasDelta ? '<th class="r">Cota 5h</th>' : ''}
+      ${sortTh('turnos')}${sortTh('ferramentas')}${sortTh('arquivos')}${sortTh('nota')}<th>Isolamento</th>${blind ? '' : '<th>CLI</th>'}
     </tr></thead><tbody>${rows.map((i) => `<tr>
       <td class="strong">${esc(instTitle(i))}</td>
       ${blind ? '' : `<td>${esc(i.providerLabel)}</td>`}
       <td class="c2">${MODE_LABEL[i.mode]}</td><td>${statusHtml(i.status)}</td><td>${alertsText(i)}</td>
       ${hasVerify() ? `<td class="r">${testsText(i)}</td>` : ''}${ckTotal ? `<td class="r">${i.checkScore != null ? `${i.checkScore}/${ckTotal}` : '—'}</td>` : ''}
       <td class="r">${fmtDur(i.durationMs)}</td><td class="r">${fmtTok(i.tokensIn)}</td><td class="r">${fmtTok(i.usage?.cacheRead)}</td>
-      <td class="r">${fmtTok(i.tokensOut)}</td><td class="r">${fmtCost(i)}</td>${hasDelta ? `<td class="r">${deltas[i.id] ? fmtDelta(deltas[i.id].d, deltas[i.id].reset) : '—'}</td>` : ''}
-      <td class="r">${i.turns ?? '—'}</td><td class="r">${i.fileCount ?? '—'}</td><td class="r">${i.score ?? '—'}</td>
+      <td class="r">${fmtTok(i.tokensOut)}</td><td class="r">${fmtCost(i)}</td>
+      ${hasVerify() ? `<td class="r">${fmtPerPoint(i, 'tests')}</td>` : ''}${ckTotal ? `<td class="r">${fmtPerPoint(i, 'check')}</td>` : ''}
+      ${hasDelta ? `<td class="r">${deltas[i.id] ? fmtDelta(deltas[i.id].d, deltas[i.id].reset) : '—'}</td>` : ''}
+      <td class="r">${i.turns ?? '—'}</td><td class="r">${i.toolStats?.calls ?? '—'}</td><td class="r">${i.fileCount ?? '—'}</td><td class="r">${i.score ?? '—'}</td>
       <td class="c2" title="${esc(i.leaks?.join(', ') || '')}">${ISO_LABEL[i.isolation] || esc(i.isolation)}${i.mode === 'full' ? '' : i.isolationVerified ? ', verificado' : ', não verificável'}</td>
       ${blind ? '' : `<td class="c3">${esc(i.cliVersion || '')}</td>`}
     </tr>`).join('')}</tbody>`;
@@ -691,8 +841,42 @@ $('#cards').addEventListener('click', async (e) => {
     }
     case 'open': api(`${base}/open`, { method: 'POST' }); break;
     case 'cancel': api(`${base}/cancel`, { method: 'POST' }); break;
-    case 'rerun': if (confirm('Apagar os arquivos desta instância e rodar de novo?')) { logTails[id] = []; await api(`${base}/rerun`, { method: 'POST' }); } break;
+    case 'timeline': openTimeline(inst); break;
+    case 'rerun':
+      if (confirm('Rodar esta instância do zero? Os arquivos parciais da execução interrompida são apagados.')) {
+        logTails[id] = [];
+        try { await api(`${base}/rerun`, { method: 'POST' }); } catch (err) { alert(err.message); }
+      }
+      break;
+    case 'retry':
+      if (confirm('Rodar uma nova repetição desta configuração? Esta execução fica guardada e entra na média.')) {
+        try { await api(`${base}/retry`, { method: 'POST' }); await refreshRunQuiet(); } catch (err) { alert(err.message); }
+      }
+      break;
   }
+});
+// Recarrega o benchmark aberto (instâncias novas, retomadas) sem trocar de tela.
+async function refreshRunQuiet() {
+  if (!currentRun) return;
+  try { currentRun = await api(`/api/runs/${currentRun.id}`); } catch { return; }
+  renderCards();
+}
+function renderNotice() {
+  const box = $('#runNotice');
+  const n = currentRun.instances.filter((i) => i.status === 'interrupted').length;
+  let html = '';
+  if (currentRun.held) html = '<span>Na fila da suíte: começa quando o benchmark anterior terminar.</span>';
+  else if (n) html = `<span class="text-warning">${n} ${n > 1 ? 'instâncias foram interrompidas' : 'instância foi interrompida'} quando o servidor reiniciou.</span>
+    <button type="button" class="btn btn-text" id="resumeRunBtn">Retomar interrompidas</button>`;
+  box.innerHTML = html;
+  box.classList.toggle('hidden', !html);
+}
+$('#runNotice').addEventListener('click', async (e) => {
+  const b = e.target.closest('#resumeRunBtn');
+  if (!b || !currentRun) return;
+  if (!confirm('Rodar do zero as instâncias interrompidas? Os arquivos parciais delas são apagados.')) return;
+  b.disabled = true;
+  try { await api(`/api/runs/${currentRun.id}/resume`, { method: 'POST' }); await refreshRunQuiet(); } catch (err) { alert(err.message); b.disabled = false; }
 });
 $('#cards').addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.thumb[data-act]')) { e.preventDefault(); e.target.click(); }
@@ -716,7 +900,7 @@ $('#deleteRunBtn').onclick = async () => {
 $('#reuseBtn').onclick = () => {
   const r = currentRun;
   location.hash = '#/';
-  showNew({ prompt: r.prompt, promptId: r.promptRef?.id, rules: r.rules, settings: r.settings, instances: r.instances.filter((i) => !i.rep || i.rep === 1).map((i) => ({ provider: i.provider, model: i.model, effort: i.effort, mode: i.mode, skills: i.skills })) });
+  showNew({ prompt: r.prompt, promptId: r.promptRef?.id, rules: r.rules, settings: r.settings, followUps: r.followUps || [], instances: r.instances.filter((i) => !i.rep || i.rep === 1).map((i) => ({ provider: i.provider, model: i.model, effort: i.effort, mode: i.mode, skills: i.skills })) });
 };
 
 // ---------------- HISTÓRICO E USO ----------------
@@ -769,21 +953,26 @@ function renderHistory() {
   const entries = Object.values(rg).map((g) => {
     const fin = g.filter((r) => r.status === 'done');
     return { g, n: g.length, ok: fin.length, score: stats(g.map((r) => r.score)), ck: stats(g.map((r) => ckFrac(r, r.checkTotal))),
-      cost: stats(fin.map((r) => costOf(r)?.v), 'low'), time: stats(fin.map((r) => r.durationMs), 'low'), prompts: new Set(g.map(promptKey)).size, est: fin.some((r) => costOf(r) && !costOf(r).exact) };
+      cost: stats(fin.map((r) => costOf(r)?.v), 'low'), time: stats(fin.map((r) => r.durationMs), 'low'), prompts: new Set(g.map(promptKey)).size, est: fin.some((r) => costOf(r) && !costOf(r).exact),
+      tests: stats(g.map((r) => (r.verifyTotal ? r.verifyPassed / r.verifyTotal : null))), passed: stats(fin.map((r) => (r.verifyTotal ? r.verifyPassed : null))) };
   });
-  const key = { score: (e) => e.score?.mean, check: (e) => e.ck?.mean, cost: (e) => e.cost?.mean, time: (e) => e.time?.mean }[rankBy];
-  const dir = rankBy === 'cost' || rankBy === 'time' ? 1 : -1;
+  // Custo por teste: custo médio dividido pelos testes que passam em média (só execuções concluídas com verificação).
+  for (const e of entries) e.costPerTest = e.cost && e.passed?.mean > 0 ? e.cost.mean / e.passed.mean : null;
+  const anyTests = entries.some((e) => e.tests);
+  const key = { score: (e) => e.score?.mean, check: (e) => e.ck?.mean, tests: (e) => e.tests?.mean, costPerTest: (e) => e.costPerTest, cost: (e) => e.cost?.mean, time: (e) => e.time?.mean }[rankBy];
+  const dir = ['cost', 'time', 'costPerTest'].includes(rankBy) ? 1 : -1;
   entries.sort((a, b) => { const x = key(a), y = key(b); if (x == null && y == null) return b.n - a.n; if (x == null) return 1; if (y == null) return -1; return (x - y) * dir || b.n - a.n; });
   // Modo e aviso vão como segunda linha (Ferramenta e Modelo) e o total de amostras é o denominador de Sucesso: a tabela cabe a partir de 1280px.
   $('#hRank').innerHTML = `<thead><tr><th class="r">Posição</th><th>Modelo</th><th>Ferramenta e modo</th><th class="r">Sucesso</th>
-    <th class="r">Nota</th><th class="r">Checklist</th><th class="r">Custo</th><th class="r">Tempo</th></tr></thead><tbody>` +
+    ${anyTests ? '<th class="r">Testes</th>' : ''}<th class="r">Nota</th><th class="r">Checklist</th><th class="r">Custo</th><th class="r">Tempo</th></tr></thead><tbody>` +
     (entries.map((e, idx) => { const r0 = e.g[0];
       const note = [e.n < 3 ? 'poucas amostras' : '', e.prompts > 1 ? `mistura ${e.prompts} prompts` : ''].filter(Boolean).join(', ');
       return `<tr><td class="r">${key(e) != null ? idx + 1 : '—'}</td>
       <td class="strong${note ? ' has-note' : ''}">${esc(r0.modelLabel)}${r0.effort ? ` <span class="c3">${esc(r0.effort)}</span>` : ''}${note ? `<span class="cell-note text-warning">${note}</span>` : ''}</td><td class="has-note">${esc(r0.providerLabel)}<span class="cell-note c2">${MODE_LABEL[r0.mode]}</span></td>
-      <td class="r">${e.ok}/${e.n}</td><td class="r">${fmtStat(e.score, fmtScore)}</td><td class="r">${fmtStat(e.ck, fmtPctN)}</td>
-      <td class="r">${e.cost && e.est ? '~' : ''}${fmtStat(e.cost, fmtUsd)}</td><td class="r">${fmtStat(e.time, (x) => fmtDur(x))}</td></tr>`; }).join('') ||
-      '<tr class="empty-row"><td colspan="8">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
+      <td class="r">${e.ok}/${e.n}</td>${anyTests ? `<td class="r">${fmtStat(e.tests, fmtPctN)}</td>` : ''}<td class="r">${fmtStat(e.score, fmtScore)}</td><td class="r">${fmtStat(e.ck, fmtPctN)}</td>
+      <td class="r${e.costPerTest != null ? ' has-note' : ''}">${e.cost && e.est ? '~' : ''}${fmtStat(e.cost, fmtUsd)}${e.costPerTest != null ? `<span class="cell-note c2">${e.est ? '~' : ''}${fmtUsd(e.costPerTest)} por teste</span>` : ''}</td><td class="r">${fmtStat(e.time, (x) => fmtDur(x))}</td></tr>`; }).join('') ||
+      '<tr class="empty-row"><td colspan="9">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
+  renderScatter(entries);
 
   const groups = {};
   for (const r of rows) (groups[`${r.provider}|${r.model}|${r.effort}|${r.mode}`] ||= []).push(r);
@@ -827,7 +1016,7 @@ function renderHistory() {
       <td class="r">${r.checkScore != null ? `${r.checkScore}/${r.checkTotal}` : '—'}</td><td class="r">${r.score ?? '—'}</td></tr>`).join('') ||
       '<tr class="empty-row"><td colspan="17">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
 }
-['hSearch', 'hProvider', 'hPeriod', 'hPrompt', 'hCategory', 'hRankBy'].forEach((id) => $('#' + id).addEventListener('input', renderHistory));
+['hSearch', 'hProvider', 'hPeriod', 'hPrompt', 'hCategory', 'hRankBy', 'hQualityAxis'].forEach((id) => $('#' + id).addEventListener('input', renderHistory));
 $('#csvBtn').onclick = () => {
   if (!historyData) return;
   const cols = ['createdAt', 'runId', 'promptTitle', 'type', 'verifyPassed', 'verifyTotal', 'checkScore', 'checkTotal', 'prompt', 'provider', 'model', 'effort', 'mode', 'status', 'durationMs', 'turns', 'tokensIn', 'cacheRead', 'tokensOut', 'costUsd', 'costEstimate', 'billing', 'quota5hStart', 'quota7dStart', 'score', 'askedQuestion', 'cliVersion'];
@@ -940,6 +1129,7 @@ function closeModals() {
   $('#previewStage').innerHTML = ''; $('#checkStage').innerHTML = ''; delete $('#checkStage').dataset.for;
   preview.inst = null;
   openLog = null;
+  $('#timelineBody').innerHTML = ''; $('#diffView').innerHTML = ''; $('#diffFiles').innerHTML = '';
 }
 $$('[data-close]').forEach((b) => b.onclick = closeModals);
 document.addEventListener('keydown', (e) => {
@@ -963,6 +1153,11 @@ function connectEvents() {
         if (idx >= 0) { currentRun.instances[idx] = msg.instance; updateCard(msg.instance); }
       }
       if (['done', 'error', 'cancelled', 'timeout'].includes(msg.instance.status)) loadHistory();
+      if (currentSuite?.runIds?.includes(msg.runId)) refreshSuiteSoon();
+    } else if (msg.type === 'runs') {
+      loadHistory();
+      if (currentRun && (!msg.runId || currentRun.id === msg.runId)) refreshRunQuiet();
+      if (currentSuite) refreshSuiteSoon();
     } else if (msg.type === 'run') {
       if (currentRun?.id === msg.runId) { currentRun.quota = msg.quota; currentRun.probe = msg.probe; renderCards(); }
     } else if (msg.type === 'quota') {
@@ -990,6 +1185,9 @@ setInterval(() => {
 }, 1000);
 setInterval(() => config && renderQuotaBox(), 60000);
 window.addEventListener('resize', scaleThumbs);
+// O gráfico do histórico é desenhado na largura real do painel: redesenha quando a janela muda.
+let scatterResize = null;
+window.addEventListener('resize', () => { clearTimeout(scatterResize); scatterResize = setTimeout(() => { if (historyData && !$('#historyView').classList.contains('hidden')) renderHistory(); }, 200); });
 
 // ---------------- COMPARTILHAR ----------------
 function renderShareList() {
@@ -999,9 +1197,9 @@ function renderShareList() {
     const state = s.revoked ? 'Revogado' : left != null && left <= 0 ? 'Expirado' : left == null ? 'Sem validade' : `Expira em ${left >= 86400000 ? Math.ceil(left / 86400000) + ' d' : Math.max(1, Math.ceil(left / 3600000)) + ' h'}`;
     const live = s.url && !s.revoked && !(left != null && left <= 0);
     const act = s.url
-      ? `<span class="row">${live ? `<button type="button" class="btn btn-text" data-copy="${esc(s.url)}">Copiar link</button><a class="btn btn-text" href="${esc(s.url)}" target="_blank" rel="noopener">Abrir</a><button type="button" class="btn btn-text danger" data-revoke="${s.id}">Revogar</button>` : ''}</span>`
+      ? `<span class="row">${live ? `<button type="button" class="btn btn-text" data-copy="${esc(s.url)}">Copiar link</button><a class="btn btn-text" href="${esc(s.url)}" target="_blank" rel="noopener">Abrir</a><button type="button" class="btn btn-text danger" data-revoke="${s.id}">Revogar</button>` : ''}${s.voting ? `<button type="button" class="btn btn-text" data-votes="${s.id}">Ver votos</button>` : ''}</span>`
       : `<button type="button" class="btn btn-text" data-open="${esc(s.file || s.folder)}">Mostrar na pasta</button>`;
-    return `<li><span>${esc(fmtDateTime(s.createdAt))} · ${s.blind ? 'Cego' : 'Identificado'} · ${s.url ? 'Link' : 'Zip'}${s.url ? ` · <span class="${live ? '' : 'c3'}">${state}</span>` : ''}</span>${act}</li>`;
+    return `<li><span>${esc(fmtDateTime(s.createdAt))} · ${s.blind ? 'Cego' : 'Identificado'} · ${s.url ? (s.voting ? 'Link com votação' : 'Link') : 'Zip'}${s.url ? ` · <span class="${live ? '' : 'c3'}">${state}</span>` : ''}</span>${act}</li>`;
   }).join('') : '<li class="c3">Nenhum pacote gerado ainda.</li>';
 }
 async function refreshRun() { currentRun = await api(`/api/runs/${currentRun.id}`); renderCards(); renderShareList(); }
@@ -1024,6 +1222,7 @@ function syncShareUi() {
   $('#cloudSetup').classList.toggle('hidden', !link || cloudOk());
   $('#cloudWhere').classList.toggle('hidden', !link || !cloudOk());
   $('#shareGo').disabled = link && !cloudOk();
+  $('#shareVotingRow').classList.toggle('hidden', !link); // o zip abre offline, sem servidor para guardar votos
   if (cloudOk()) {
     const host = (cloud.baseUrl || '').replace(/^https:\/\//, '');
     $('#cloudWhere').innerHTML = `<span>Publica em <span class="strong-text">${esc(host)}</span>${cloud.accountName ? `, conta ${esc(cloud.accountName)}` : ''}.</span><button type="button" class="btn btn-text" id="cloudChangeBtn">Alterar</button>`;
@@ -1105,7 +1304,7 @@ $$('input[name="shareType"]').forEach((r) => r.onchange = () => { const open = $
 $('#shareGo').onclick = async () => {
   const btn = $('#shareGo'); btn.disabled = true; btn.textContent = 'Gerando…';
   try {
-    const s = await api(`/api/runs/${currentRun.id}/share`, { method: 'POST', body: { blind: $('input[name="shareType"]:checked').value === 'blind', includeLogs: $('#shareLogs').checked, publish: via() === 'link', days: Number($('#shareDays').value) } });
+    const s = await api(`/api/runs/${currentRun.id}/share`, { method: 'POST', body: { blind: $('input[name="shareType"]:checked').value === 'blind', includeLogs: $('#shareLogs').checked, publish: via() === 'link', voting: via() === 'link' && $('#shareVoting').checked, days: Number($('#shareDays').value) } });
     await refreshRun();
     if (s.url) {
       $('#shareResult').innerHTML = `Link gerado<button type="button" class="share-link" data-copy-link="${esc(s.url)}"><span class="url">${esc(s.url)}</span><span class="note">Clique para copiar</span></button>`;
@@ -1123,11 +1322,357 @@ $('#shareResult').addEventListener('click', async (e) => {
 $('#shareList').addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) api('/api/shares/open', { method: 'POST', body: { name: b.dataset.open } }); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#shareModal').classList.add('hidden'); });
 
+// ---------------- LINHA DO TEMPO ----------------
+// Cada chamada de ferramenta com início, fim e categoria (leitura, escrita, shell...). O tempo "do modelo" é o que sobra fora das ferramentas.
+const CAT_LABEL = { leitura: 'Leitura', escrita: 'Escrita', shell: 'Shell', web: 'Web', subagente: 'Subagente', planejamento: 'Planejamento', skill: 'Skill', outras: 'Outras' };
+const fmtClock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+async function openTimeline(inst) {
+  $('#timelineTitle').textContent = `Linha do tempo · ${instTitle(inst)}`;
+  $('#timelineBody').innerHTML = '<p class="hint">Carregando…</p>';
+  $('#timelineModal').classList.remove('hidden');
+  let data;
+  try { data = await api(`/api/runs/${currentRun.id}/${inst.id}/timeline`); } catch (e) { $('#timelineBody').innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+  const ev = data.events, sm = data.summary;
+  if (!ev?.length || !sm) { $('#timelineBody').innerHTML = '<p class="hint">Sem linha do tempo: a instância rodou antes desta versão do ModelMark ou ainda não chamou nenhuma ferramenta.</p>'; return; }
+  const total = sm.totalMs || 1;
+  const cats = Object.entries(sm.byCat).sort((a, b) => b[1].ms - a[1].ms || b[1].n - a[1].n);
+  const t0 = ev[0].t;
+  const ends = new Map(ev.filter((e) => e.ev === 'end').map((e) => [e.id, e]));
+  const multi = ev.some((e) => e.turn > 0);
+  const rows = ev.filter((e) => e.ev === 'start' || e.ev === 'tool' || e.ev === 'text' || e.ev === 'turn-start').map((e) => {
+    if (e.ev === 'turn-start') return multi ? `<tr><td class="r">${fmtClock(e.t - t0)}</td><td class="strong" colspan="4">Turno ${e.turn + 1}</td></tr>` : '';
+    if (e.ev === 'text') return `<tr class="tl-ev"><td class="r">${fmtClock(e.t - t0)}</td><td class="c3">Modelo</td><td class="c2">mensagem</td><td class="detail" title="${esc(e.detail)}">${esc(e.detail)}</td><td class="r">—</td></tr>`;
+    const end = e.ev === 'start' ? ends.get(e.id) : null;
+    const dur = end ? end.t - e.t : null;
+    return `<tr class="tl-ev"><td class="r">${fmtClock(e.t - t0)}</td><td>${CAT_LABEL[e.cat] || esc(e.cat)}</td><td>${esc(e.name)}${end?.error ? ' <span class="text-danger">erro</span>' : ''}${end?.unfinished ? ' <span class="c3">sem fim</span>' : ''}</td>
+      <td class="detail" title="${esc(e.detail)}">${esc(e.detail || '')}</td><td class="r">${dur != null ? fmtDur(dur) : '—'}</td></tr>`;
+  }).join('');
+  $('#timelineBody').innerHTML = `
+    <section class="metrics" aria-label="Resumo">
+      ${metricHtml('Chamadas de ferramenta', String(sm.calls), sm.errors ? `${sm.errors} com erro` : 'Nenhuma com erro')}
+      ${metricHtml('Tempo em ferramentas', fmtDur(sm.toolMs), `${Math.round((sm.toolMs / total) * 100)}% do total`)}
+      ${metricHtml('Tempo do modelo', fmtDur(Math.max(0, total - sm.toolMs)), 'Pensando e escrevendo, fora das ferramentas')}
+      ${metricHtml('Primeiro arquivo escrito', sm.firstWriteMs != null ? fmtClock(sm.firstWriteMs) : '—', 'Desde o início da instância')}
+    </section>
+    <section class="panel"><div class="panel-head"><h2>Por categoria</h2></div><div class="table-wrap"><table>
+      <thead><tr><th>Categoria</th><th class="r">Chamadas</th><th class="r">Tempo</th><th style="width: 240px">Parte do tempo total</th></tr></thead><tbody>
+      ${cats.map(([c, v]) => `<tr><td>${CAT_LABEL[c] || esc(c)}</td><td class="r">${v.n}</td><td class="r">${v.ms ? fmtDur(v.ms) : '—'}</td>
+        <td><div class="meter" role="img" aria-label="${Math.round((v.ms / total) * 100)}% do tempo"><i style="width:${Math.min(100, (v.ms / total) * 100)}%"></i></div></td></tr>`).join('')}
+      </tbody></table></div></section>
+    <section class="panel"><div class="panel-head"><h2>Passo a passo</h2><span class="t-small c3">Tempo desde o início · duração da ferramenta</span></div><div class="table-wrap"><table>
+      <thead><tr><th class="r">Tempo</th><th>Categoria</th><th>Ferramenta</th><th>Detalhe</th><th class="r">Duração</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+
+// ---------------- COMPARAR CÓDIGO ----------------
+// Diff de linhas entre os arquivos de duas instâncias (algoritmo de Myers), arquivo por arquivo.
+const DIFF_MAX_BYTES = 300 * 1024;
+const TEXT_EXT = /\.(html?|css|js|mjs|cjs|ts|tsx|jsx|json|md|txt|py|sql|csv|tsv|svg|xml|ya?ml|toml|sh|ps1|bat|cmd|go|rs|java|rb|php|c|h|cpp|cs|kt|swift|vue|svelte|ini|env|gitignore)$/i;
+const diffState = { files: [], current: null, a: null, b: null };
+function myersDiff(a, b) {
+  // Devolve [{op: ' ' | '-' | '+', line}] com o menor número de inserções e remoções.
+  const n = a.length, m = b.length, max = n + m, off = max;
+  const v = new Int32Array(2 * max + 2); const trace = [];
+  for (let d = 0; d <= max; d++) {
+    trace.push(v.slice());
+    for (let k = -d; k <= d; k += 2) {
+      let x = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1;
+      let y = x - k;
+      while (x < n && y < m && a[x] === b[y]) { x++; y++; }
+      v[off + k] = x;
+      if (x >= n && y >= m) {
+        const out = [];
+        for (let dd = d; dd > 0 || x > 0 || y > 0; dd--) {
+          const vv = trace[dd]; const kk = x - y;
+          const prevK = kk === -dd || (kk !== dd && vv[off + kk - 1] < vv[off + kk + 1]) ? kk + 1 : kk - 1;
+          const px = dd > 0 ? vv[off + prevK] : 0, py = px - prevK;
+          while (x > px && y > py) { out.push({ op: ' ', line: a[x - 1] }); x--; y--; }
+          if (dd > 0) { if (x === px) out.push({ op: '+', line: b[y - 1] }); else out.push({ op: '-', line: a[x - 1] }); x = px; y = py; }
+          if (dd <= 0) break;
+        }
+        return out.reverse();
+      }
+    }
+  }
+  return [];
+}
+const splitLines = (t) => t.replace(/\r\n/g, '\n').split('\n');
+async function fetchText(inst, p) { const r = await fetch(fileUrl(inst, p)); if (!r.ok) throw new Error(`${r.status}`); return r.text(); }
+function fillDiffSelects() {
+  const list = orderedInstances();
+  const opts = list.map((i) => `<option value="${esc(i.id)}">${esc(instTitle(i))}</option>`).join('');
+  $('#diffA').innerHTML = opts; $('#diffB').innerHTML = opts;
+  $('#diffA').value = diffState.a && list.some((i) => i.id === diffState.a) ? diffState.a : list[0]?.id || '';
+  $('#diffB').value = diffState.b && list.some((i) => i.id === diffState.b) ? diffState.b : list[1]?.id || list[0]?.id || '';
+}
+async function openDiff() {
+  if (!currentRun || currentRun.instances.length < 2) return alert('Comparar código precisa de ao menos duas instâncias.');
+  $('#diffModal').classList.remove('hidden');
+  fillDiffSelects();
+  await loadDiffFiles();
+}
+async function loadDiffFiles() {
+  const A = currentRun.instances.find((i) => i.id === $('#diffA').value), B = currentRun.instances.find((i) => i.id === $('#diffB').value);
+  diffState.a = A?.id; diffState.b = B?.id;
+  $('#diffFiles').innerHTML = '<p class="hint" style="padding: var(--s2)">Carregando…</p>'; $('#diffView').innerHTML = '';
+  if (!A || !B) return;
+  const [fa, fb] = await Promise.all([api(`/api/runs/${currentRun.id}/${A.id}/files`), api(`/api/runs/${currentRun.id}/${B.id}/files`)]);
+  const fixtures = new Set(currentRun.promptRef?.fixtures || []);
+  const map = new Map();
+  for (const f of fa) map.set(f.path, { path: f.path, a: f.size });
+  for (const f of fb) map.set(f.path, { ...(map.get(f.path) || { path: f.path }), b: f.size });
+  const files = [...map.values()].filter((f) => TEXT_EXT.test(f.path)).sort((x, y) => x.path.localeCompare(y.path));
+  // Compara o conteúdo (até o limite de tamanho) para mostrar o estado de cada arquivo na lista.
+  await Promise.all(files.map(async (f) => {
+    if (f.a == null) { f.state = 'só em B'; return; }
+    if (f.b == null) { f.state = 'só em A'; return; }
+    if (f.a > DIFF_MAX_BYTES || f.b > DIFF_MAX_BYTES) { f.state = f.a === f.b ? 'grande demais' : 'diferente'; f.big = true; return; }
+    try {
+      const [ta, tb] = await Promise.all([fetchText(A, f.path), fetchText(B, f.path)]);
+      f.ta = ta; f.tb = tb;
+      if (ta === tb) { f.state = 'igual'; return; }
+      const d = myersDiff(splitLines(ta), splitLines(tb));
+      f.add = d.filter((x) => x.op === '+').length; f.del = d.filter((x) => x.op === '-').length; f.diff = d;
+      f.state = `+${f.add} −${f.del}`;
+    } catch { f.state = 'não foi possível ler'; }
+  }));
+  for (const f of files) f.fixture = fixtures.has(f.path);
+  diffState.files = files;
+  renderDiffFiles();
+  const first = diffState.files.find((f) => visibleDiffFile(f));
+  if (first) showDiffFile(first.path); else $('#diffView').innerHTML = '<p class="hint">Nenhum arquivo de texto diferente entre as duas instâncias.</p>';
+}
+const visibleDiffFile = (f) => !$('#diffOnlyChanged').checked || (f.state !== 'igual');
+function renderDiffFiles() {
+  const list = diffState.files.filter(visibleDiffFile);
+  $('#diffFiles').innerHTML = list.map((f) => `<button type="button" data-path="${esc(f.path)}" aria-current="${f.path === diffState.current}">
+    <span class="df-path">${esc(f.path)}</span><span class="df-st">${esc(f.state)}${f.fixture ? ' · arquivo de entrada' : ''}</span></button>`).join('') ||
+    '<p class="hint" style="padding: var(--s2)">Nenhum arquivo diferente.</p>';
+}
+function showDiffFile(p) {
+  const f = diffState.files.find((x) => x.path === p);
+  if (!f) return;
+  diffState.current = p;
+  renderDiffFiles();
+  const A = currentRun.instances.find((i) => i.id === diffState.a), B = currentRun.instances.find((i) => i.id === diffState.b);
+  const head = `<div class="diff-head"><h2>${esc(p)}</h2><p class="t-small c3"><span class="text-danger">−</span> ${esc(instTitle(A))} · <span class="text-success">+</span> ${esc(instTitle(B))}</p></div>`;
+  if (f.big) { $('#diffView').innerHTML = head + '<p class="hint">Arquivo grande demais para comparar aqui. Abra as pastas das instâncias.</p>'; return; }
+  if (f.state === 'igual') { $('#diffView').innerHTML = head + '<p class="hint">Conteúdo idêntico nas duas instâncias.</p>'; return; }
+  const ops = f.diff || (f.a == null ? splitLines(f.tb || '').map((line) => ({ op: '+', line })) : f.b == null ? splitLines(f.ta || '').map((line) => ({ op: '-', line })) : []);
+  if (!f.diff && (f.a == null || f.b == null)) {
+    // Arquivo só de um lado: busca o conteúdo para mostrar.
+    const inst = f.a == null ? B : A;
+    fetchText(inst, p).then((t) => { (f.a == null ? (f.tb = t) : (f.ta = t)); f.diff = splitLines(t).map((line) => ({ op: f.a == null ? '+' : '-', line })); if (diffState.current === p) showDiffFile(p); }).catch(() => {});
+    if (!ops.length) { $('#diffView').innerHTML = head + '<p class="hint">Carregando…</p>'; return; }
+  }
+  // Mostra 3 linhas de contexto em volta das mudanças e resume os trechos iguais.
+  let la = 0, lb = 0;
+  const numbered = ops.map((o) => { if (o.op !== '+') la++; if (o.op !== '-') lb++; return { ...o, na: o.op !== '+' ? la : '', nb: o.op !== '-' ? lb : '' }; });
+  const keep = new Array(numbered.length).fill(false);
+  numbered.forEach((o, k) => { if (o.op !== ' ') for (let j = Math.max(0, k - 3); j <= Math.min(numbered.length - 1, k + 3); j++) keep[j] = true; });
+  const out = [];
+  for (let k = 0; k < numbered.length;) {
+    if (keep[k]) { const o = numbered[k]; out.push(`<span class="dl ${o.op === '+' ? 'add' : o.op === '-' ? 'del' : ''}"><span class="ln">${o.na}</span><span class="ln">${o.nb}</span><span>${o.op === ' ' ? '' : o.op === '-' ? '−' : '+'}</span><span>${esc(o.line)}</span></span>`); k++; continue; }
+    let j = k; while (j < numbered.length && !keep[j]) j++;
+    out.push(`<span class="dl gap"><span></span><span></span><span></span><span>${j - k} ${j - k > 1 ? 'linhas iguais' : 'linha igual'}</span></span>`);
+    k = j;
+  }
+  $('#diffView').innerHTML = head + `<pre class="diff-lines">${out.join('')}</pre>`;
+}
+$('#diffBtn').onclick = openDiff;
+$('#diffA').addEventListener('change', loadDiffFiles);
+$('#diffB').addEventListener('change', loadDiffFiles);
+$('#diffOnlyChanged').addEventListener('change', renderDiffFiles);
+$('#diffFiles').addEventListener('click', (e) => { const b = e.target.closest('[data-path]'); if (b) showDiffFile(b.dataset.path); });
+
+// ---------------- SUÍTE ----------------
+// Placar: cada configuração (posição na lista de instâncias) em todos os prompts da suíte.
+async function showSuite(id) {
+  showView('suite');
+  currentRun = null;
+  try { currentSuite = await api(`/api/suites/${encodeURIComponent(id)}`); } catch { location.hash = '#/'; return; }
+  markHistory();
+  renderSuite();
+}
+let suiteTimer = null;
+const refreshSuiteSoon = () => { clearTimeout(suiteTimer); suiteTimer = setTimeout(async () => { if (!currentSuite) return; try { currentSuite = await api(`/api/suites/${encodeURIComponent(currentSuite.id)}`); renderSuite(); } catch {} }, 500); };
+function suiteRunState(r) {
+  const st = r.instances.map((i) => i.status);
+  if (r.held && st.some((s) => s === 'queued')) return { text: 'Na fila', cls: '' };
+  if (st.some((s) => s === 'running' || s === 'queued')) return { text: 'Rodando', cls: 'run' };
+  if (st.some((s) => s === 'interrupted')) return { text: 'Interrompido', cls: 'err' };
+  if (st.every((s) => s === 'cancelled')) return { text: 'Cancelado', cls: '' };
+  return { text: 'Concluído', cls: '' };
+}
+function renderSuite() {
+  const s = currentSuite;
+  $('#suiteTitle').textContent = s.name;
+  $('#suiteDate').textContent = fmtDate(s.createdAt);
+  const all = s.runs.flatMap((r) => r.instances.map((i) => ({ ...i, run: r })));
+  const active = all.some((i) => i.status === 'running' || i.status === 'queued');
+  const resumable = all.some((i) => i.status === 'interrupted' || (i.status === 'cancelled' && !i.startedAt && !i.durationMs));
+  const btn = $('#suiteActionBtn');
+  btn.textContent = active ? 'Cancelar suíte' : 'Retomar suíte';
+  btn.classList.toggle('hidden', !active && !resumable);
+  btn.dataset.action = active ? 'cancel' : 'resume';
+  const doneRuns = s.runs.filter((r) => suiteRunState(r).text === 'Concluído').length;
+  const costs = all.map(costOf).filter(Boolean);
+  const est = costs.some((c) => !c.exact);
+  $('#suiteTotals').innerHTML =
+    metricHtml('Prompts', `${doneRuns}/${s.runs.length}`, active ? 'Em andamento, um depois do outro' : 'Benchmarks concluídos') +
+    metricHtml('Instâncias', String(all.length), `${all.filter((i) => i.status === 'done').length} concluídas`) +
+    metricHtml('Custo', costs.length ? (est ? '~' : '') + fmtUsd(costs.reduce((a, c) => a + c.v, 0)) : '—', est ? 'Parte estimada' : 'Informado pelos CLIs') +
+    metricHtml('Tempo somado', fmtDur(all.reduce((a, i) => a + (i.durationMs || 0), 0)), 'Soma das instâncias');
+
+  // Agrupa por slot (posição da configuração); cada repetição é uma amostra.
+  const slots = new Map();
+  for (const i of all) { const k = i.slot ?? i.group; if (!slots.has(k)) slots.set(k, []); slots.get(k).push(i); }
+  const label = (g) => { const i = g[0]; return `${esc(i.modelLabel)}${i.effort ? ` <span class="c3">${esc(i.effort)}</span>` : ''}`; };
+  const vFrac = (i) => (i.verify?.status === 'done' && i.verify.total ? i.verify.passed / i.verify.total : null);
+  const board = [...slots.values()].map((g) => ({
+    g, tests: stats(g.map(vFrac)), ck: stats(g.map((i) => ckFrac(i, i.run.checkTotal))), score: stats(g.map((i) => i.score)),
+    cost: g.map(costOf).filter(Boolean).reduce((a, c) => a + c.v, 0), est: g.some((i) => costOf(i) && !costOf(i).exact), time: g.reduce((a, i) => a + (i.durationMs || 0), 0),
+    ok: g.filter((i) => i.status === 'done').length,
+  }));
+  const keyOf = (e) => e.tests?.mean ?? e.ck?.mean ?? (e.score ? e.score.mean / 10 : null);
+  board.sort((a, b) => { const x = keyOf(a), y = keyOf(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return y - x || a.cost - b.cost; });
+  $('#suiteBoardNote').textContent = 'Média entre os prompts; ordem pelos testes, depois checklist e nota';
+  $('#suiteBoard').innerHTML = `<thead><tr><th class="r">Posição</th><th>Modelo</th><th>Ferramenta e modo</th><th class="r">Sucesso</th><th class="r">Testes</th><th class="r">Checklist</th>
+    <th class="r">Nota</th><th class="r">Custo total</th><th class="r">Tempo total</th></tr></thead><tbody>` +
+    (board.map((e, k) => `<tr><td class="r">${keyOf(e) != null ? k + 1 : '—'}</td><td class="strong">${label(e.g)}</td>
+      <td class="has-note">${esc(e.g[0].providerLabel)}<span class="cell-note c2">${MODE_LABEL[e.g[0].mode]}</span></td><td class="r">${e.ok}/${e.g.length}</td>
+      <td class="r">${fmtStat(e.tests, fmtPctN)}</td><td class="r">${fmtStat(e.ck, fmtPctN)}</td><td class="r">${fmtStat(e.score, fmtScore)}</td>
+      <td class="r">${e.cost ? (e.est ? '~' : '') + fmtUsd(e.cost) : '—'}</td><td class="r">${fmtDur(e.time)}</td></tr>`).join('') ||
+      '<tr class="empty-row"><td colspan="9">Nenhuma instância ainda.</td></tr>') + '</tbody>';
+
+  // Matriz configuração × prompt: testes, ou checklist, ou status.
+  const cell = (i, r) => {
+    if (!i) return '—';
+    if (['running', 'queued', 'interrupted', 'error', 'timeout', 'cancelled'].includes(i.status)) return statusHtml(i.status);
+    if (r.hasVerify && i.verify?.status === 'done') return `${i.verify.passed}/${i.verify.total}`;
+    if (r.checkTotal && i.checkScore != null) return `${i.checkScore}/${r.checkTotal}`;
+    return i.score != null ? fmtScore(i.score) : '—';
+  };
+  const shortT = (r) => esc((r.title || r.name || r.id).replace(/^[^·]+·\s*/, ''));
+  $('#suiteMatrix').innerHTML = `<thead><tr><th>Modelo</th>${s.runs.map((r) => `<th class="r"><a href="#/run/${esc(r.id)}">${shortT(r)}</a></th>`).join('')}</tr></thead><tbody>` +
+    board.map((e) => `<tr><td class="strong">${label(e.g)}</td>${s.runs.map((r) => {
+      const insts = e.g.filter((i) => i.run.id === r.id);
+      return `<td class="r">${insts.map((i) => cell(i, r)).join(' · ') || '—'}</td>`;
+    }).join('')}</tr>`).join('') + '</tbody>';
+  $('#suiteRuns').innerHTML = `<thead><tr><th>Prompt</th><th>Status</th><th class="r">Instâncias</th><th class="r">Testes</th><th class="r">Custo</th></tr></thead><tbody>` +
+    s.runs.map((r) => {
+      const st = suiteRunState(r);
+      const c = r.instances.map(costOf).filter(Boolean);
+      const tests = r.hasVerify ? stats(r.instances.map(vFrac)) : null;
+      return `<tr><td><a href="#/run/${esc(r.id)}">${shortT(r)}</a></td><td><span class="st ${st.cls}">${st.text}</span></td><td class="r">${r.instances.length}</td>
+        <td class="r">${tests ? fmtPctN(tests.mean) : '—'}</td><td class="r">${c.length ? (c.some((x) => !x.exact) ? '~' : '') + fmtUsd(c.reduce((a, x) => a + x.v, 0)) : '—'}</td></tr>`;
+    }).join('') + '</tbody>';
+}
+$('#suiteActionBtn').onclick = async () => {
+  const b = $('#suiteActionBtn'), act = b.dataset.action;
+  if (act === 'cancel' && !confirm('Cancelar a suíte? As instâncias em andamento param e os prompts seguintes não rodam.')) return;
+  if (act === 'resume' && !confirm('Retomar a suíte? Instâncias interrompidas rodam do zero e os prompts que faltam entram na fila.')) return;
+  b.disabled = true;
+  try { await api(`/api/suites/${encodeURIComponent(currentSuite.id)}/${act}`, { method: 'POST' }); } catch (e) { alert(e.message); }
+  finally { b.disabled = false; refreshSuiteSoon(); loadHistory(); }
+};
+$('#suiteDeleteBtn').onclick = async () => {
+  if (!confirm('Excluir a suíte? Os benchmarks dela continuam no histórico, como benchmarks avulsos.')) return;
+  try { await api(`/api/suites/${encodeURIComponent(currentSuite.id)}`, { method: 'DELETE' }); location.hash = '#/history'; loadHistory(); } catch (e) { alert(e.message); }
+};
+$('#suiteRenameBtn').onclick = async () => {
+  const name = prompt('Nome da suíte', currentSuite.name);
+  if (name == null || !name.trim()) return;
+  try { const r = await api(`/api/suites/${encodeURIComponent(currentSuite.id)}/rename`, { method: 'POST', body: { name } }); currentSuite.name = r.name; renderSuite(); loadHistory(); } catch (e) { alert(e.message); }
+};
+
+// ---------------- GRÁFICO CUSTO × QUALIDADE ----------------
+// Uma bolinha por configuração (as mesmas linhas do ranking). Fronteira de Pareto: ninguém é ao mesmo tempo mais barato e melhor.
+// Fronteira em --text (ligada por linha), demais em --border-strong. Eixo x em escala log quando o custo varia muito.
+function renderScatter(entries) {
+  const box = $('#hScatter');
+  const axis = $('#hQualityAxis').value;
+  const q = (e) => (axis === 'tests' ? e.tests?.mean : axis === 'check' ? e.ck?.mean : e.score ? e.score.mean / 10 : null);
+  const pts = entries.map((e) => ({ e, x: e.cost?.mean, y: q(e) })).filter((p) => p.x != null && p.x > 0 && p.y != null);
+  if (pts.length < 2) { box.innerHTML = `<p class="scatter-empty">São necessárias ao menos duas configurações com custo e ${axis === 'tests' ? 'resultado de testes' : axis === 'check' ? 'checklist avaliado' : 'nota'} no filtro atual.</p>`; return; }
+  // Fronteira: ordena por custo; fica quem supera a melhor qualidade vista até ali.
+  const sorted = [...pts].sort((a, b) => a.x - b.x || b.y - a.y);
+  let best = -Infinity;
+  for (const p of sorted) { if (p.y > best + 1e-9) { p.front = true; best = p.y; } }
+  // Tamanho real em pixels (sem escalar o SVG): o texto fica no mesmo tamanho do resto da interface.
+  const W = Math.max(480, Math.round(box.clientWidth || 720)), H = 320, L = 56, R = 24, T = 24, B = 44;
+  const xs = pts.map((p) => p.x), lo = Math.min(...xs), hi = Math.max(...xs);
+  const log = hi / lo > 20;
+  const fx0 = log ? Math.log10(lo) : 0, fx1 = log ? Math.log10(hi) : hi;
+  const pad = (fx1 - fx0) * 0.08 || 1;
+  const x0 = log ? fx0 - pad : 0, x1 = fx1 + pad;
+  const X = (v) => L + (((log ? Math.log10(v) : v) - x0) / (x1 - x0)) * (W - L - R);
+  const Y = (v) => T + (1 - v) * (H - T - B);
+  const ticksY = [0, 0.25, 0.5, 0.75, 1];
+  const ticksX = log ? (() => { const out = []; for (let e = Math.floor(x0); e <= Math.ceil(x1); e++) out.push(10 ** e); return out.filter((v) => { const l = Math.log10(v); return l >= x0 && l <= x1; }); })()
+    : Array.from({ length: 5 }, (_, k) => x0 + ((x1 - x0) * k) / 4);
+  const yLabel = (v) => (axis === 'score' ? (Number.isInteger(v * 10) ? String(v * 10) : dec((v * 10).toFixed(1))) : `${Math.round(v * 100)}%`);
+  const front = sorted.filter((p) => p.front);
+  const name = (e) => `${e.g[0].modelLabel}${e.g[0].effort ? ' ' + e.g[0].effort : ''}`;
+  const yName = axis === 'tests' ? 'Testes que passaram' : axis === 'check' ? 'Checklist cumprido' : 'Nota média';
+  box.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Custo médio por qualidade, ${pts.length} configurações; ${front.length} na fronteira">
+    <g class="grid">${ticksY.map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/>`).join('')}</g>
+    <g class="axis">${ticksY.map((v) => `<text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${yLabel(v)}</text>`).join('')}
+      ${ticksX.map((v) => `<text x="${X(v)}" y="${H - B + 20}" text-anchor="middle">${fmtUsd(v)}</text>`).join('')}</g>
+    <text class="axis-label" x="${L}" y="${H - 4}">Custo médio por execução${log ? ', escala logarítmica' : ''}</text>
+    <text class="axis-label" x="${L}" y="${T - 4}">${yName}</text>
+    ${front.length > 1 ? `<polyline class="front-line" points="${front.map((p) => `${X(p.x)},${Y(p.y)}`).join(' ')}"/>` : ''}
+    ${pts.filter((p) => !p.front).map((p) => `<circle class="pt" cx="${X(p.x)}" cy="${Y(p.y)}" r="5"/>`).join('')}
+    ${front.map((p) => `<circle class="pt front" cx="${X(p.x)}" cy="${Y(p.y)}" r="5"/>`).join('')}
+    ${front.length <= 4 ? front.map((p) => `<text class="pt-label" x="${X(p.x) + 10}" y="${Y(p.y) - 8}">${esc(name(p.e))}</text>`).join('') : ''}
+    ${pts.map((p, k) => `<circle class="hit" data-k="${k}" cx="${X(p.x)}" cy="${Y(p.y)}" r="14"/>`).join('')}
+  </svg>
+  <div class="scatter-legend"><span><svg viewBox="0 0 12 12" aria-hidden="true"><circle class="front" cx="6" cy="6" r="5"/></svg>Na fronteira: nenhuma outra é mais barata e melhor ao mesmo tempo</span>
+    <span><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5"/></svg>Dominada</span></div>`;
+  const svg = $('svg', box);
+  let tip = null;
+  svg.addEventListener('mousemove', (ev) => {
+    const hit = ev.target.closest('.hit');
+    $$('.pt.hover', svg).forEach((c) => c.classList.remove('hover'));
+    if (!hit) { tip?.remove(); tip = null; return; }
+    const p = pts[Number(hit.dataset.k)];
+    const dot = $$('.pt', svg).find((c) => Math.abs(+c.getAttribute('cx') - X(p.x)) < 0.01 && Math.abs(+c.getAttribute('cy') - Y(p.y)) < 0.01);
+    dot?.classList.add('hover');
+    if (!tip) { tip = document.createElement('div'); tip.className = 'scatter-tip'; box.appendChild(tip); }
+    const r0 = p.e.g[0];
+    tip.innerHTML = `<strong>${esc(name(p.e))}</strong>${esc(r0.providerLabel)} · ${MODE_LABEL[r0.mode]}<br>${yName}: <span class="num">${yLabel(p.y)}</span> · custo médio <span class="num">${p.e.est ? '~' : ''}${fmtUsd(p.x)}</span><br>${p.e.n} execuções${p.front ? ' · na fronteira' : ''}`;
+    const rb = box.getBoundingClientRect();
+    tip.style.left = `${Math.min(ev.clientX - rb.left + 12, rb.width - tip.offsetWidth)}px`;
+    tip.style.top = `${ev.clientY - rb.top + 12}px`;
+  });
+  svg.addEventListener('mouseleave', () => { tip?.remove(); tip = null; $$('.pt.hover', svg).forEach((c) => c.classList.remove('hover')); });
+}
+
+// ---------------- VOTOS DO LINK ----------------
+async function showVotes(btn) {
+  const s = currentRun.shares.find((x) => x.id === btn.dataset.votes);
+  const li = btn.closest('li');
+  btn.disabled = true; btn.textContent = 'Lendo…';
+  try {
+    const v = await api(`/api/runs/${currentRun.id}/shares/${s.id}/votes`);
+    const label = (key) => { const inst = currentRun.instances.find((i) => i.id === s.mapping?.[key]); return inst ? `${inst.modelLabel}${inst.effort ? ' · ' + inst.effort : ''}${repTag(inst)}` : key; };
+    const parts = Object.entries(v.counts || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(label(k))} <span class="num">${n}</span>`);
+    const out = document.createElement('li');
+    out.className = 'vote-line'; out.dataset.voteFor = s.id;
+    out.innerHTML = v.total ? `Votos (${v.total}): ${parts.join(', ')}${s.blind ? '. Letras do pacote cego trocadas pelos modelos.' : ''}` : 'Nenhum voto ainda.';
+    li.parentElement.querySelector(`[data-vote-for="${s.id}"]`)?.remove();
+    li.after(out);
+    btn.textContent = 'Ver votos';
+  } catch (e) { btn.textContent = 'Ver votos'; alert(e.message); }
+  finally { btn.disabled = false; }
+}
+
 // ---------------- ROTEAMENTO ----------------
 function route() {
   closeModals();
   const m = location.hash.match(/^#\/run\/(.+)$/);
+  const sm = location.hash.match(/^#\/suite\/(.+)$/);
   if (m) showRun(decodeURIComponent(m[1]));
+  else if (sm) showSuite(decodeURIComponent(sm[1]));
   else if (location.hash === '#/history') showHistory();
   else if (location.hash === '#/settings') showSettings();
   else showNew();
@@ -1142,7 +1687,7 @@ function route() {
   config = await api('/api/config');
   config.quota ||= {};
   config.prompts = await api('/api/prompts');
-  ['promptLib', 'permissions', 'schedule', 'hProvider', 'hPrompt', 'hCategory', 'hPeriod', 'hRankBy', 'previewView'].forEach((id) => enhanceSelect($('#' + id)));
+  ['promptLib', 'permissions', 'schedule', 'hProvider', 'hPrompt', 'hCategory', 'hPeriod', 'hRankBy', 'hQualityAxis', 'previewView', 'diffA', 'diffB'].forEach((id) => enhanceSelect($('#' + id)));
   renderPromptLib();
   $('#promptLib').onchange = (e) => selectLibPrompt(e.target.value);
   $('#prompt').addEventListener('input', updatePromptLibInfo);
@@ -1158,6 +1703,21 @@ function route() {
   };
   $('#runBtn').onclick = submitRun;
   ['permissions', 'timeoutMin', 'schedule'].forEach((id) => $('#' + id).addEventListener('change', renderNeutrality));
+  // Suíte, turnos seguintes, limite de simultâneas e estimativa.
+  renderSuitePick();
+  $('#suiteToggle').onchange = syncSuiteMode;
+  $('#suitePick').addEventListener('change', () => { store.set('mm.suitePick', readSuitePick()); updateSuiteHint(); scheduleEstimate(); });
+  $('#suiteVerified').onclick = () => setPick((p) => !!p?.verify);
+  $('#suiteAll').onclick = () => setPick(() => true);
+  $('#suiteNone').onclick = () => setPick(() => false);
+  $('#addTurnBtn').onclick = () => { const row = addFollowUp(); if (row) $('textarea', row).focus(); };
+  $('#schedule').addEventListener('change', syncParallelField);
+  ['promptLib', 'repeats'].forEach((id) => $('#' + id).addEventListener('change', scheduleEstimate));
+  $('#prompt').addEventListener('input', scheduleEstimate);
+  $('#instances').addEventListener('change', scheduleEstimate);
+  $('#instances').addEventListener('input', scheduleEstimate);
+  new MutationObserver(scheduleEstimate).observe($('#instances'), { childList: true });
+  $('#shareList').addEventListener('click', (e) => { const b = e.target.closest('[data-votes]'); if (b) showVotes(b); });
   connectEvents();
   await loadHistory();
   window.addEventListener('hashchange', route);

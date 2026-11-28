@@ -1,0 +1,41 @@
+<template>
+  <style>
+    #o-logo { top: 470px; width: 360px; height: 360px; margin-left: -180px; }
+    #o-wrap { position: absolute; left: 60px; right: 60px; top: 920px; display: flex; flex-direction: column; align-items: center; gap: 28px; text-align: center; }
+    #o-word { font-size: 136px; line-height: 140px; font-weight: 600; letter-spacing: -0.05em; color: #ededed; }
+    #o-tag { font-size: 38px; line-height: 50px; color: #a3a3a3; max-width: 820px; }
+    #o-local { margin-top: 24px; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 40px; border: 1px solid #333333; border-radius: 16px; background: rgba(15, 15, 15, 0.85); }
+    #o-local b { font-size: 40px; line-height: 48px; font-weight: 500; color: #ededed; }
+    #o-local span { font-size: 28px; line-height: 38px; color: #858585; max-width: 760px; }
+  </style>
+
+  <div id="root" data-composition-id="a-outro" data-width="1080" data-height="1920">
+    <svg id="o-logo" class="ap-logo clip" viewBox="0 0 32 32" data-start="0" data-duration="4" data-track-index="1" data-layout-ignore>
+      <line id="o-base" x1="2" y1="28.6" x2="30" y2="28.6" stroke="#525252" stroke-width="0.35" stroke-linecap="round" />
+      <path class="o-col" d="M4 5L10 11V27H4V5Z" fill="#ededed" />
+      <path class="o-col" d="M13 14L16 17L19 14V27H13V14Z" fill="#ededed" />
+      <path class="o-col" d="M22 11L28 5V27H22V11Z" fill="#ededed" />
+    </svg>
+
+    <div id="o-wrap" class="clip" data-start="0" data-duration="4" data-track-index="0">
+      <h1 id="o-word">ModelMark</h1>
+      <p id="o-tag">Compare agentes de código com dados, não com impressão.</p>
+      <div id="o-local"><b>Tudo roda no seu computador.</b><span>Benchmarks, histórico e resultados ficam na sua máquina.</span></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+      // Logo: cada coluna surge devagar, subindo de leve e ganhando opacidade, uma vez só
+      tl.fromTo('.o-col', { opacity: 0, y: 3 }, { opacity: 1, y: 0, duration: 1.4, ease: 'power2.out', stagger: 0.22 }, 0.1);
+      tl.fromTo('#o-base', { opacity: 0, scaleX: 0.6, transformOrigin: '50% 50%' }, { opacity: 1, scaleX: 1, duration: 1.4, ease: 'power2.out' }, 0.5);
+      tl.fromTo('#o-word', { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 1.0, ease: 'power2.out' }, 0.7);
+      tl.fromTo('#o-tag', { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.8, ease: 'power2.out' }, 1.2);
+      tl.fromTo('#o-local', { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.8, ease: 'power2.out' }, 1.7);
+      window.__timelines = window.__timelines || {};
+      window.__timelines['a-outro'] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

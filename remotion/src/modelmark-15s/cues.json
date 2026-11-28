@@ -1,0 +1,15 @@
+{
+  "fps": 60,
+  "duration": 900,
+  "typeStart": 14,
+  "typeEnd": 84,
+  "enter": 90,
+  "split": 96,
+  "open": 225,
+  "labels": 480,
+  "swap": 510,
+  "rows": 600,
+  "table": 636,
+  "close": 765,
+  "word": 810
+}

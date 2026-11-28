@@ -4,7 +4,8 @@
     "command": "claude",
     "shell": true,
     "promptVia": "stdin",
-    "args": ["-p", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{modeArgs}", "--disallowedTools", "AskUserQuestion", "--output-format", "stream-json", "--verbose", "--include-partial-messages"],
+    "args": ["-p", "{continueArgs}", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{modeArgs}", "--disallowedTools", "AskUserQuestion", "--output-format", "stream-json", "--verbose", "--include-partial-messages"],
+    "continue": { "extra": ["--resume", "{sessionId}"], "needsSession": true },
     "modelArgs": ["--model", "{model}"],
     "effortArgs": ["--effort", "{effort}"],
     "permissionArgs": {
@@ -30,6 +31,7 @@
       { "id": "claude-opus-5-5", "label": "Opus 5.5" },
       { "id": "claude-sonnet-5-5", "label": "Sonnet 5.5" },
       { "id": "claude-haiku-5-5", "label": "Haiku 5.5" },
+      { "id": "claude-fable-5-2", "label": "Fable 5.2" },
       { "id": "claude-fable-5-1", "label": "Fable 5.1" }
     ],
     "efforts": ["low", "medium", "high", "xhigh", "max"]
@@ -39,7 +41,8 @@
     "command": "agy",
     "shell": false,
     "promptVia": "arg",
-    "args": ["{modelArgs}", "{permissionArgs}", "{modeArgs}", "--output-format", "stream-json", "-p={prompt}"],
+    "args": ["{continueArgs}", "{modelArgs}", "{permissionArgs}", "{modeArgs}", "--output-format", "stream-json", "-p={prompt}"],
+    "continue": { "extra": ["--conversation", "{sessionId}"], "needsSession": true, "verified": false },
     "modelArgs": ["--model", "{model}"],
     "effortArgs": [],
     "permissionArgs": {
@@ -94,6 +97,11 @@
     "shell": true,
     "promptVia": "stdin",
     "args": ["exec", "--json", "--skip-git-repo-check", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{modeArgs}", "-"],
+    "continue": {
+      "args": ["exec", "resume", "--json", "--skip-git-repo-check", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{sessionId}", "-"],
+      "permissionArgs": { "edits": ["-c", "sandbox_mode=\"workspace-write\""], "full": ["--dangerously-bypass-approvals-and-sandbox"] },
+      "needsSession": true
+    },
     "modelArgs": ["-m", "{model}"],
     "effortArgs": ["-c", "model_reasoning_effort={effort}"],
     "permissionArgs": {
@@ -119,5 +127,96 @@
       { "id": "gpt-5", "label": "GPT-5" }
     ],
     "efforts": ["minimal", "low", "medium", "high"]
+  },
+  "opencode": {
+    "label": "OpenCode",
+    "command": "opencode",
+    "shell": true,
+    "promptVia": "stdin",
+    "experimental": true,
+    "args": ["run", "--format", "json", "{continueArgs}", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{modeArgs}"],
+    "continue": { "extra": ["--session", "{sessionId}"], "needsSession": true },
+    "modelArgs": ["-m", "{model}"],
+    "effortArgs": ["--variant", "{effort}"],
+    "permissionArgs": {
+      "edits": [],
+      "full": ["--auto"]
+    },
+    "modeArgs": {
+      "pure": ["--pure"],
+      "skills": ["--pure"],
+      "full": []
+    },
+    "isolation": { "pure": "partial", "skills": "partial" },
+    "skillDir": ".agents/skills",
+    "globalContext": [
+      { "path": "~/.config/opencode/AGENTS.md", "kind": "instruções globais", "blockedIn": [] },
+      { "path": "~/.config/opencode/opencode.json", "kind": "MCP / config", "blockedIn": [] },
+      { "path": "~/.config/opencode/plugin", "kind": "plugins", "blockedIn": ["pure", "skills"] }
+    ],
+    "parser": "opencode-json",
+    "note": "Experimental: parser escrito a partir da documentação do formato --format json, ainda não validado num benchmark real. Modelo no formato provedor/modelo. --pure desliga só plugins externos: o modo 'Só o modelo' é parcial.",
+    "models": [
+      { "id": "anthropic/claude-sonnet-5-5", "label": "Claude Sonnet 5.5 (via OpenCode)" },
+      { "id": "openai/gpt-5", "label": "GPT-5 (via OpenCode)" }
+    ],
+    "efforts": ["minimal", "low", "medium", "high", "max"]
+  },
+  "cursor": {
+    "label": "Cursor CLI",
+    "command": "cursor-agent",
+    "shell": false,
+    "promptVia": "arg",
+    "experimental": true,
+    "args": ["-p", "{continueArgs}", "{modelArgs}", "{permissionArgs}", "{modeArgs}", "--output-format", "stream-json", "{prompt}"],
+    "continue": { "extra": ["--resume", "{sessionId}"], "needsSession": true },
+    "modelArgs": ["--model", "{model}"],
+    "effortArgs": [],
+    "permissionArgs": {
+      "edits": [],
+      "full": ["--force"]
+    },
+    "modeArgs": { "pure": [], "skills": [], "full": [] },
+    "isolation": { "pure": "partial", "skills": "partial" },
+    "skillDir": ".agents/skills",
+    "globalContext": [
+      { "path": "~/.cursor/rules", "kind": "instruções globais", "blockedIn": [] },
+      { "path": "~/.cursor/mcp.json", "kind": "servidores MCP", "blockedIn": [] }
+    ],
+    "parser": "cursor-stream",
+    "note": "Experimental: parser escrito a partir da documentação do stream-json, ainda não validado num benchmark real. O Cursor CLI não informa tokens nessa saída, então tokens e custo ficam em branco. No Windows, se cursor-agent for um .cmd, o prompt não pode ir na linha de comando: rode pelo WSL.",
+    "models": [
+      { "id": "sonnet-5.5", "label": "Claude Sonnet 5.5 (via Cursor)" },
+      { "id": "gpt-5", "label": "GPT-5 (via Cursor)" }
+    ],
+    "efforts": []
+  },
+  "aider": {
+    "label": "Aider",
+    "command": "aider",
+    "shell": false,
+    "promptVia": "file",
+    "experimental": true,
+    "args": ["--message-file", "{promptFile}", "{continueArgs}", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{modeArgs}", "--no-git", "--no-pretty", "--no-stream", "--no-check-update", "--no-show-release-notes", "--read", "AGENTS.md"],
+    "continue": { "extra": ["--restore-chat-history"], "needsSession": false },
+    "modelArgs": ["--model", "{model}"],
+    "effortArgs": ["--reasoning-effort", "{effort}"],
+    "permissionArgs": {
+      "edits": ["--yes-always"],
+      "full": ["--yes-always"]
+    },
+    "modeArgs": { "pure": [], "skills": [], "full": [] },
+    "isolation": { "pure": "partial", "skills": "partial" },
+    "skillDir": ".agents/skills",
+    "globalContext": [
+      { "path": "~/.aider.conf.yml", "kind": "config", "blockedIn": [] }
+    ],
+    "parser": "aider-text",
+    "note": "Experimental: o Aider não tem saída JSON; tokens e custo vêm da linha 'Tokens: ... Cost: ...' do texto. Aider não executa comandos sozinho, então tarefas que exigem rodar código saem em desvantagem. Não lê skills.",
+    "models": [
+      { "id": "sonnet", "label": "Claude Sonnet (via Aider)" },
+      { "id": "gpt-5", "label": "GPT-5 (via Aider)" }
+    ],
+    "efforts": ["low", "medium", "high"]
   }
 }

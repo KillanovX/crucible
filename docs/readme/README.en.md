@@ -18,6 +18,13 @@
 - **Blind evaluation**: cards show as "Model A/B/C" in random order until you turn it off.
 - **Share**: a link with expiry and instant revocation, or a zip to open offline.
 - **Prompt library**: prompts across web, backend, data, image, video, SQL and more, with automatic verification and an evaluation checklist that is never sent to the model.
+- **Suites**: run several library prompts at once, one benchmark after another, with a combined scoreboard per configuration.
+- **Multi-turn conversations**: up to 5 follow-up requests sent in the same session to every instance.
+- **Repetitions and resume**: "Run again" adds a new repetition and keeps the previous one; interrupted instances can be resumed.
+- **Timeline and code diff**: every tool call with category and duration; file-by-file diff between two instances.
+- **Cost and quality**: cost per passed test and a cost × quality chart with the Pareto frontier; cost and 5-hour quota estimate before running.
+- **Voting on shared links**: viewers pick the best result, even in the blind package.
+- **More tools (experimental)**: OpenCode, Cursor CLI and Aider; see [docs/providers.md](../providers.md) (Portuguese) to add your own.
 - **Neutral by design**: same rules, permissions and time limit for every instance.
 - **Local, zero dependencies**: Node only, no `npm install`, no account.
 

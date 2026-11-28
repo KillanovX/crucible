@@ -163,6 +163,16 @@ async function setMeta(id, meta, baseUrl) {
   if (!r.ok) throw new Error(`A Cloudflare respondeu ${r.status} ao atualizar o link.`);
 }
 
+// Votos de um link com votação (só o dono lê a contagem completa, com o token de dono).
+async function getVotes(id, baseUrl) {
+  const cfg = readCfg();
+  const base = baseUrl || cfg.baseUrl;
+  if (!base || !cfg.adminToken) throw new Error('Cloudflare ainda não configurada.');
+  const r = await fetch(`${base}/api/vote?id=${id}&token=${cfg.adminToken}`);
+  if (!r.ok) throw new Error(`A Cloudflare respondeu ${r.status} ao ler os votos. Links criados antes da votação existir não têm votos.`);
+  return r.json();
+}
+
 // Desconecta a conta. Ficam o token de dono (para revogar links já publicados) e os KVs usados antes.
 function reset() {
   const { adminToken, kvIds } = readCfg();
@@ -171,7 +181,7 @@ function reset() {
   return status();
 }
 
-module.exports = { status, configure, setup, deploy, setMeta, reset, readCfg, SITE_DIR };
+module.exports = { status, configure, setup, deploy, setMeta, getVotes, reset, readCfg, SITE_DIR };
 if (require.main === module) {
   const [cmd, arg = ''] = process.argv.slice(2);
   const run = {

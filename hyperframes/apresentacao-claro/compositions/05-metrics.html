@@ -1,0 +1,116 @@
+<template>
+  <style>
+    #s5-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .s5-tile { padding: 14px 14px; border: 1px solid #e6e6e6; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; }
+    .s5-tile .l { font-size: 13px; line-height: 18px; color: #6b6b6b; white-space: nowrap; }
+    .s5-tile .v { font-family: 'Geist Mono', monospace; font-size: 24px; line-height: 30px; color: #111111; white-space: nowrap; }
+    .s5-tile .s { font-size: 12px; line-height: 16px; color: #6b6b6b; white-space: nowrap; }
+    .s5-table { border: 1px solid #e6e6e6; border-radius: 8px; overflow: hidden; }
+    .s5-row { display: grid; grid-template-columns: 1.15fr 0.8fr 0.9fr 0.8fr 0.85fr 0.95fr; align-items: center; height: 52px; padding: 0 16px; border-top: 1px solid #e6e6e6; font-size: 17px; }
+    .s5-row.head { height: 40px; border-top: 0; background: #f7f7f7; color: #6b6b6b; font-size: 14px; font-weight: 500; }
+    .s5-row > span:not(:first-child) { text-align: right; }
+    .s5-row .n { font-family: 'Geist Mono', monospace; font-variant-numeric: tabular-nums; color: #111111; }
+    #s5-note { font-size: 15px; line-height: 22px; color: #6b6b6b; }
+    #s5-side { transform: translateX(-222px); }
+  </style>
+
+  <div id="root" data-composition-id="a-metrics" data-width="1080" data-height="1920">
+    <div id="s5-caps" class="clip" data-start="0" data-duration="4.6" data-track-index="0">
+      <div class="ap-c" id="s5-c7"><span class="n">07 / 08</span><h2>Veja o consumo</h2><p>Tokens, custo e tempo de cada uma.</p></div>
+      <div class="ap-c" id="s5-c8"><span class="n">08 / 08</span><h2>Acompanhe a cota</h2><p>Quanto resta da janela de 5 horas.</p></div>
+    </div>
+
+    <div id="s5-stage" class="ap-stage clip" data-start="0" data-duration="4.6" data-track-index="1" data-layout-ignore>
+      <div id="s5-win" class="ap-win">
+        <div id="s5-in" class="ap-in">
+          <div class="ap-bar"><span class="ap-dot"></span><span class="ap-dot"></span><span class="ap-dot"></span><span class="ap-url">localhost:4317</span>
+            <span class="ap-brand"><svg width="16" height="16" viewBox="0 0 32 32"><path fill="#111111" d="M4 5L10 11V27H4V5ZM13 14L16 17L19 14V27H13V14ZM22 11L28 5V27H22V11Z" /></svg>ModelMark</span></div>
+          <main id="s5-main" class="ap-main">
+            <h3 class="ap-h1">Landing page SaaS</h3>
+            <div id="s5-tiles">
+              <div class="s5-tile"><span class="l">Tokens de entrada</span><span class="v" data-v="5.41" data-f="M">0</span><span class="s">4,72M lidos do cache</span></div>
+              <div class="s5-tile"><span class="l">Tokens de saída</span><span class="v" data-v="25.5" data-f="k">0</span><span class="s">36 chamadas</span></div>
+              <div class="s5-tile"><span class="l">Custo</span><span class="v" data-v="2.35" data-f="$">$0,00</span><span class="s">equivalente em API</span></div>
+              <div class="s5-tile"><span class="l">Tempo</span><span class="v" data-v="242" data-f="m">0:00</span><span class="s">a mais lenta</span></div>
+            </div>
+            <span class="ap-label" style="margin-top: 4px">Comparativo</span>
+            <div class="s5-table">
+              <div class="s5-row head"><span>Instância</span><span>Tempo</span><span>Entrada</span><span>Saída</span><span>Custo</span><span>Ferramentas</span></div>
+              <div class="s5-row s5-r"><span>Modelo A</span><span class="n" data-v="175" data-f="m">0:00</span><span class="n" data-v="1.86" data-f="M">0</span><span class="n" data-v="6.8" data-f="k">0</span><span class="n" data-v="1.14" data-f="$">$0,00</span><span class="n" data-v="22" data-f="i">0</span></div>
+              <div class="s5-row s5-r"><span>Modelo B</span><span class="n" data-v="161" data-f="m">0:00</span><span class="n" data-v="1.15" data-f="M">0</span><span class="n" data-v="5.2" data-f="k">0</span><span class="n" data-v="0.21" data-f="$">$0,00</span><span class="n" data-v="27" data-f="i">0</span></div>
+              <div class="s5-row s5-r"><span>Modelo C</span><span class="n" data-v="190" data-f="m">0:00</span><span class="n" data-v="1.42" data-f="M">0</span><span class="n" data-v="6.1" data-f="k">0</span><span class="n" data-v="0.62" data-f="$">$0,00</span><span class="n" data-v="31" data-f="i">0</span></div>
+              <div class="s5-row s5-r"><span>Modelo D</span><span class="n" data-v="242" data-f="m">0:00</span><span class="n" data-v="0.98" data-f="M">0</span><span class="n" data-v="7.4" data-f="k">0</span><span class="n" data-v="0.38" data-f="$">$0,00</span><span class="n" data-v="44" data-f="i">0</span></div>
+            </div>
+            <p id="s5-note">Custo do Claude Code informado pelo CLI; no Codex, estimado pela tabela de preços.</p>
+          </main>
+          <aside id="s5-side" class="ap-side">
+            <div class="brand"><svg width="20" height="20" viewBox="0 0 32 32"><path fill="#111111" d="M4 5L10 11V27H4V5ZM13 14L16 17L19 14V27H13V14ZM22 11L28 5V27H22V11Z" /></svg>ModelMark</div>
+            <div class="nav">Novo benchmark</div>
+            <div class="nav">Histórico e uso</div>
+            <div class="nav">Configurações</div>
+            <div class="lbl">Benchmarks</div>
+            <div class="run">Landing page SaaS<small>21 nov 2026 · 4 instâncias</small></div>
+            <div id="s5-quota" class="ap-quota">
+              <div class="row"><span>Cota 5 horas</span><b id="s5-q5">18%</b></div>
+              <div class="meter"><i id="s5-m5"></i></div>
+              <div class="row"><span>Cota 7 dias</span><b id="s5-q7">7%</b></div>
+              <div class="meter"><i id="s5-m7"></i></div>
+              <div class="row"><span>Reinicia em 3h12</span><span>agora</span></div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const ref = document.getElementById('s5-in');
+      const at = (el) => { let x = 0, y = 0; while (el && el !== ref) { x += el.offsetLeft; y += el.offsetTop; el = el.offsetParent; } return { x, y }; };
+      const comma = (x, d) => x.toFixed(d).replace('.', ',');
+      const fmt = (f, v) => f === 'M' ? comma(v, 2) + 'M' : f === 'k' ? comma(v, 1) + 'k' : f === '$' ? '$' + comma(v, 2) : f === 'm' ? Math.floor(v / 60) + ':' + String(Math.floor(v % 60)).padStart(2, '0') : String(Math.round(v));
+      const cells = [...document.querySelectorAll('#s5-main [data-v]')];
+      const prog = { p: 0 };
+      const show = () => cells.forEach((c) => { c.textContent = fmt(c.dataset.f, Number(c.dataset.v) * prog.p); });
+      const q = { five: 0.18, seven: 0.07 };
+      const showQ = () => {
+        document.getElementById('s5-q5').textContent = Math.round(q.five * 100) + '%';
+        document.getElementById('s5-q7').textContent = Math.round(q.seven * 100) + '%';
+        document.getElementById('s5-m5').style.width = q.five * 100 + '%';
+        document.getElementById('s5-m7').style.width = q.seven * 100 + '%';
+      };
+
+      // Zoom final na cota: a caixa da cota fica no centro da janela (960 x 1080), ampliada 2,1x
+      const box = document.getElementById('s5-quota');
+      const qb = at(box);
+      const Z = 2.1;
+      const zx = 480 - (qb.x + box.offsetWidth / 2) * Z, zy = 0.56 * 1080 - (qb.y + box.offsetHeight / 2) * Z;
+
+      const tl = gsap.timeline({ paused: true });
+      [[7, 0, 2.3], [8, 2.3, 4.6]].forEach(([i, a, b]) => {
+        tl.fromTo(`#s5-c${i}`, { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.4, ease: 'power3.out' }, a + 0.08);
+        tl.fromTo(`#s5-c${i}`, { opacity: 1, y: 0 }, { opacity: 0, y: -22, duration: 0.25, ease: 'power2.in', immediateRender: false }, b - 0.25);
+      });
+      tl.fromTo('#s5-win', { rotationX: 3, rotationY: 0 }, { rotationX: 2, rotationY: -3, duration: 2.3, ease: 'sine.inOut' }, 0);
+
+      // 07 Consumo: totais e comparativo contam do zero
+      tl.fromTo('#s5-main > *', { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power3.out', stagger: 0.06 }, 0.05);
+      tl.fromTo('.s5-r', { opacity: 0, x: -24 }, { opacity: 1, x: 0, duration: 0.35, ease: 'power3.out', stagger: 0.07 }, 0.3);
+      tl.fromTo(prog, { p: 0 }, { p: 1, duration: 1.1, ease: 'power2.out', onUpdate: show }, 0.3);
+
+      // 08 Cota: a lateral entra, a janela fica de frente e a câmera aproxima nos medidores
+      tl.fromTo('#s5-side', { x: -222 }, { x: 0, duration: 0.5, ease: 'power3.out' }, 2.35);
+      tl.fromTo('#s5-main', { x: 0, opacity: 1 }, { x: 220, opacity: 0.5, duration: 0.5, ease: 'power3.out', immediateRender: false }, 2.35);
+      tl.fromTo('#s5-win', { rotationX: 2, rotationY: -3 }, { rotationX: 0, rotationY: 0, duration: 0.6, ease: 'power2.inOut', immediateRender: false }, 2.3);
+      tl.fromTo('#s5-in', { scale: 1.2, x: 0, y: 0, transformOrigin: '0 0' }, { scale: Z, x: zx, y: zy, duration: 0.8, ease: 'power3.inOut' }, 2.75);
+      tl.fromTo(q, { five: 0.18, seven: 0.07 }, { five: 0.33, seven: 0.11, duration: 0.9, ease: 'power2.out', onUpdate: showQ }, 3.35);
+      tl.fromTo('#s5-win', { opacity: 1 }, { opacity: 0, duration: 0.3, ease: 'power2.in', immediateRender: false }, 4.3);
+
+      show();
+      showQ();
+      window.__timelines = window.__timelines || {};
+      window.__timelines['a-metrics'] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

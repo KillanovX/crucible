@@ -1,0 +1,163 @@
+<template>
+  <style>
+    #s2-main { gap: 16px; }
+    #s2-lib { width: 420px; }
+    #s2-libmenu { left: 0; top: 46px; width: 420px; opacity: 0; }
+    #s2-prompt { min-height: 100px; font-size: 16px; line-height: 24px; color: #6b6b6b; }
+    #s2-prompt.on { color: #111111; }
+    #s2-ihead { display: flex; align-items: center; justify-content: space-between; }
+    #s2-ihead h4 { font-size: 20px; line-height: 28px; font-weight: 500; }
+    #s2-add { height: 40px; font-size: 16px; border: 1px solid #e6e6e6; background: #ffffff; }
+    .s2-table { border: 1px solid #e6e6e6; border-radius: 8px; overflow: visible; position: relative; }
+    .s2-row { display: grid; grid-template-columns: 180px 220px 96px 1fr; gap: 8px; align-items: center; height: 56px; padding: 0 12px; border-top: 1px solid #e6e6e6; }
+    .s2-row.head { height: 36px; border-top: 0; background: #f7f7f7; color: #6b6b6b; font-size: 14px; font-weight: 500; border-radius: 8px 8px 0 0; }
+    .s2-row .ap-sel { height: 38px; font-size: 15px; }
+    .s2-row .m { color: #474747; font-size: 15px; }
+    #s2-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 4px; }
+    #s2-est { font-size: 15px; line-height: 22px; color: #474747; }
+    #s2-est b { color: #111111; font-weight: 500; }
+    .s2-mm { width: 220px; opacity: 0; }
+  </style>
+
+  <div id="root" data-composition-id="a-setup" data-width="1080" data-height="1920">
+    <div id="s2-caps" class="clip" data-start="0" data-duration="7.8" data-track-index="0">
+      <div class="ap-c" id="s2-c1"><span class="n">01 / 08</span><h2>Escolha o prompt</h2><p>Da biblioteca ou escrito por você.</p></div>
+      <div class="ap-c" id="s2-c2"><span class="n">02 / 08</span><h2>Adicione instâncias</h2><p>Quantas quiser, lado a lado.</p></div>
+      <div class="ap-c" id="s2-c3"><span class="n">03 / 08</span><h2>Escolha os modelos</h2><p>Claude Code, Codex, Antigravity e outros.</p></div>
+    </div>
+
+    <div id="s2-stage" class="ap-stage clip" data-start="0" data-duration="7.8" data-track-index="1" data-layout-ignore>
+      <div id="s2-win" class="ap-win">
+        <div id="s2-in" class="ap-in">
+          <div class="ap-bar"><span class="ap-dot"></span><span class="ap-dot"></span><span class="ap-dot"></span><span class="ap-url">localhost:4317</span>
+            <span class="ap-brand"><svg width="16" height="16" viewBox="0 0 32 32"><path fill="#111111" d="M4 5L10 11V27H4V5ZM13 14L16 17L19 14V27H13V14ZM22 11L28 5V27H22V11Z" /></svg>ModelMark</span></div>
+          <main id="s2-main" class="ap-main">
+            <h3 class="ap-h1">Novo benchmark</h3>
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <span class="ap-label">Biblioteca</span>
+              <div style="position: relative">
+                <div id="s2-lib" class="ap-sel"><span id="s2-libv">Prompt livre</span><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#474747" stroke-width="1.6"><path d="M4 6l4 4 4-4" /></svg></div>
+                <div id="s2-libmenu" class="ap-menu">
+                  <div class="o">Prompt livre</div>
+                  <div class="g">Componente</div><div class="o">Componente · Card de preço <span class="h">fácil</span></div>
+                  <div class="g">Página</div><div id="s2-libopt" class="o">Página · Landing page SaaS <span class="h">média</span></div>
+                  <div class="g">Backend</div><div class="o">Backend · API de tarefas <span class="h">média</span></div>
+                  <div class="g">Dados</div><div class="o">Dados · Dashboard de receita <span class="h">difícil</span></div>
+                </div>
+              </div>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <span class="ap-label">Prompt</span>
+              <div id="s2-prompt" class="ap-field"><span id="s2-text">Construa uma landing page para uma cafeteria artesanal chamada Grão Norte.</span></div>
+            </div>
+            <div id="s2-ihead"><h4>Instâncias</h4><span id="s2-add" class="ap-btn">Adicionar instância</span></div>
+            <div class="s2-table">
+              <div class="s2-row head"><span>Ferramenta</span><span>Modelo</span><span>Esforço</span><span>Modo</span></div>
+              <div class="s2-row" id="s2-r0"><span class="ap-sel">Claude Code</span><span class="ap-sel">Opus 5.5</span><span class="m">alto</span><span class="m">Só o modelo</span></div>
+              <div class="s2-row" id="s2-r1"><span class="ap-sel">Claude Code</span><span class="ap-sel" id="s2-m1">Opus 5.5</span><span class="m">alto</span><span class="m">Só o modelo</span></div>
+              <div class="s2-row" id="s2-r2"><span class="ap-sel">Claude Code</span><span class="ap-sel" id="s2-m2">Opus 5.5</span><span class="m">alto</span><span class="m">Só o modelo</span></div>
+              <div class="s2-row" id="s2-r3"><span class="ap-sel" id="s2-t3">Claude Code</span><span class="ap-sel" id="s2-m3">Opus 5.5</span><span class="m">alto</span><span class="m">Só o modelo</span></div>
+              <div id="s2-mm1" class="ap-menu s2-mm"><div class="o">Opus 5.5</div><div class="o" id="s2-o1">Sonnet 5.5</div><div class="o">Haiku 5.5</div><div class="o">Fable 5.2</div></div>
+              <div id="s2-mm2" class="ap-menu s2-mm"><div class="o">Opus 5.5</div><div class="o">Sonnet 5.5</div><div class="o">Haiku 5.5</div><div class="o" id="s2-o2">Fable 5.2</div></div>
+              <div id="s2-tm3" class="ap-menu s2-mm" style="width: 200px"><div class="o">Claude Code</div><div class="o">Antigravity</div><div class="o" id="s2-o3">Codex CLI</div><div class="o">OpenCode</div></div>
+            </div>
+            <div id="s2-foot">
+              <span id="s2-est">Estimativa <b id="s2-cost" class="ap-num">$2,20</b> e cerca de <b class="ap-num">11%</b> da janela de 5 horas</span>
+              <span id="s2-btn" class="ap-btn primary">Rodar benchmark</span>
+            </div>
+          </main>
+          <div id="s2-ripple" class="ap-ripple"></div>
+          <svg id="s2-cursor" class="ap-cursor" viewBox="0 0 36 36"><path d="M7 4L29 16.5L18.5 19.5L14 29.5L7 4Z" fill="#111111" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round" /></svg>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const ref = document.getElementById('s2-in');
+      const at = (el) => { let x = 0, y = 0; while (el && el !== ref) { x += el.offsetLeft; y += el.offsetTop; el = el.offsetParent; } return { x, y }; };
+      const mid = (id, fx = 0.5, fy = 0.5) => { const e = document.getElementById(id); const p = at(e); return { x: p.x + e.offsetWidth * fx - 8, y: p.y + e.offsetHeight * fy - 6 }; };
+      const $ = (id) => document.getElementById(id);
+
+      // Menus de modelo/ferramenta posicionados logo abaixo da célula clicada
+      const place = (menuId, cellId) => { const c = $(cellId), r = at(c), t = at(c.closest('.s2-table')); const m = $(menuId); m.style.left = r.x - t.x + 'px'; m.style.top = r.y - t.y + c.offsetHeight + 4 + 'px'; };
+      place('s2-mm1', 's2-m1'); place('s2-mm2', 's2-m2'); place('s2-tm3', 's2-t3');
+
+      const prompt = 'Build a marketing landing page for a fictional company called Fernway, pixel-perfect, following this specification exactly. One file named index.html, all CSS in one <style> tag...';
+      const typing = { n: 0 };
+      const showText = () => { if (typing.n > 0) { $('s2-text').textContent = prompt.slice(0, Math.round(typing.n)); $('s2-prompt').classList.add('on'); } else { $('s2-text').textContent = 'Construa uma landing page para uma cafeteria artesanal chamada Grão Norte.'; $('s2-prompt').classList.remove('on'); } };
+      const st = { lib: 0, m1: 0, m2: 0, t3: 0 };
+      const apply = () => {
+        $('s2-libv').textContent = st.lib >= 0.5 ? 'Página · Landing page SaaS' : 'Prompt livre';
+        $('s2-m1').textContent = st.m1 >= 0.5 ? 'Sonnet 5.5' : 'Opus 5.5';
+        $('s2-m2').textContent = st.m2 >= 0.5 ? 'Fable 5.2' : 'Opus 5.5';
+        $('s2-t3').textContent = st.t3 >= 0.5 ? 'Codex CLI' : 'Claude Code';
+        $('s2-m3').textContent = st.t3 >= 0.5 ? 'GPT-5 Codex' : 'Opus 5.5';
+      };
+      const flip = (key, t) => tl.fromTo(st, { [key]: 0 }, { [key]: 1, duration: 0.02, ease: 'none', onUpdate: apply, immediateRender: false }, t);
+
+      const tl = gsap.timeline({ paused: true });
+      // Legendas das três etapas
+      [[1, 0, 2.4], [2, 2.4, 4.6], [3, 4.6, 7.8]].forEach(([i, a, b]) => {
+        tl.fromTo(`#s2-c${i}`, { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.4, ease: 'power3.out' }, a + 0.08);
+        tl.fromTo(`#s2-c${i}`, { opacity: 1, y: 0 }, { opacity: 0, y: -22, duration: 0.25, ease: 'power2.in', immediateRender: false }, b - 0.25);
+      });
+      // Janela entra
+      tl.fromTo('#s2-win', { opacity: 0, y: 300, z: -700, rotationY: -30, rotationX: 14 }, { opacity: 1, y: 0, z: 0, rotationY: -10, rotationX: 6, duration: 0.9, ease: 'power3.out' }, 0);
+      tl.fromTo('#s2-win', { rotationY: -10, rotationX: 6 }, { rotationY: -5, rotationX: 4, duration: 6.9, ease: 'sine.inOut', immediateRender: false }, 0.9);
+
+      // Cursor: caminho por todos os cliques
+      const P = {
+        lib: mid('s2-lib', 0.4), opt: mid('s2-libopt', 0.35), add: mid('s2-add'),
+        m1: mid('s2-m1', 0.4), o1: mid('s2-o1', 0.3), m2: mid('s2-m2', 0.4), o2: mid('s2-o2', 0.3),
+        t3: mid('s2-t3', 0.4), o3: mid('s2-o3', 0.3), run: mid('s2-btn'),
+      };
+      const click = (p, t) => {
+        tl.fromTo('#s2-ripple', { opacity: 0.9, scale: 0.4, x: p.x + 8, y: p.y + 6 }, { opacity: 0, scale: 1.5, duration: 0.4, ease: 'power2.out', immediateRender: false }, t);
+      };
+      const path = [['lib', 0.0, 0.42], ['opt', 1.3, 1.74], ['add', 2.4, 2.85], ['m1', 4.6, 4.93], ['o1', 5.05, 5.28], ['m2', 5.35, 5.58], ['o2', 5.68, 5.93], ['t3', 6.0, 6.23], ['o3', 6.3, 6.53], ['run', 6.7, 7.13]];
+      tl.fromTo('#s2-cursor', { opacity: 0, x: P.lib.x + 260, y: P.lib.y + 320 }, { opacity: 1, x: P.lib.x, y: P.lib.y, duration: 0.42, ease: 'power3.out' }, 0.0);
+      for (let i = 1; i < path.length; i++) {
+        const [k, a, b] = path[i], prev = P[path[i - 1][0]];
+        tl.fromTo('#s2-cursor', { x: prev.x, y: prev.y }, { x: P[k].x, y: P[k].y, duration: b - a, ease: 'power3.inOut', immediateRender: false }, a);
+      }
+      path.forEach(([k, , b]) => click(P[k], b + 0.02));
+      // Os dois cliques extras em "Adicionar instância"
+      click(P.add, 3.27); click(P.add, 3.69);
+
+      // 01 Biblioteca: abre o menu, escolhe o prompt, o texto entra no campo
+      tl.fromTo('#s2-libmenu', { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.18, ease: 'power2.out' }, 0.46);
+      tl.fromTo('#s2-libopt', { backgroundColor: 'rgba(242,242,242,0)' }, { backgroundColor: 'rgba(242,242,242,1)', duration: 0.12, immediateRender: false }, 1.6);
+      tl.fromTo('#s2-libmenu', { opacity: 1 }, { opacity: 0, duration: 0.15, immediateRender: false }, 1.78);
+      flip('lib', 1.78);
+      tl.fromTo(typing, { n: 0 }, { n: prompt.length, duration: 0.5, ease: 'power1.in', onUpdate: showText, immediateRender: false }, 1.85);
+
+      // 02 Instâncias: três cliques em "Adicionar instância"
+      ['#s2-r1', '#s2-r2', '#s2-r3'].forEach((r, i) => tl.fromTo(r, { opacity: 0, x: 30 }, { opacity: 1, x: 0, duration: 0.3, ease: 'power3.out' }, 2.88 + i * 0.42));
+
+      // 03 Modelos: Sonnet na linha 2, Fable na 3, Codex CLI na 4
+      const pick = (menu, opt, open, choose, key) => {
+        tl.fromTo(menu, { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.14, ease: 'power2.out', immediateRender: false }, open);
+        tl.fromTo(opt, { backgroundColor: 'rgba(242,242,242,0)' }, { backgroundColor: 'rgba(242,242,242,1)', duration: 0.1, immediateRender: false }, choose - 0.12);
+        tl.fromTo(menu, { opacity: 1 }, { opacity: 0, duration: 0.12, immediateRender: false }, choose + 0.02);
+        flip(key, choose + 0.02);
+      };
+      pick('#s2-mm1', '#s2-o1', 4.95, 5.3, 'm1');
+      pick('#s2-mm2', '#s2-o2', 5.6, 5.95, 'm2');
+      pick('#s2-tm3', '#s2-o3', 6.25, 6.55, 't3');
+
+      // Rodar
+      tl.fromTo('#s2-btn', { scale: 1 }, { scale: 0.94, duration: 0.08, yoyo: true, repeat: 1, ease: 'power2.out', immediateRender: false }, 7.13);
+      tl.fromTo('#s2-btn', { backgroundColor: '#111111' }, { backgroundColor: '#333333', duration: 0.1, immediateRender: false }, 7.15);
+      tl.fromTo('#s2-cursor', { opacity: 1 }, { opacity: 0, duration: 0.25, immediateRender: false }, 7.3);
+      tl.fromTo('#s2-main', { opacity: 1, y: 0 }, { opacity: 0, y: -16, duration: 0.35, ease: 'power2.in', immediateRender: false }, 7.42);
+
+      showText();
+      apply();
+      window.__timelines = window.__timelines || {};
+      window.__timelines['a-setup'] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</template>

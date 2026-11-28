@@ -5,6 +5,11 @@ const os = require('os');
 const path = require('path');
 const { spawn, spawnSync, execFile, exec } = require('child_process');
 const crypto = require('crypto');
+const { expandHome, short, readJson, slug, shuffle } = require('./lib/util');
+const { loadPricing, estimateCost } = require('./lib/pricing');
+const { PARSERS, parseClaudeRateLimit } = require('./lib/parsers');
+const { makeTimeline: makeTimelineFile, readTimeline: readTimelineFile, summarizeTimeline } = require('./lib/timeline');
+const { estimateRun } = require('./lib/estimate');
 
 const ROOT = __dirname;
 const RUNS_DIR = path.join(ROOT, 'runs');
@@ -34,10 +39,6 @@ const MIME = {
   '.csv': 'text/plain; charset=utf-8', '.tsv': 'text/plain; charset=utf-8', '.sql': 'text/plain; charset=utf-8', '.bmp': 'image/bmp', '.mov': 'video/quicktime',
 };
 
-const expandHome = (p) => p.replace(/^~(?=[\\/]|$)/, os.homedir());
-const short = (s, n = 160) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
-const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
-
 // ---------- providers ----------
 const loadProviders = () => readJson(path.join(ROOT, 'providers.json'));
 const availability = {};
@@ -53,18 +54,27 @@ function cliVersion(p) {
   });
 }
 
-function buildArgs(p, inst, prompt, permissions) {
-  const fill = (s) => s.replaceAll('{model}', inst.model || '').replaceAll('{effort}', inst.effort || '').replaceAll('{prompt}', prompt);
+// Monta os argumentos do CLI. Turnos seguintes (conversa em vários turnos) usam `continue`: `extra` entra no lugar de {continueArgs};
+// `args` substitui a lista inteira (ex.: `codex exec resume`). {sessionId} é a sessão capturada pelo parser no turno anterior.
+function buildArgs(p, inst, prompt, permissions, { turn = 0, sessionId = '', promptFile = '' } = {}) {
+  const cont = turn > 0 ? p.continue || {} : null;
+  const fill = (s) => s.replaceAll('{model}', inst.model || '').replaceAll('{effort}', inst.effort || '').replaceAll('{sessionId}', sessionId || '')
+    .replaceAll('{promptFile}', promptFile).replaceAll('{prompt}', prompt);
+  const template = cont?.args || p.args;
+  const perms = (cont?.permissionArgs || p.permissionArgs)?.[permissions] || [];
   const out = [];
-  for (const a of p.args) {
+  for (const a of template) {
     if (a === '{modelArgs}') { if (inst.model) out.push(...(p.modelArgs || []).map(fill)); }
     else if (a === '{effortArgs}') { if (inst.effort) out.push(...(p.effortArgs || []).map(fill)); }
-    else if (a === '{permissionArgs}') out.push(...(p.permissionArgs?.[permissions] || []).map(fill));
+    else if (a === '{permissionArgs}') out.push(...perms.map(fill));
     else if (a === '{modeArgs}') out.push(...(p.modeArgs?.[inst.mode] || []).map(fill));
+    else if (a === '{continueArgs}') { if (cont) out.push(...(cont.extra || []).map(fill)); }
     else out.push(fill(a));
   }
   return out;
 }
+// O provider consegue continuar a conversa? (sem `continue` no providers.json, só turno único)
+const canContinue = (p) => !!(p.continue && (p.continue.args || p.continue.extra));
 
 function diagnostics() {
   const out = {};
@@ -72,28 +82,6 @@ function diagnostics() {
     out[key] = (p.globalContext || []).map((g) => ({ ...g, exists: fs.existsSync(expandHome(g.path)) }));
   }
   return out;
-}
-
-// ---------- preços ----------
-function loadPricing() { try { return readJson(path.join(ROOT, 'pricing.json')); } catch { return { models: {} }; } }
-function priceFor(pricing, modelId, when = new Date()) {
-  if (!modelId) return null;
-  const m = pricing.models || {};
-  const base = modelId.replace(/-(minimal|low|medium|high|xhigh|max)$/, '');
-  const entry = m[modelId] !== undefined ? m[modelId] : m[base] ?? null;
-  if (!entry || !Array.isArray(entry.changes)) return entry;
-  // Preço com vigência: aplica a última mudança cuja data já chegou.
-  const day = new Date(when).toISOString().slice(0, 10);
-  const active = entry.changes.filter((c) => c.from && c.from <= day).sort((a, b) => a.from.localeCompare(b.from)).pop();
-  return active ? { ...entry, ...active } : entry;
-}
-function estimateCost(modelId, u, when) {
-  const pricing = loadPricing();
-  const p = priceFor(pricing, modelId, when || new Date());
-  if (!p || p.input == null || p.output == null) return null;
-  const cr = p.cacheRead ?? p.input * 0.1;
-  const m5 = pricing.cacheWrite5mMultiplier ?? 1.25, m1 = pricing.cacheWrite1hMultiplier ?? 2;
-  return (u.input * p.input + u.cacheRead * cr + u.cacheWrite5m * p.input * m5 + u.cacheWrite1h * p.input * m1 + (u.output + u.thinking) * p.output) / 1e6;
 }
 
 // ---------- cota ----------
@@ -108,12 +96,6 @@ function recordQuota(provider, quota, ctx) {
   latestQuota[provider] = entry;
   fs.appendFileSync(QUOTA_LOG, JSON.stringify(entry) + '\n');
   broadcast({ type: 'quota', provider, quota: entry });
-}
-function parseClaudeRateLimit(info) {
-  const windows = {};
-  for (const [k, w] of Object.entries(info.unifiedWindows || {})) windows[k] = { utilization: w.utilization, resetsAt: w.resetsAt, status: w.status };
-  if (!Object.keys(windows).length && info.rateLimitType) windows[info.rateLimitType] = { utilization: info.utilization, resetsAt: info.resetsAt, status: info.status };
-  return { at: new Date().toISOString(), status: info.status, windows };
 }
 
 // ---------- tipos de benchmark ----------
@@ -307,9 +289,6 @@ for (const id of fs.readdirSync(RUNS_DIR)) {
 }
 }
 
-const slug = (s, n = 40) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
-  .replace(/[^a-z0-9.]+/g, '-').replace(/^-+|-+$/g, '').slice(0, n) || 'x';
-
 const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.cache', ...HIDDEN_ROOT_DIRS]);
 function findEntry(dir) {
   const htmls = [];
@@ -378,13 +357,13 @@ function listFiles(dir) {
   walk(dir, '');
   return out;
 }
-function shuffle(arr) {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
-  return a;
-}
 
-async function createRun({ prompt, rules, instances, settings, promptId }) {
+// Rótulo cego: A..Z, depois AA, AB... (com 10 repetições passa fácil de 26 instâncias).
+const blindName = (idx) => { let s = ''; for (let n = idx + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return `Modelo ${s}`; };
+// Turnos seguintes da conversa: até 5, cada um com até 20 mil caracteres. Vazios são ignorados.
+const cleanFollowUps = (list) => (Array.isArray(list) ? list : []).map((t) => String(t ?? '').trim()).filter(Boolean).slice(0, 5).map((t) => t.slice(0, 20000));
+
+async function createRun({ prompt, rules, instances, settings, promptId, followUps, held = false, suiteId = null }) {
   const lib = promptId ? loadPrompts().find((x) => x.id === promptId) : null;
   const promptRef = lib ? {
     id: lib.id, title: lib.title, category: lib.category, checklist: lib.checklist, modified: lib.prompt.trim() !== prompt.trim(),
@@ -406,13 +385,19 @@ async function createRun({ prompt, rules, instances, settings, promptId }) {
     schedule: settings?.schedule === 'sequential' ? 'sequential' : 'parallel',
     measureQuota: settings?.measureQuota !== false,
     repeats: Math.max(1, Math.min(10, Math.round(Number(settings?.repeats)) || 1)),
+    // 0 = sem limite. Só vale na execução paralela (a sequencial é sempre uma por vez).
+    maxParallel: Math.max(0, Math.min(20, Math.round(Number(settings?.maxParallel)) || 0)),
   };
+  const turns = cleanFollowUps(followUps);
 
-  const versions = {};
+  const reject = (msg) => { fs.rmSync(runDir, { recursive: true, force: true }); throw Object.assign(new Error(msg), { status: 400 }); };
   for (const key of new Set(instances.map((i) => i.provider))) {
-    if (!providers[key]) throw new Error(`Provider desconhecido: ${key}`);
-    versions[key] = await cliVersion(providers[key]);
+    if (!providers[key]) reject(`Ferramenta desconhecida: ${key}. Confira providers.json.`);
+    if (turns.length && !canContinue(providers[key])) reject(`${providers[key].label} não sabe continuar uma conversa. Tire os turnos seguintes ou essa ferramenta.`);
   }
+  const versions = {};
+  for (const key of new Set(instances.map((i) => i.provider))) versions[key] = await cliVersion(providers[key]);
+  turns.forEach((t, k) => fs.writeFileSync(path.join(runDir, `turno-${k + 2}.md`), t));
 
   const used = new Set();
   // Repetições: cada instância vira N execuções independentes (pasta própria), ligadas por `group`.
@@ -432,15 +417,16 @@ async function createRun({ prompt, rules, instances, settings, promptId }) {
     used.add(iid);
     const modelLabel = p.models?.find((m) => m.id === i.model)?.label || i.model || 'default';
     return {
-      id: iid, group, rep: i.rep, repTotal: s.repeats, provider: i.provider, providerLabel: p.label, model: i.model || '', modelLabel, effort: i.effort || '',
+      id: iid, group, slot: i.gi, rep: i.rep, repTotal: s.repeats, provider: i.provider, providerLabel: p.label, model: i.model || '', modelLabel, effort: i.effort || '',
       mode, skills, isolation: mode === 'full' ? 'none' : (p.isolation?.[mode] || 'partial'), isolationVerified: false, leaks: [],
       cliVersion: versions[i.provider], status: 'queued',
       ...(p.billing ? { billing: p.billing } : {}), // agy: cota de assinatura, não cobrança por token
     };
   });
-  shuffle(built).forEach((inst, idx) => { inst.blindLabel = `Modelo ${String.fromCharCode(65 + idx)}`; inst.blindOrder = idx; });
+  shuffle(built).forEach((inst, idx) => { inst.blindLabel = blindName(idx); inst.blindOrder = idx; });
 
-  const run = { id, prompt, rules, settings: s, createdAt: now.toISOString(), instances: built, quota: {}, promptRef };
+  const run = { id, prompt, rules, settings: s, createdAt: now.toISOString(), instances: built, quota: {}, promptRef,
+    ...(turns.length ? { followUps: turns } : {}), ...(suiteId ? { suiteId } : {}), ...(held ? { held: true } : {}) };
   if (promptRef) snapshotPrompt(id, promptRef.id);
   for (const inst of run.instances) {
     const dir = path.join(runDir, inst.id);
@@ -450,8 +436,63 @@ async function createRun({ prompt, rules, instances, settings, promptId }) {
     installSkills(inst, providers[inst.provider], dir);
   }
   saveRun(run);
-  scheduleRun(run);
+  pump(run);
   return run;
+}
+
+// Prepara a pasta de uma instância (fixtures, regras e skills), como no início do benchmark.
+function prepareInstanceDir(run, inst, p) {
+  const dir = path.join(RUNS_DIR, run.id, inst.id);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  installFixtures(run, dir);
+  for (const f of RULE_FILES) fs.writeFileSync(path.join(dir, f), run.rules);
+  if (p) installSkills(inst, p, dir);
+}
+// Campos de resultado de uma execução; apagados quando a instância é retomada do zero.
+const RESULT_FIELDS = ['costUsd', 'costEstimate', 'usage', 'turns', 'apiDurationMs', 'tokensIn', 'tokensOut', 'entry', 'exitCode', 'endedAt', 'durationMs', 'fileCount',
+  'loadedContext', 'leaks', 'isolationVerified', 'askedQuestion', 'permissionDenials', 'quotaStart', 'quotaLatest', 'modelUsage', 'outputs', 'preview', 'verify',
+  'sessionId', 'turn', 'turnTotal', 'toolStats', 'startedAt', 'pid', 'command', 'score', 'notes', 'checks', 'checkScore'];
+
+// Retomar: roda de novo a mesma instância do zero, na mesma pasta (para instâncias interrompidas por queda do servidor).
+async function resetInstance(run, inst) {
+  const providers = loadProviders();
+  const p = providers[inst.provider];
+  prepareInstanceDir(run, inst, p);
+  for (const f of ['log', 'raw.log', 'timeline.jsonl']) fs.rmSync(path.join(RUNS_DIR, run.id, 'logs', `${inst.id}.${f}`), { force: true });
+  for (const k of RESULT_FIELDS) delete inst[k];
+  inst.leaks = [];
+  inst.isolationVerified = false;
+  inst.isolation = inst.mode === 'full' ? 'none' : (p?.isolation?.[inst.mode] || 'partial');
+  if (p) inst.cliVersion = await cliVersion(p);
+  inst.status = 'queued';
+  delete run.finishedAt;
+}
+
+// Nova repetição: mesma configuração, pasta nova; a execução anterior fica guardada e entra na média e no desvio.
+async function addRepetition(run, src) {
+  const providers = loadProviders();
+  const p = providers[src.provider];
+  if (!p) throw Object.assign(new Error(`Ferramenta desconhecida: ${src.provider}. Confira providers.json.`), { status: 400 });
+  const group = src.group || src.id;
+  const same = run.instances.filter((i) => (i.group || i.id) === group);
+  const rep = Math.max(...same.map((i) => i.rep || 1)) + 1;
+  let id = `${group}-r${rep}`;
+  for (let n = 2; run.instances.some((i) => i.id === id); n++) id = `${group}-r${rep}-${n}`;
+  const blindOrder = Math.max(...run.instances.map((i) => i.blindOrder ?? 0)) + 1;
+  const inst = {
+    id, group, slot: src.slot, rep, repTotal: same.length + 1, provider: src.provider, providerLabel: p.label, model: src.model, modelLabel: src.modelLabel,
+    effort: src.effort, mode: src.mode, skills: [...(src.skills || [])], isolation: src.mode === 'full' ? 'none' : (p.isolation?.[src.mode] || 'partial'),
+    isolationVerified: false, leaks: [], cliVersion: await cliVersion(p), status: 'queued', blindLabel: blindName(blindOrder), blindOrder,
+    ...(p.billing ? { billing: p.billing } : {}),
+  };
+  for (const i of same) { i.repTotal = same.length + 1; if (i.rep == null) i.rep = 1; }
+  // Logo depois da última execução do mesmo grupo: a ordem do array é a ordem dos cards.
+  const last = run.instances.lastIndexOf(same[same.length - 1]);
+  run.instances.splice(last + 1, 0, inst);
+  prepareInstanceDir(run, inst, p);
+  delete run.finishedAt;
+  return inst;
 }
 
 function installSkills(inst, p, dir) {
@@ -463,21 +504,25 @@ function installSkills(inst, p, dir) {
   }
 }
 
-function scheduleRun(run) {
+// ---------- fila ----------
+// Uma fila por benchmark: inicia as instâncias "queued" na ordem cega (aleatória, para ninguém ter vantagem sistemática de ir
+// primeiro) até o limite de simultâneas. Sequencial = limite 1. Repetições novas e retomadas entram na mesma fila.
+// Benchmark em espera (próximo da suíte) não inicia nada até ser liberado.
+function limitOf(run) {
+  if (run.settings?.schedule === 'sequential') return 1;
+  const n = Number(run.settings?.maxParallel);
+  return n > 0 ? n : Infinity;
+}
+function pump(run) {
+  if (run.held || shuttingDown) return;
   const providers = loadProviders();
-  if (run.settings.schedule === 'parallel') {
-    for (const inst of run.instances) startInstance(run, inst, providers[inst.provider]);
-    return;
+  const limit = limitOf(run);
+  const queue = run.instances.filter((i) => i.status === 'queued').sort((a, b) => a.blindOrder - b.blindOrder);
+  for (const inst of queue) {
+    if (inst.status !== 'queued') continue; // uma falha imediata pode ter chamado pump de novo no meio do laço
+    if (run.instances.filter((i) => i.status === 'running').length >= limit) break;
+    startInstance(run, inst, providers[inst.provider], () => pump(run));
   }
-  // Sequencial: na ordem cega (aleatória), para ninguém ter vantagem sistemática de ir primeiro.
-  const queue = [...run.instances].sort((a, b) => a.blindOrder - b.blindOrder);
-  const next = () => {
-    const inst = queue.shift();
-    if (!inst) return;
-    if (inst.status !== 'queued') return next();
-    startInstance(run, inst, providers[inst.provider], next);
-  };
-  next();
 }
 
 function updateInst(run, inst, patch) {
@@ -492,15 +537,18 @@ function updateRun(run, patch) {
 }
 
 // Soma o uso de tokens por chamada (id) e publica ao vivo, no máximo 1x por segundo.
+// Cada turno da conversa tem as próprias chamadas; o total final que o CLI informa no fim do turno substitui as parciais daquele turno.
 function makeTracker(run, inst) {
-  const calls = new Map();
+  const calls = new Map();  // `${turno}:${id}` -> parcial
+  const totals = new Map(); // turno -> { part, n }
   let timer = null;
   const ZERO = { input: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, output: 0, thinking: 0 };
   const publish = () => {
     timer = null;
     const u = { ...ZERO, calls: 0 };
-    for (const [id, c] of calls) { for (const k of Object.keys(ZERO)) u[k] += c[k] || 0; if (id !== '_total') u.calls++; }
-    if (calls.has('_total')) u.calls = inst.usage?.calls || u.calls;
+    const add = (c) => { for (const k of Object.keys(ZERO)) u[k] += c[k] || 0; };
+    for (const [key, c] of calls) { if (totals.has(key.slice(0, key.indexOf(':')))) continue; add(c); u.calls++; }
+    for (const { part, n } of totals.values()) { add(part); u.calls += n; }
     updateInst(run, inst, {
       usage: u,
       tokensIn: u.input + u.cacheRead + u.cacheWrite5m + u.cacheWrite1h,
@@ -508,98 +556,169 @@ function makeTracker(run, inst) {
       costEstimate: estimateCost(inst.model, u, inst.startedAt),
     });
   };
-  return {
-    set(id, part) {
-      const prev = calls.get(id) || {};
+  const tracker = {
+    set(turn, id, part) {
+      const key = `${turn}:${id}`;
+      const prev = calls.get(key) || {};
       const merged = { ...prev };
       for (const [k, v] of Object.entries(part)) merged[k] = Math.max(prev[k] || 0, v || 0);
-      calls.set(id, merged);
+      calls.set(key, merged);
       if (!timer) timer = setTimeout(publish, 1000);
     },
-    totals(part) { const n = calls.size; calls.clear(); calls.set('_total', { ...ZERO, ...part }); inst.usage = { ...(inst.usage || {}), calls: n }; clearTimeout(timer); publish(); },
+    totals(turn, part) {
+      const t = String(turn);
+      let n = 0; for (const k of calls.keys()) if (k.startsWith(t + ':')) n++;
+      totals.set(t, { part: { ...ZERO, ...part }, n });
+      clearTimeout(timer); publish();
+    },
     flush() { if (timer) { clearTimeout(timer); publish(); } },
+    forTurn(turn) { return { set: (id, part) => tracker.set(turn, id, part), totals: (part) => tracker.totals(turn, part) }; },
   };
+  return tracker;
 }
 
+// ---------- linha do tempo ----------
+// Detalhes em lib/timeline.js; aqui só o caminho do arquivo de cada instância.
+const timelineFile = (runId, instId) => path.join(RUNS_DIR, runId, 'logs', `${instId}.timeline.jsonl`);
+const makeTimeline = (run, inst) => makeTimelineFile(timelineFile(run.id, inst.id));
+const readTimeline = (runId, instId) => readTimelineFile(timelineFile(runId, instId));
+
 function startInstance(run, inst, p, onDone = () => {}) {
+  const key = `${run.id}/${inst.id}`;
   const dir = path.join(RUNS_DIR, run.id, inst.id);
   const logPath = path.join(RUNS_DIR, run.id, 'logs', `${inst.id}.log`);
   const rawPath = path.join(RUNS_DIR, run.id, 'logs', `${inst.id}.raw.log`);
   const log = fs.createWriteStream(logPath, { flags: 'a' });
   const raw = fs.createWriteStream(rawPath, { flags: 'a' });
-  const args = buildArgs(p, inst, run.prompt, run.settings.permissions);
   const writeLog = (line) => {
     line = String(line).replace(/\s+$/, '');
     if (!line) return;
     log.write(line + '\n');
     broadcast({ type: 'log', runId: run.id, instanceId: inst.id, line });
   };
-  const shownCmd = `${p.command} ${args.map((a) => (a.includes(run.prompt) ? a.replace(run.prompt, '<prompt>') : a)).join(' ')}`;
-  writeLog(`$ ${shownCmd}${p.promptVia === 'stdin' ? '  < prompt via stdin' : ''}`);
-  writeLog(`· modo: ${inst.mode}${inst.skills.length ? ` (${inst.skills.join(', ')})` : ''} · isolamento: ${inst.isolation} · permissões: ${run.settings.permissions} · CLI ${inst.cliVersion}`);
-
-  let child;
-  try {
-    // shell:true é necessário para .cmd/.ps1 no Windows; nesses casos o prompt vai por stdin, nunca pela linha de comando.
-    const spawnArgs = p.shell ? args.map((a) => (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a)) : args;
-    child = spawn(p.command, spawnArgs, { cwd: dir, shell: !!p.shell, windowsHide: true, detached: !IS_WIN, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
-  } catch (e) {
-    writeLog(`Falha ao iniciar: ${e.message}`);
-    updateInst(run, inst, { status: 'error', endedAt: new Date().toISOString() });
-    return finish();
-  }
-  procs.set(`${run.id}/${inst.id}`, child);
-  updateInst(run, inst, { status: 'running', startedAt: new Date().toISOString(), pid: child.pid, command: shownCmd });
-
-  const timer = setTimeout(() => {
-    writeLog(`tempo limite de ${run.settings.timeoutMin} min atingido`);
-    killInstance(run, inst, 'timeout');
-  }, run.settings.timeoutMin * 60000);
-
-  if (p.promptVia === 'stdin') child.stdin.end(run.prompt);
-  else child.stdin.end();
-
-  // Contexto compartilhado pelos parsers
+  // Conversa em vários turnos: o prompt principal e depois cada turno seguinte, na mesma sessão do CLI.
+  const prompts = [run.prompt, ...(run.followUps || [])];
+  updateInst(run, inst, { status: 'running', startedAt: new Date().toISOString(), turn: 1, turnTotal: prompts.length });
+  const tracker = makeTracker(run, inst);
+  const tl = makeTimeline(run, inst);
+  const parts = []; // métricas que o CLI informa por turno da conversa (custo, turnos do agente...), somadas na instância
   let lastText = '';
   let asked = false;
-  const ctx = {
-    run, inst, writeLog, tracker: makeTracker(run, inst),
-    onText: (t) => { if (t && t.trim()) lastText = t.slice(-800); },
-    markAsked: (why) => { if (!asked) { asked = true; writeLog(`pergunta: tentou perguntar ao usuário (${why})`); } },
-  };
-  const parser = { 'claude-stream': claudeStreamParser, 'agy-stream': agyStreamParser, 'codex-json': codexJsonParser }[p.parser];
-  const parse = parser ? parser(ctx) : (line) => { ctx.onText(line); writeLog(line); };
-  const lineSplitter = (onLine) => {
-    let buf = '';
-    return { push(chunk) { buf += chunk; let i; while ((i = buf.indexOf('\n')) >= 0) { onLine(buf.slice(0, i)); buf = buf.slice(i + 1); } }, flush() { if (buf) onLine(buf); buf = ''; } };
-  };
-  const out = lineSplitter((l) => {
-    if (!l.startsWith('{"type":"stream_event"')) raw.write(l + '\n'); // deltas token a token não vão para o raw (ficaria enorme)
-    parse(l);
-  });
-  const err = lineSplitter((l) => { raw.write(`[stderr] ${l}\n`); writeLog(`[stderr] ${l}`); });
-  child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
-  child.stdout.on('data', (c) => out.push(c));
-  child.stderr.on('data', (c) => err.push(c));
-  child.on('error', (e) => writeLog(`Erro: ${e.message}`));
-  child.on('close', (code) => {
-    clearTimeout(timer);
-    out.flush(); err.flush();
-    ctx.tracker.flush();
-    procs.delete(`${run.id}/${inst.id}`);
+  if (!p) {
+    writeLog(`Falha ao iniciar: a ferramenta "${inst.provider}" não está mais em providers.json.`);
+    return finalize('error', null);
+  }
+  writeLog(`· modo: ${inst.mode}${inst.skills.length ? ` (${inst.skills.join(', ')})` : ''} · isolamento: ${inst.isolation} · permissões: ${run.settings.permissions} · CLI ${inst.cliVersion}`);
+  runTurn(0);
+
+  function report(k, patch) {
+    const SUM = ['costUsd', 'turns', 'apiDurationMs', 'permissionDenials'];
+    parts[k] = { ...parts[k] };
+    const out = {};
+    for (const [f, v] of Object.entries(patch)) { if (SUM.includes(f) || f === 'modelUsage') parts[k][f] = v; else out[f] = v; }
+    for (const f of SUM) if (parts.some((x) => x?.[f] != null)) out[f] = parts.reduce((a, x) => a + (x?.[f] || 0), 0);
+    const mu = {};
+    for (const x of parts) for (const [m, v] of Object.entries(x?.modelUsage || {})) {
+      const o = (mu[m] ||= { in: 0, out: 0, cost: 0 }); o.in += v.in || 0; o.out += v.out || 0; o.cost += v.cost || 0;
+    }
+    if (Object.keys(mu).length) out.modelUsage = mu;
+    updateInst(run, inst, out);
+  }
+
+  function runTurn(k) {
+    const prompt = prompts[k];
+    if (k > 0) {
+      if (!canContinue(p)) { writeLog(`aviso: ${p.label} não sabe continuar uma conversa; os turnos seguintes não rodaram.`); return finalize('error', null); }
+      if (p.continue.needsSession && !inst.sessionId) { writeLog('aviso: o CLI não informou o id da sessão no turno anterior; não dá para continuar a conversa.'); return finalize('error', null); }
+      updateInst(run, inst, { turn: k + 1 });
+      writeLog(`— turno ${k + 1} de ${prompts.length}`);
+    }
+    // promptVia "file": o prompt vai num arquivo temporário fora do workspace (não vira saída da instância).
+    const promptFile = p.promptVia === 'file' ? path.join(os.tmpdir(), `modelmark-prompt-${process.pid}-${Date.now()}-${k}.md`) : '';
+    if (promptFile) fs.writeFileSync(promptFile, prompt);
+    const args = buildArgs(p, inst, prompt, run.settings.permissions, { turn: k, sessionId: inst.sessionId, promptFile });
+    const shownCmd = `${p.command} ${args.map((a) => (prompt && a.includes(prompt) ? a.replace(prompt, '<prompt>') : a)).join(' ')}`;
+    writeLog(`$ ${shownCmd}${p.promptVia === 'stdin' ? '  < prompt via stdin' : ''}`);
+    let child;
+    try {
+      // shell:true é necessário para .cmd/.ps1 no Windows; nesses casos o prompt vai por stdin, nunca pela linha de comando.
+      const spawnArgs = p.shell ? args.map((a) => (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a)) : args;
+      child = spawn(p.command, spawnArgs, { cwd: dir, shell: !!p.shell, windowsHide: true, detached: !IS_WIN, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
+    } catch (e) {
+      writeLog(`Falha ao iniciar: ${e.message}`);
+      if (promptFile) fs.rmSync(promptFile, { force: true });
+      return finalize('error', null);
+    }
+    procs.set(key, child);
+    updateInst(run, inst, k === 0 ? { pid: child.pid, command: shownCmd } : { pid: child.pid });
+    tl.turn = k;
+    tl.mark('turn-start');
+    const turnStart = Date.now();
+
+    const timer = setTimeout(() => {
+      writeLog(`tempo limite de ${run.settings.timeoutMin} min atingido`);
+      killInstance(run, inst, 'timeout');
+    }, run.settings.timeoutMin * 60000);
+
+    if (p.promptVia === 'stdin') child.stdin.end(prompt);
+    else child.stdin.end();
+
+    // Contexto compartilhado pelos parsers
+    const ctx = {
+      run, inst, writeLog, tracker: tracker.forTurn(k), tl,
+      report: (patch) => report(k, patch),
+      onQuota: (q) => {
+        recordQuota('claude', q, { runId: run.id, instanceId: inst.id });
+        report(k, { quotaLatest: q, ...(inst.quotaStart ? {} : { quotaStart: q }) });
+        updateRun(run, { quota: { start: run.quota?.start || q, end: q, endSource: 'instância' } });
+      },
+      setSession: (id) => { if (id && String(id) !== inst.sessionId) updateInst(run, inst, { sessionId: String(id) }); },
+      onText: (t) => { if (t && t.trim()) lastText = t.slice(-800); },
+      markAsked: (why) => { if (!asked) { asked = true; writeLog(`pergunta: tentou perguntar ao usuário (${why})`); } },
+    };
+    const parser = PARSERS[p.parser];
+    const parse = parser ? parser(ctx) : (line) => { ctx.onText(line); writeLog(line); };
+    const lineSplitter = (onLine) => {
+      let buf = '';
+      return { push(chunk) { buf += chunk; let i; while ((i = buf.indexOf('\n')) >= 0) { onLine(buf.slice(0, i)); buf = buf.slice(i + 1); } }, flush() { if (buf) onLine(buf); buf = ''; } };
+    };
+    const out = lineSplitter((l) => {
+      if (!l.startsWith('{"type":"stream_event"')) raw.write(l + '\n'); // deltas token a token não vão para o raw (ficaria enorme)
+      parse(l);
+    });
+    const err = lineSplitter((l) => { raw.write(`[stderr] ${l}\n`); writeLog(`[stderr] ${l}`); });
+    child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (c) => out.push(c));
+    child.stderr.on('data', (c) => err.push(c));
+    child.on('error', (e) => writeLog(`Erro: ${e.message}`));
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      out.flush(); err.flush();
+      if (parse.end) parse.end();
+      tracker.flush();
+      procs.delete(key);
+      if (promptFile) fs.rmSync(promptFile, { force: true });
+      tl.closeAll();
+      tl.mark('turn-end', { code });
+      writeLog(`— processo terminou (código ${code}) em ${((Date.now() - turnStart) / 1000).toFixed(1)}s`);
+      if (['cancelled', 'timeout'].includes(inst.status)) return finalize(inst.status, code);
+      if (code !== 0) return finalize('error', code);
+      if (k + 1 < prompts.length) return runTurn(k + 1);
+      finalize('done', code);
+    });
+  }
+
+  function finalize(status, code) {
+    procs.delete(key);
     const endedAt = new Date().toISOString();
     const durationMs = new Date(endedAt) - new Date(inst.startedAt);
-    const status = ['cancelled', 'timeout'].includes(inst.status) ? inst.status : code === 0 ? 'done' : 'error';
     const endsWithQuestion = /\?["'”)\]*_\s]*$/.test(lastText.trim());
     if (endsWithQuestion) writeLog('pergunta: a instância terminou com uma pergunta em vez de concluir');
-    writeLog(`— processo terminou (código ${code}) em ${(durationMs / 1000).toFixed(1)}s`);
+    if (prompts.length > 1) writeLog(`— conversa terminou em ${(durationMs / 1000).toFixed(1)}s`);
     log.end(); raw.end();
-    updateInst(run, inst, { status, exitCode: code, endedAt, durationMs, ...outputsPatch(run, inst), askedQuestion: asked || endsWithQuestion });
+    const toolStats = tl.summary();
+    updateInst(run, inst, { status, exitCode: code, endedAt, durationMs, ...outputsPatch(run, inst), askedQuestion: asked || endsWithQuestion, toolStats });
     if (status !== 'cancelled') runVerify(run, inst);
-    finish();
-  });
-
-  function finish() {
     onDone();
     if (!run.instances.some((i) => ACTIVE.has(i.status))) onRunFinished(run);
   }
@@ -666,157 +785,13 @@ function runVerify(run, inst) {
   });
 }
 
-// ---------- parsers de saída ----------
-function claudeUsage(u = {}) {
-  const hasSplit = u.cache_creation && (u.cache_creation.ephemeral_5m_input_tokens != null || u.cache_creation.ephemeral_1h_input_tokens != null);
-  return {
-    input: u.input_tokens || 0,
-    cacheRead: u.cache_read_input_tokens || 0,
-    cacheWrite5m: hasSplit ? u.cache_creation.ephemeral_5m_input_tokens || 0 : u.cache_creation_input_tokens || 0,
-    cacheWrite1h: hasSplit ? u.cache_creation.ephemeral_1h_input_tokens || 0 : 0,
-    output: u.output_tokens || 0,
-    thinking: 0,
-  };
-}
-
-function claudeStreamParser({ run, inst, writeLog, tracker, onText, markAsked }) {
-  const currentMsg = {}; // por agente (principal / subagente) -> id da mensagem em streaming
-  return (line) => {
-    let msg; try { msg = JSON.parse(line); } catch { return writeLog(line); }
-    const agentKey = msg.parent_tool_use_id || 'main';
-    if (msg.type === 'stream_event') {
-      const ev = msg.event || {};
-      if (ev.type === 'message_start' && ev.message) { currentMsg[agentKey] = ev.message.id; tracker.set(ev.message.id, claudeUsage(ev.message.usage)); }
-      else if (ev.type === 'message_delta' && ev.usage && currentMsg[agentKey]) tracker.set(currentMsg[agentKey], claudeUsage(ev.usage));
-      return;
-    }
-    if (msg.type === 'system' && msg.subtype === 'init') {
-      const loaded = { mcp: (msg.mcp_servers || []).map((m) => m.name), skills: msg.skills || [], plugins: (msg.plugins || []).map((x) => x.name || x), tools: (msg.tools || []).length };
-      const allowedSkills = new Set(inst.skills.map((s) => s.split('::')[1]));
-      const leaks = inst.mode === 'full' ? [] : [
-        ...loaded.mcp.map((n) => `MCP ${n}`),
-        ...loaded.plugins.map((n) => `plugin ${n}`),
-        ...loaded.skills.filter((n) => !allowedSkills.has(n)).map((n) => `skill ${n}`),
-      ];
-      const missing = [...allowedSkills].filter((n) => !loaded.skills.includes(n));
-      if (missing.length) writeLog(`aviso: skill pedida não carregou: ${missing.join(', ')}`);
-      updateInst(run, inst, {
-        loadedContext: loaded, leaks, isolation: inst.mode === 'full' ? 'none' : leaks.length ? 'partial' : 'strict', isolationVerified: true,
-        billing: msg.apiKeySource === 'none' ? 'subscription' : 'api',
-      });
-      writeLog(`sessão: sessão iniciada · modelo ${msg.model || '?'} · ${loaded.mcp.length} MCP · ${loaded.skills.length} skills · ${loaded.plugins.length} plugins`);
-      if (leaks.length) writeLog(`aviso: fora do modo "${inst.mode}": ${leaks.join(', ')}`);
-      return;
-    }
-    if (msg.type === 'rate_limit_event' && msg.rate_limit_info) {
-      const q = parseClaudeRateLimit(msg.rate_limit_info);
-      recordQuota('claude', q, { runId: run.id, instanceId: inst.id });
-      const patch = { quotaLatest: q };
-      if (!inst.quotaStart) patch.quotaStart = q;
-      updateInst(run, inst, patch);
-      updateRun(run, { quota: { start: run.quota?.start || q, end: q, endSource: 'instância' } });
-      return;
-    }
-    if (msg.type === 'assistant') {
-      if (msg.message?.id && msg.message.usage) tracker.set(msg.message.id, claudeUsage(msg.message.usage));
-      for (const c of msg.message?.content || []) {
-        if (c.type === 'text' && c.text.trim()) { writeLog(`modelo: ${short(c.text, 300)}`); onText(c.text); }
-        else if (c.type === 'tool_use') {
-          if (c.name === 'AskUserQuestion') markAsked('AskUserQuestion');
-          const inp = c.input || {};
-          writeLog(`ferramenta: ${c.name} ${short(inp.file_path || inp.command || inp.skill || inp.pattern || inp.path || inp.description || JSON.stringify(inp))}`);
-        }
-      }
-      return;
-    }
-    if (msg.type === 'user') {
-      for (const c of msg.message?.content || []) if (c.type === 'tool_result' && c.is_error) writeLog(`aviso: ${short(typeof c.content === 'string' ? c.content : JSON.stringify(c.content))}`);
-      return;
-    }
-    if (msg.type === 'result') {
-      tracker.totals(claudeUsage(msg.usage));
-      updateInst(run, inst, {
-        costUsd: msg.total_cost_usd, turns: msg.num_turns, apiDurationMs: msg.duration_api_ms,
-        permissionDenials: (msg.permission_denials || []).length,
-        modelUsage: msg.modelUsage ? Object.fromEntries(Object.entries(msg.modelUsage).map(([k, v]) => [k, { in: (v.inputTokens || 0) + (v.cacheReadInputTokens || 0) + (v.cacheCreationInputTokens || 0), out: v.outputTokens, cost: v.costUSD }])) : undefined,
-      });
-      for (const d of msg.permission_denials || []) writeLog(`bloqueado: ${d.tool_name} ${short(d.tool_input?.command || d.tool_input?.file_path || '')}`);
-      writeLog(`fim: ${msg.subtype || 'result'} · ${msg.num_turns ?? '?'} turnos · $${(msg.total_cost_usd ?? 0).toFixed(4)}`);
-      if (msg.result) { writeLog(`resposta: ${short(msg.result, 600)}`); onText(msg.result); }
-    }
-  };
-}
-
-function agyUsage(u = {}) {
-  const cacheRead = u.cache_read_tokens || 0;
-  // Convenção Gemini: input_tokens já inclui os tokens lidos do cache.
-  return { input: Math.max(0, (u.input_tokens || 0) - cacheRead), cacheRead, cacheWrite5m: 0, cacheWrite1h: 0, output: u.output_tokens || 0, thinking: u.thinking_tokens || 0 };
-}
-function agyStreamParser({ run, inst, writeLog, tracker, onText, markAsked }) {
-  const stepText = {};
-  return (line) => {
-    let msg; try { msg = JSON.parse(line); } catch { return writeLog(line); }
-    if (/"ask_(question|custom_permission)"/.test(line) && msg.event !== 'init') markAsked('ask_question');
-    if (msg.event === 'init') {
-      updateInst(run, inst, { loadedContext: { tools: (msg.init?.tools || []).length }, isolationVerified: false });
-      return writeLog(`sessão: sessão iniciada · modelo ${msg.init?.model || '?'} · ${(msg.init?.tools || []).length} ferramentas`);
-    }
-    if (msg.event === 'step_update') {
-      const s = msg.step_update || {};
-      const k = s.step_index;
-      if (s.text_delta) stepText[k] = (stepText[k] || '') + s.text_delta;
-      if (s.usage) tracker.set(`step-${k}`, agyUsage(s.usage));
-      if (s.state === 'DONE') {
-        if (s.step_type === 'agent_response') { if (stepText[k]?.trim()) { writeLog(`modelo: ${short(stepText[k], 300)}`); onText(stepText[k]); } }
-        else if (s.step_type !== 'user_input') {
-          const name = s.tool_name || s.tool?.name || s.name || '';
-          const detail = s.file_path || s.command || s.tool?.args?.file_path || s.tool?.args?.command || '';
-          writeLog(`ferramenta: ${s.step_type}${name ? ' ' + name : ''}${detail ? ' ' + short(detail) : ''}`);
-        }
-      }
-      return;
-    }
-    if (msg.event === 'result') {
-      const r = msg.result || {};
-      if (r.usage) tracker.totals(agyUsage(r.usage));
-      updateInst(run, inst, { turns: r.num_turns });
-      writeLog(`fim: ${r.status || 'result'} · ${r.num_turns ?? '?'} turnos`);
-      if (r.response) { writeLog(`resposta: ${short(r.response, 600)}`); onText(r.response); }
-      return;
-    }
-    writeLog(short(line, 400));
-  };
-}
-
-function codexJsonParser({ run, inst, writeLog, tracker, onText }) {
-  let turn = 0;
-  return (line) => {
-    let msg; try { msg = JSON.parse(line); } catch { return writeLog(line); }
-    if (msg.type === 'item.completed' && msg.item) {
-      const it = msg.item;
-      if (it.type === 'agent_message' && it.text) { writeLog(`modelo: ${short(it.text, 300)}`); onText(it.text); }
-      else if (it.type === 'command_execution') writeLog(`ferramenta: shell ${short(it.command)}`);
-      else if (it.type === 'file_change') writeLog(`ferramenta: edit ${short((it.changes || []).map((c) => c.path).join(', '))}`);
-      else if (it.type !== 'reasoning') writeLog(`ferramenta: ${it.type}`);
-      return;
-    }
-    if (msg.type === 'turn.completed' && msg.usage) {
-      const u = msg.usage, cached = u.cached_input_tokens || 0;
-      tracker.set(`turn-${turn++}`, { input: Math.max(0, (u.input_tokens || 0) - cached), cacheRead: cached, output: u.output_tokens || 0, thinking: u.reasoning_output_tokens || 0 });
-      updateInst(run, inst, { turns: turn });
-      return;
-    }
-    if (msg.type === 'turn.failed' || msg.type === 'error') return writeLog(`aviso: ${short(msg.error?.message || msg.message || line, 400)}`);
-    if (!/^(thread|turn)\.started$|^item\.(started|updated)$/.test(msg.type)) writeLog(short(line, 300));
-  };
-}
-
 // ---------- fim do benchmark: leitura final de cota ----------
 const QUOTA_PROBE_ARGS = ['-p', '--model', 'claude-haiku-5-5', '--effort', 'low', '--setting-sources', 'project', '--strict-mcp-config', '--disable-slash-commands', '--output-format', 'stream-json', '--verbose'];
 function onRunFinished(run) {
   if (run.finishedAt) return;
   updateRun(run, { finishedAt: new Date().toISOString() });
-  if (!run.settings.measureQuota || !run.instances.some((i) => i.provider === 'claude')) return;
+  if (run.suiteId) setImmediate(() => advanceSuite(run.suiteId)); // depois do laço que cancelou/terminou as instâncias
+  if (!run.settings.measureQuota || !run.instances.some((i) => i.provider === 'claude' && i.startedAt)) return;
   // Uma chamada mínima ao Haiku só para ler a cota DEPOIS do benchmark (a leitura das instâncias acontece no início de cada uma).
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'modelmark-probe-'));
   const child = spawn('claude', QUOTA_PROBE_ARGS, { cwd, shell: true, windowsHide: true, detached: !IS_WIN });
@@ -844,12 +819,106 @@ function onRunFinished(run) {
 function killInstance(run, inst, status) {
   const child = procs.get(`${run.id}/${inst.id}`);
   if (!child) {
-    if (inst.status === 'queued') { updateInst(run, inst, { status }); return true; }
+    if (inst.status === 'queued') {
+      updateInst(run, inst, { status });
+      // Cancelar a última da fila também encerra o benchmark (e libera o próximo da suíte).
+      if (!run.held && !run.instances.some((i) => ACTIVE.has(i.status))) onRunFinished(run);
+      return true;
+    }
     return false;
   }
   updateInst(run, inst, { status });
   killTree(child, false, true);
   return true;
+}
+
+// ---------- suítes ----------
+// Uma suíte roda vários prompts da biblioteca com as mesmas instâncias e regras: um benchmark por prompt, um depois do outro
+// (o próximo fica em espera, `held`, até o anterior terminar). O placar junta os benchmarks pela posição da configuração (`slot`).
+const SUITES_DIR = path.join(ROOT, 'suites');
+fs.mkdirSync(SUITES_DIR, { recursive: true });
+const suiteFile = (id) => path.join(SUITES_DIR, `${id}.json`);
+function readSuite(id) {
+  if (!validId(id)) return null;
+  try { const s = readJson(suiteFile(id)); return s && s.id === id ? s : null; } catch { return null; }
+}
+const saveSuite = (s) => writeFileAtomic(suiteFile(s.id), JSON.stringify(s, null, 2));
+const allSuites = () => fs.readdirSync(SUITES_DIR).filter((f) => f.endsWith('.json')).map((f) => readSuite(f.slice(0, -5))).filter(Boolean)
+  .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+async function createSuite({ promptIds, instances, settings, rules, followUps, name }) {
+  const lib = loadPrompts();
+  const prompts = [...new Set(Array.isArray(promptIds) ? promptIds : [])].map((id) => lib.find((p) => p.id === id)).filter(Boolean);
+  if (!prompts.length) throw Object.assign(new Error('Escolha ao menos um prompt da biblioteca.'), { status: 400 });
+  if (prompts.length > 30) throw Object.assign(new Error('Uma suíte aceita até 30 prompts.'), { status: 400 });
+  const now = new Date();
+  const stamp = now.toISOString().slice(0, 16).replace('T', '_').replace(':', '');
+  const title = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80) || `Suíte de ${prompts.length} prompts`;
+  let id = `${stamp}-suite-${slug(title, 24)}`;
+  for (let n = 2; fs.existsSync(suiteFile(id)); n++) id = `${stamp}-suite-${slug(title, 24)}-${n}`;
+  const runIds = [];
+  for (const p of prompts) {
+    const run = await createRun({ prompt: p.prompt, rules, instances, settings, promptId: p.id, followUps, held: true, suiteId: id });
+    runIds.push(run.id);
+  }
+  const suite = { id, name: title, createdAt: now.toISOString(), promptIds: prompts.map((p) => p.id), runIds, instances, settings: getRun(runIds[0]).settings };
+  saveSuite(suite);
+  advanceSuite(id);
+  return suite;
+}
+// Libera o próximo benchmark da suíte quando nenhum está rodando.
+function advanceSuite(id) {
+  const suite = readSuite(id);
+  if (!suite || suite.cancelledAt) return;
+  for (const rid of suite.runIds) {
+    const run = getRun(rid);
+    if (!run) continue;
+    const hasQueued = run.instances.some((i) => i.status === 'queued');
+    if (run.held) {
+      run.held = false;
+      saveRun(run);
+      broadcast({ type: 'runs' });
+      if (hasQueued) { pump(run); return; }
+      continue;
+    }
+    if (run.instances.some((i) => ACTIVE.has(i.status))) return; // ainda rodando
+  }
+}
+function cancelSuite(suite) {
+  suite.cancelledAt = new Date().toISOString();
+  saveSuite(suite);
+  for (const rid of suite.runIds) {
+    const run = getRun(rid);
+    if (!run) continue;
+    run.instances.forEach((i) => killInstance(run, i, 'cancelled'));
+  }
+}
+// Retomar: instâncias interrompidas pela queda do servidor e as canceladas antes de começar voltam para a fila, na ordem da suíte.
+async function resumeSuite(suite) {
+  delete suite.cancelledAt;
+  saveSuite(suite);
+  for (const rid of suite.runIds) {
+    const run = getRun(rid);
+    if (!run) continue;
+    const todo = run.instances.filter((i) => i.status === 'interrupted' || (i.status === 'cancelled' && !i.startedAt));
+    if (!todo.length) continue;
+    for (const inst of todo) await resetInstance(run, inst);
+    if (!run.instances.some((i) => i.status === 'running')) run.held = true;
+    saveRun(run);
+  }
+  advanceSuite(suite.id);
+}
+function suiteDetail(suite) {
+  const runs = suite.runIds.map(getRun).filter(Boolean).map((r) => ({
+    id: r.id, name: r.name, title: r.promptRef?.title, promptId: r.promptRef?.id, type: r.promptRef?.type || null, hasVerify: !!r.promptRef?.verify,
+    checkTotal: r.promptRef?.checklist?.length || 0, createdAt: r.createdAt, finishedAt: r.finishedAt || null, held: !!r.held,
+    instances: r.instances.map((i) => ({
+      id: i.id, slot: i.slot, group: i.group, rep: i.rep, status: i.status, startedAt: i.startedAt, provider: i.provider, providerLabel: i.providerLabel, model: i.model, modelLabel: i.modelLabel,
+      effort: i.effort, mode: i.mode, skills: i.skills, costUsd: i.costUsd, costEstimate: i.costEstimate, billing: i.billing, durationMs: i.durationMs, tokensIn: i.tokensIn, tokensOut: i.tokensOut,
+      verify: i.verify ? { status: i.verify.status, passed: i.verify.passed, total: i.verify.total } : null, checkScore: i.checkScore, score: i.score,
+    })),
+  }));
+  return { ...suite, runs };
 }
 
 // ---------- histórico ----------
@@ -865,6 +934,7 @@ function historyRows() {
         promptTitle: r.promptRef?.title, runName: r.name, checkScore: i.checkScore, checkTotal: r.promptRef?.checklist?.length,
         type: r.promptRef?.type || null, verifyPassed: i.verify?.status === 'done' ? i.verify.passed : null, verifyTotal: i.verify?.status === 'done' ? i.verify.total : null,
         leaks: i.leaks?.length || 0, isolation: i.isolation, cliVersion: i.cliVersion,
+        toolCalls: i.toolStats?.calls ?? null, turnTotal: i.turnTotal || 1, suiteId: r.suiteId || null,
       });
     }
   }
@@ -954,7 +1024,8 @@ async function revokeShare(run, shareId) {
   try { pruneSite(run); await cloud.deploy(); } catch {}  // apaga os arquivos do site; o bloqueio já vale mesmo se isto falhar
   return s;
 }
-async function createShare(run, { blind, includeLogs, publish, days }) {
+async function createShare(run, { blind, includeLogs, publish, days, voting }) {
+  voting = !!(publish && voting); // votar só faz sentido no link (o zip abre offline, sem servidor)
   const shareId = crypto.randomBytes(4).toString('hex');
   const folder = `${run.id}--${blind ? 'cego' : 'identificado'}--${shareId}`;
   const dir = path.join(SHARES_DIR, folder);
@@ -962,7 +1033,7 @@ async function createShare(run, { blind, includeLogs, publish, days }) {
   const order = blind ? shuffle(run.instances) : run.instances;
   const mapping = {};
   const items = order.map((inst, k) => {
-    const key = blind ? `modelo-${String.fromCharCode(97 + k)}` : inst.id;
+    const key = blind ? `modelo-${blindName(k).slice(7).toLowerCase()}` : inst.id;
     mapping[key] = inst.id;
     const src = path.join(RUNS_DIR, run.id, inst.id);
     const dst = path.join(dir, 'resultados', key);
@@ -972,7 +1043,7 @@ async function createShare(run, { blind, includeLogs, publish, days }) {
     const { texts, textMeta } = embedTexts(dst, outputs);
     const v = inst.verify?.status === 'done' ? { passed: inst.verify.passed, total: inst.verify.total, checks: inst.verify.checks } : null;
     const item = {
-      key, label: blind ? `Modelo ${String.fromCharCode(65 + k)}` : `${inst.modelLabel}${inst.effort ? ' · ' + inst.effort : ''}`, entry: inst.entry || null, ok: inst.status === 'done',
+      key, label: blind ? blindName(k) : `${inst.modelLabel}${inst.effort ? ' · ' + inst.effort : ''}`, entry: inst.entry || null, ok: inst.status === 'done',
       preview: inst.preview || (inst.entry ? { kind: 'html', path: inst.entry } : null), outputs, texts, textMeta, verify: v,
     };
     if (blind) return item;
@@ -987,7 +1058,7 @@ async function createShare(run, { blind, includeLogs, publish, days }) {
     };
   });
   const data = {
-    format: 'modelmark-share', version: 1, shareId, runId: run.id, blind, name: runDisplayName(run),
+    format: 'modelmark-share', version: 1, shareId, runId: run.id, blind, voting, name: runDisplayName(run),
     createdAt: run.createdAt, sharedAt: new Date().toISOString(), prompt: run.prompt, items,
     type: run.promptRef?.type || null, typeLabel: TYPES[run.promptRef?.type]?.label || null,
   };
@@ -1014,7 +1085,7 @@ async function createShare(run, { blind, includeLogs, publish, days }) {
     pruneSite(run);
     const { url: base } = await cloud.deploy();
     expiresAt = days > 0 ? new Date(Date.now() + days * 86400000).toISOString() : null;
-    await cloud.setMeta(shareId, { expiresAt, revoked: false });
+    await cloud.setMeta(shareId, { expiresAt, revoked: false, voting, keys: voting ? items.map((it) => it.key) : [] });
     url = `${base}/s/${shareId}/`;
   } else {
     const zipName = `${folder}.zip`;
@@ -1022,7 +1093,7 @@ async function createShare(run, { blind, includeLogs, publish, days }) {
     catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
     file = zipName;
   }
-  const share = { id: shareId, blind, includeLogs: !blind && !!includeLogs, createdAt: data.sharedAt, folder, file, url, expiresAt, mapping };
+  const share = { id: shareId, blind, voting, includeLogs: !blind && !!includeLogs, createdAt: data.sharedAt, folder, file, url, expiresAt, mapping };
   run.shares = [...(run.shares || []), share];
   saveRun(run);
   return share;
@@ -1125,7 +1196,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       if (run.instances.some((i) => ACTIVE.has(i.status))) return send(res, 409, { error: 'Espere o benchmark terminar para compartilhar.' });
       try {
-        const share = await createShare(run, { blind: body.blind !== false, includeLogs: !!body.includeLogs, publish: body.publish === true, days: Math.max(0, Math.min(365, Number(body.days ?? 7) || 0)) });
+        const share = await createShare(run, { blind: body.blind !== false, includeLogs: !!body.includeLogs, publish: body.publish === true, voting: body.voting === true, days: Math.max(0, Math.min(365, Number(body.days ?? 7) || 0)) });
         return send(res, 200, share);
       } catch (e) { return send(res, 500, { error: `${body.publish === true ? 'Falha ao publicar' : 'Falha ao gerar o pacote'}: ${e.message}` }); }
     }
@@ -1137,24 +1208,88 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
     if (p === '/api/history') return send(res, 200, historyRows());
+    if (p === '/api/estimate' && req.method === 'POST') return send(res, 200, estimateRun(allRuns(), latestQuota.claude, await readBody(req)));
     if (p === '/api/runs' && req.method === 'GET') {
-      return send(res, 200, allRuns().map((r) => ({ id: r.id, name: r.name, title: r.promptRef?.title, prompt: r.prompt.slice(0, 200), createdAt: r.createdAt, instances: r.instances.map((i) => ({ id: i.id, status: i.status })) })));
+      return send(res, 200, allRuns().map((r) => ({
+        id: r.id, name: r.name, title: r.promptRef?.title, prompt: r.prompt.slice(0, 200), createdAt: r.createdAt, suiteId: r.suiteId || null, held: !!r.held,
+        instances: r.instances.map((i) => ({ id: i.id, status: i.status })),
+      })));
     }
     if (p === '/api/runs' && req.method === 'POST') {
       const body = await readBody(req);
       if (!body.prompt?.trim()) return send(res, 400, { error: 'Prompt vazio' });
       if (!Array.isArray(body.instances) || !body.instances.length) return send(res, 400, { error: 'Adicione ao menos uma instância' });
-      const run = await createRun({
-        prompt: body.prompt, settings: body.settings, instances: body.instances, promptId: body.promptId,
-        rules: body.rules || fs.readFileSync(path.join(ROOT, 'rules.default.md'), 'utf8'),
-      });
-      return send(res, 200, run);
+      try {
+        const run = await createRun({
+          prompt: body.prompt, settings: body.settings, instances: body.instances, promptId: body.promptId, followUps: body.followUps,
+          rules: body.rules || fs.readFileSync(path.join(ROOT, 'rules.default.md'), 'utf8'),
+        });
+        return send(res, 200, run);
+      } catch (e) { return send(res, e.status || 500, { error: e.message }); }
+    }
+    // ----- suítes -----
+    if (p === '/api/suites' && req.method === 'GET') {
+      return send(res, 200, allSuites().map((s) => {
+        const runs = s.runIds.map(getRun).filter(Boolean);
+        return { id: s.id, name: s.name, createdAt: s.createdAt, count: runs.length, finished: runs.filter((r) => r.finishedAt && !r.instances.some((i) => ACTIVE.has(i.status))).length,
+          running: runs.some((r) => r.instances.some((i) => i.status === 'running')), cancelled: !!s.cancelledAt, runIds: s.runIds };
+      }));
+    }
+    if (p === '/api/suites' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (!Array.isArray(body.instances) || !body.instances.length) return send(res, 400, { error: 'Adicione ao menos uma instância' });
+      try {
+        const suite = await createSuite({ promptIds: body.promptIds, instances: body.instances, settings: body.settings, followUps: body.followUps, name: body.name,
+          rules: body.rules || fs.readFileSync(path.join(ROOT, 'rules.default.md'), 'utf8') });
+        return send(res, 200, suite);
+      } catch (e) { return send(res, e.status || 500, { error: e.message }); }
     }
     let m;
+    if ((m = p.match(/^\/api\/suites\/([^/]+)(?:\/(cancel|resume|rename))?$/))) {
+      const suite = readSuite(m[1]);
+      if (!suite) return send(res, 404, { error: 'Suíte não encontrada' });
+      const action = m[2];
+      if (!action && req.method === 'GET') return send(res, 200, suiteDetail(suite));
+      if (!action && req.method === 'DELETE') {
+        if (suite.runIds.some((rid) => getRun(rid)?.instances.some((i) => ACTIVE.has(i.status)))) return send(res, 409, { error: 'A suíte ainda está rodando. Cancele antes de excluir.' });
+        // Só o registro da suíte: os benchmarks continuam no histórico.
+        for (const rid of suite.runIds) { const r = getRun(rid); if (r) { delete r.suiteId; delete r.held; saveRun(r); } }
+        fs.rmSync(suiteFile(suite.id), { force: true });
+        broadcast({ type: 'runs' });
+        return send(res, 200, { ok: true });
+      }
+      if (req.method !== 'POST') return send(res, 405, { error: 'Use POST' });
+      if (action === 'cancel') { cancelSuite(suite); return send(res, 200, { ok: true }); }
+      if (action === 'resume') { await resumeSuite(suite); return send(res, 200, { ok: true }); }
+      if (action === 'rename') {
+        const name = String((await readBody(req)).name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (name) { suite.name = name; saveSuite(suite); }
+        return send(res, 200, { name: suite.name });
+      }
+    }
+    if ((m = p.match(/^\/api\/runs\/([^/]+)\/shares\/([a-f0-9]{8})\/votes$/))) {
+      const run = getRun(m[1]);
+      const share = run?.shares?.find((s) => s.id === m[2] && s.url);
+      if (!share) return send(res, 404, { error: 'Link não encontrado.' });
+      try { return send(res, 200, await cloud.getVotes(share.id, new URL(share.url).origin)); } catch (e) { return send(res, 502, { error: e.message }); }
+    }
+    if ((m = p.match(/^\/api\/runs\/([^/]+)\/resume$/)) && req.method === 'POST') {
+      // Retoma as instâncias interrompidas (queda do servidor) do benchmark, do zero, na mesma pasta.
+      const run = getRun(m[1]);
+      if (!run) return send(res, 404, { error: 'Benchmark não encontrado' });
+      const todo = run.instances.filter((i) => i.status === 'interrupted');
+      if (!todo.length) return send(res, 400, { error: 'Nenhuma instância interrompida neste benchmark.' });
+      for (const inst of todo) await resetInstance(run, inst);
+      saveRun(run);
+      broadcast({ type: 'runs', runId: run.id });
+      pump(run);
+      return send(res, 200, { ok: true, count: todo.length });
+    }
     if ((m = p.match(/^\/api\/runs\/([^/]+)$/))) {
       const run = getRun(m[1]);
       if (!run) return send(res, 404, { error: 'not found' });
       if (req.method === 'DELETE') {
+        run.held = true; // não deixa a fila iniciar nada enquanto cancela
         run.instances.forEach((i) => killInstance(run, i, 'cancelled'));
         for (const i of run.instances) { const v = verifying.get(`${run.id}/${i.id}`); if (v) killTree(v); }
         runCache.delete(run.id);
@@ -1169,17 +1304,21 @@ const server = http.createServer(async (req, res) => {
       if (stale.length) { for (const i of stale) Object.assign(i, outputsPatch(run, i)); saveRun(run); }
       return send(res, 200, run);
     }
-    if ((m = p.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/(log|files|cancel|open|rerun|rate|verify)$/))) {
+    if ((m = p.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/(log|files|timeline|cancel|open|rerun|retry|rate|verify)$/))) {
       const [, runId, instId, action] = m;
       const run = validId(instId) ? getRun(runId) : null;
       const inst = run?.instances.find((i) => i.id === instId);
       if (!inst) return send(res, 404, { error: 'not found' });
       // Ações que alteram estado ou abrem programas: só POST (um GET simples, sem Origin, viria de <img> de qualquer site).
-      if (['cancel', 'open', 'rate', 'rerun', 'verify'].includes(action) && req.method !== 'POST') return send(res, 405, { error: 'Use POST' });
+      if (['cancel', 'open', 'rate', 'rerun', 'retry', 'verify'].includes(action) && req.method !== 'POST') return send(res, 405, { error: 'Use POST' });
       const dir = path.join(RUNS_DIR, runId, instId);
       if (action === 'log') {
         const f = path.join(RUNS_DIR, runId, 'logs', `${instId}.log`);
         return send(res, 200, fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '', 'text/plain; charset=utf-8');
+      }
+      if (action === 'timeline') {
+        const events = readTimeline(runId, instId);
+        return send(res, 200, { events, summary: events ? summarizeTimeline(events) : null });
       }
       if (action === 'files') return send(res, 200, listFiles(dir));
       if (action === 'cancel') return send(res, 200, { ok: killInstance(run, inst, 'cancelled') });
@@ -1197,29 +1336,30 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true });
       }
       if (action === 'verify') {
-        if (req.method !== 'POST') return send(res, 405, { error: 'Use POST' });
         if (procs.has(`${runId}/${instId}`)) return send(res, 409, { error: 'Espere a instância terminar para verificar.' });
         if (!run.promptRef?.verify) return send(res, 400, { error: 'Este benchmark não tem verificação automática.' });
         if (verifying.has(`${runId}/${instId}`)) return send(res, 409, { error: 'A verificação já está rodando.' });
         runVerify(run, inst);
         return send(res, 200, { ok: true });
       }
+      if (ACTIVE.has(inst.status) || procs.has(`${runId}/${instId}`)) return send(res, 409, { error: 'Ainda está rodando' });
+      if (verifying.has(`${runId}/${instId}`)) return send(res, 409, { error: 'Espere a verificação terminar.' });
+      if (action === 'retry') {
+        // Rodar de novo: nova repetição da mesma configuração; a execução anterior fica guardada.
+        try {
+          const added = await addRepetition(run, inst);
+          saveRun(run);
+          broadcast({ type: 'runs', runId: run.id });
+          pump(run);
+          return send(res, 200, { ok: true, id: added.id });
+        } catch (e) { return send(res, e.status || 500, { error: e.message }); }
+      }
       if (action === 'rerun') {
-        if (procs.has(`${runId}/${instId}`)) return send(res, 409, { error: 'Ainda está rodando' });
-        if (verifying.has(`${runId}/${instId}`)) return send(res, 409, { error: 'Espere a verificação terminar.' });
-        fs.rmSync(dir, { recursive: true, force: true });
-        fs.mkdirSync(dir, { recursive: true });
-        const providers = loadProviders();
-        installFixtures(run, dir);
-        for (const f of RULE_FILES) fs.writeFileSync(path.join(dir, f), run.rules);
-        installSkills(inst, providers[inst.provider], dir);
-        for (const f of ['log', 'raw.log']) fs.rmSync(path.join(RUNS_DIR, runId, 'logs', `${instId}.${f}`), { force: true });
-        for (const k of ['costUsd', 'costEstimate', 'usage', 'turns', 'apiDurationMs', 'tokensIn', 'tokensOut', 'entry', 'exitCode', 'endedAt', 'durationMs', 'fileCount',
-          'loadedContext', 'leaks', 'isolationVerified', 'askedQuestion', 'permissionDenials', 'quotaStart', 'quotaLatest', 'modelUsage', 'outputs', 'preview', 'verify']) delete inst[k];
-        inst.isolation = inst.mode === 'full' ? 'none' : (providers[inst.provider].isolation?.[inst.mode] || 'partial');
-        inst.cliVersion = await cliVersion(providers[inst.provider]);
-        delete run.finishedAt;
-        startInstance(run, inst, providers[inst.provider]);
+        // Retomar: a mesma instância do zero, na mesma pasta (instância interrompida pela queda do servidor).
+        await resetInstance(run, inst);
+        saveRun(run);
+        broadcast({ type: 'instance', runId: run.id, instance: inst });
+        pump(run);
         return send(res, 200, { ok: true });
       }
     }

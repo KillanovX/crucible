@@ -11,7 +11,7 @@ const state = { port: 4399 }; // preferida: 4399; se estiver ocupada (outro agen
 const origin = () => `http://127.0.0.1:${state.port}`;
 function freePort(p) { return new Promise((res) => { const s = net.createServer(); s.once('error', () => res(freePort(p + 1))); s.listen(p, '127.0.0.1', () => s.close(() => res(p))); }); }
 const REPO = path.resolve(__dirname, '..', '..');
-const SKIP = new Set(['.git', 'data', 'runs', 'shares', 'node_modules']);
+const SKIP = new Set(['.git', 'data', 'runs', 'shares', 'suites', 'node_modules']);
 
 function makeCopy() {
   const src = path.resolve(process.env.MM_SRC || REPO);
@@ -59,4 +59,24 @@ function checker(title) {
   return { ok(name, cond, detail = '') { if (!cond) fails++; console.log(`${cond ? 'PASSOU' : 'FALHOU'}  ${name}${detail ? '  -> ' + detail : ''}`); }, end() { console.log(fails ? `RESULTADO: ${fails} falha(s)` : 'RESULTADO: tudo passou'); process.exitCode = fails ? 1 : 0; } };
 }
 const freePortNumber = (p) => freePort(p);
-module.exports = { freePortNumber, cleanup, state, origin, makeCopy, request, sleep, startServer, stopServer, makeRun, checker, fs, path };
+// Acrescenta à cópia um provider "fake" (scripts/tests/_fake-cli.js, saída no formato do Claude Code). Não gasta cota.
+function addFakeProvider(app, extra = {}) {
+  const f = path.join(app, 'providers.json');
+  const prov = JSON.parse(fs.readFileSync(f, 'utf8'));
+  prov.fake = {
+    label: 'Fake CLI', command: process.execPath, shell: false, promptVia: 'stdin',
+    args: [path.join(app, 'scripts', 'tests', '_fake-cli.js'), '{continueArgs}', '{modelArgs}'],
+    continue: { extra: ['--resume', '{sessionId}'], needsSession: true },
+    modelArgs: ['--model', '{model}'], effortArgs: [], permissionArgs: { edits: [], full: [] }, modeArgs: { pure: [], skills: [], full: [] },
+    isolation: { pure: 'strict', skills: 'strict' }, parser: 'claude-stream', models: [{ id: 'fake-1', label: 'Fake 1' }, { id: 'fake-2', label: 'Fake 2' }], efforts: [],
+    ...extra,
+  };
+  fs.writeFileSync(f, JSON.stringify(prov, null, 2));
+}
+const api = async (method, p, body) => {
+  const r = await request(method, p, { headers: { 'content-type': 'application/json', origin: origin() }, body: body ? JSON.stringify(body) : undefined });
+  let data = r.body; try { data = JSON.parse(r.body); } catch {}
+  return { status: r.status, data };
+};
+async function waitFor(fn, ms = 20000, step = 100) { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn(); if (v) return v; await sleep(step); } return null; }
+module.exports = { addFakeProvider, api, waitFor, freePortNumber, cleanup, state, origin, makeCopy, request, sleep, startServer, stopServer, makeRun, checker, fs, path };
