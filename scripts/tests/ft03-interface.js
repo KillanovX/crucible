@@ -31,12 +31,39 @@ const finished = (r) => r && r.instances.every((i) => !['queued', 'running'].inc
       await b.theme(scheme);
       // Formulário.
       await b.go(`${base}/#/`);
-      await b.ev(`document.querySelector('#addTurnBtn').click()`);
-      t.ok(`${scheme}: adicionar turno cria campo rotulado`, await b.ev(`document.querySelector('#followUps label')?.textContent === 'Turno 2'`));
+      // O botão metálico (WebGL) fica visível no cabeçalho desde o carregamento; com renderização por software no headless
+      // o init do app pode passar de 1,5s. Espera o formulário ficar pronto (instâncias desenhadas) em vez de um tempo fixo.
+      for (let i = 0; i < 50 && !(await b.ev(`document.querySelectorAll('#instances > .inst-row').length > 0`)); i++) await b.sleep(200);
+      // Pills de Novo benchmark: 3 abas no topo alinhadas ao botão Rodar benchmark, título abaixo.
+      t.ok(`${scheme}: 3 pills no topo alinhadas ao botão Rodar benchmark e título abaixo`, await b.ev(`(() => {
+        const brand = document.querySelector('.brand');
+        const seg = document.querySelector('#newViewSeg');
+        const btn = document.querySelector('#runBtn');
+        const h1 = document.querySelector('#newView h1');
+        if (!seg || !btn || !h1) return false;
+        const labels = [...seg.querySelectorAll('button[data-new-tab]')].map((x) => x.textContent.trim());
+        const lr = brand.getBoundingClientRect(), sr = seg.getBoundingClientRect(), br = btn.getBoundingClientRect(), hr = h1.getBoundingClientRect();
+        const mid = (r) => r.top + r.height / 2;
+        return labels.join('|') === 'Prompt e instâncias|Padronização|Neutralidade'
+          && Math.abs(lr.height - sr.height) <= 2 && Math.abs(sr.height - br.height) <= 2
+          && Math.abs(mid(lr) - mid(sr)) <= 2 && Math.abs(mid(sr) - mid(br)) <= 2
+          && hr.top >= sr.bottom - 2
+          && document.querySelector('#newTabMain').getClientRects().length > 0
+          && document.querySelector('#newTabStd').getClientRects().length === 0
+          && document.querySelector('#newTabNeutral').getClientRects().length === 0;
+      })()`));
+      await b.ev(`document.querySelector('#newViewSeg button[data-new-tab="std"]').click()`);
+      t.ok(`${scheme}: pill Padronização mostra configurações e oculta Prompt`, await b.ev(`document.querySelector('#newTabStd').getClientRects().length > 0 && document.querySelector('#newTabMain').getClientRects().length === 0`));
       t.ok(`${scheme}: limite de simultâneas visível na execução paralela`, await b.ev(`document.querySelector('#maxParallel').getClientRects().length > 0`));
       await b.ev(`(() => { const s = document.querySelector('#schedule'); s.value = 'sequential'; s.dispatchEvent(new Event('change')); })()`);
       t.ok(`${scheme}: limite some na sequencial`, await b.ev(`document.querySelector('#maxParallel').getClientRects().length === 0`));
       await b.ev(`(() => { const s = document.querySelector('#schedule'); s.value = 'parallel'; s.dispatchEvent(new Event('change')); })()`);
+      await b.ev(`document.querySelector('#newViewSeg button[data-new-tab="neutral"]').click()`);
+      t.ok(`${scheme}: pill Neutralidade mostra painel de neutralidade`, await b.ev(`document.querySelector('#newTabNeutral').getClientRects().length > 0 && document.querySelector('#newTabStd').getClientRects().length === 0`));
+      await b.ev(`document.querySelector('#newViewSeg button[data-new-tab="main"]').click()`);
+      t.ok(`${scheme}: volta para pill Prompt e instâncias`, await b.ev(`document.querySelector('#newTabMain').getClientRects().length > 0 && document.querySelector('#newTabNeutral').getClientRects().length === 0`));
+      await b.ev(`document.querySelector('#addTurnBtn').click()`);
+      t.ok(`${scheme}: adicionar turno cria campo rotulado`, await b.ev(`document.querySelector('#followUps label')?.textContent === 'Turno 2'`));
       await b.ev(`(() => { const x = document.querySelector('#suiteToggle'); x.checked = true; x.dispatchEvent(new Event('change')); })()`);
       t.ok(`${scheme}: modo suíte mostra a lista de prompts`, await b.ev(`document.querySelectorAll('#suitePick input').length > 5 && document.querySelector('#prompt').getClientRects().length === 0`));
       t.ok(`${scheme}: botão vira Rodar suíte`, await b.ev(`document.querySelector('#runBtn').textContent === 'Rodar suíte'`));

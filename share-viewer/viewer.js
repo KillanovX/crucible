@@ -63,13 +63,15 @@
   }
 
   const ICON_EXT = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 3h4v4M13 3L7.5 8.5M12 9.5V13H3V4h3.5"/></svg>';
+  // Ícone do harness só no pacote identificado (o cego nem traz o provider); pacote antigo sem MMUI.harnessIcon fica sem ícone.
+  const labelHtml = (it) => `${!D.blind && it.provider && window.MMUI?.harnessIcon ? window.MMUI.harnessIcon(it.provider) : ''}${esc(it.label)}`;
   function cardHtml(it) {
     const view = O.defaultView(it);
     const thumb = O.thumbHtml(it, (p) => fileUrl(it, p), it.ok === false ? 'Este modelo não concluiu a tarefa.' : 'Nenhuma saída visualizável.');
     const m = it.metrics;
     const tab = view?.path;
     return `<article class="panel icard" data-key="${esc(it.key)}">
-      <div class="icard-head"><div><div class="icard-title">${esc(it.label)}</div>${it.sub ? `<div class="icard-sub">${esc(it.sub)}</div>` : ''}</div></div>
+      <div class="icard-head"><div><div class="icard-title">${labelHtml(it)}</div>${it.sub ? `<div class="icard-sub">${esc(it.sub)}</div>` : ''}</div></div>
       <div class="thumb" data-act="preview" role="button" aria-label="Abrir preview" tabindex="${view ? 0 : -1}">${thumb}</div>
       ${m || it.verify ? `<div class="stats">
         ${m ? `<div><span class="k">Tempo</span><span class="v">${fmtDur(m.durationMs)}</span></div>
@@ -111,7 +113,7 @@
       rows = [...rows].sort((a, b) => { const x = val(a), y = val(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x - y) * sort.dir; });
     }
     $('#compare').innerHTML = `<thead><tr><th>Modelo</th><th>Ferramenta e modo</th>${anyVerify ? sortTh('testes') : ''}${sortTh('tempo')}${sortTh('entrada')}${sortTh('saida')}${sortTh('custo')}${sortTh('turnos')}${sortTh('arquivos')}</tr></thead><tbody>` +
-      rows.map((it) => { const m = it.metrics || {}; return `<tr><td class="strong">${esc(it.label)}</td><td class="c2">${esc(it.sub || '')}</td>${anyVerify ? `<td class="r">${it.verify ? `${it.verify.passed}/${it.verify.total}` : '—'}</td>` : ''}<td class="r">${fmtDur(m.durationMs)}</td><td class="r">${fmtTok(m.tokensIn)}</td><td class="r">${fmtTok(m.tokensOut)}</td><td class="r">${cost(m)}</td><td class="r">${m.turns ?? '—'}</td><td class="r">${m.fileCount ?? '—'}</td></tr>`; }).join('') + '</tbody>';
+      rows.map((it) => { const m = it.metrics || {}; return `<tr><td class="strong">${labelHtml(it)}</td><td class="c2">${esc(it.sub || '')}</td>${anyVerify ? `<td class="r">${it.verify ? `${it.verify.passed}/${it.verify.total}` : '—'}</td>` : ''}<td class="r">${fmtDur(m.durationMs)}</td><td class="r">${fmtTok(m.tokensIn)}</td><td class="r">${fmtTok(m.tokensOut)}</td><td class="r">${cost(m)}</td><td class="r">${m.turns ?? '—'}</td><td class="r">${m.fileCount ?? '—'}</td></tr>`; }).join('') + '</tbody>';
   }
   if (!D.blind) {
     $('#comparePanel').classList.remove('hidden');

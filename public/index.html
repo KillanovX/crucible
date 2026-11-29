@@ -24,7 +24,7 @@
       <a href="#/settings" id="navSettings"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"/><circle cx="10" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/></svg>Configurações</a>
     </nav>
     <div class="side-section" style="flex: 1; min-height: 0">
-      <div class="side-label">Benchmarks</div>
+      <div class="side-head"><div class="side-label">Benchmarks</div><button type="button" class="btn btn-secondary side-act" id="newFolderBtn" title="Criar nova pasta para organizar benchmarks"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5a1 1 0 0 1 1-1h2.6l1.3 1.4h5.1a1 1 0 0 1 1 1v5.6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/><path d="M8 7v3.5M6.25 8.75h3.5"/></svg>Criar pasta</button></div>
       <nav id="history" class="history" aria-label="Benchmarks"></nav>
     </div>
     <div class="side-foot">
@@ -35,63 +35,83 @@
   <main id="main">
     <!-- NOVO BENCHMARK -->
     <section id="newView" class="view">
-      <header class="page-head"><h1>Novo benchmark</h1></header>
-
-      <section class="panel stack">
-        <label class="check"><input type="checkbox" id="suiteToggle"> Rodar vários prompts da biblioteca (suíte)</label>
-        <div id="singleBox" class="stack">
-          <div class="lib-row">
-            <div class="field"><label for="promptLib">Biblioteca</label>
-              <select id="promptLib"><option value="">Prompt livre</option></select></div>
-            <span id="promptLibInfo" class="hint"></span>
-          </div>
-          <div class="field">
-            <label for="prompt">Prompt</label>
-            <textarea id="prompt" rows="6" placeholder="Construa uma landing page para uma cafeteria artesanal chamada Grão Norte."></textarea>
-            <span class="hint">Enviado sem alteração para todas as instâncias.</span>
-          </div>
+      <div class="run-topbar new-topbar">
+        <div class="seg" id="newViewSeg" role="group" aria-label="Etapas do benchmark">
+          <button type="button" data-new-tab="main" aria-pressed="true">Prompt e instâncias</button>
+          <button type="button" data-new-tab="std" aria-pressed="false">Padronização</button>
+          <button type="button" data-new-tab="neutral" aria-pressed="false">Neutralidade</button>
         </div>
-        <div id="suiteBox" class="stack hidden">
-          <div class="field form-narrow">
-            <label for="suiteName">Nome da suíte</label>
-            <input type="text" id="suiteName" maxlength="80" placeholder="Suíte de prompts">
-          </div>
-          <div class="section-head">
-            <span class="label" id="suitePickLabel">Prompts da suíte</span>
-            <div class="row">
-              <button type="button" class="btn btn-text" id="suiteVerified">Marcar com testes</button>
-              <button type="button" class="btn btn-text" id="suiteAll">Marcar todos</button>
-              <button type="button" class="btn btn-text" id="suiteNone">Limpar</button>
+        <div class="run-topbar-right new-topbar-right">
+          <button type="button" class="btn btn-primary btn-metallic" id="runBtn" data-metallic>Rodar benchmark</button>
+        </div>
+      </div>
+
+      <header class="page-head run-hero new-hero">
+        <h1>Novo benchmark</h1>
+        <div class="foot-info">
+          <span id="estimate" class="t-small c3" role="status"></span>
+          <span id="formError" class="error" role="alert"></span>
+        </div>
+      </header>
+
+      <!-- Pill 1: prompt e instâncias -->
+      <section class="pill-box np-main" id="newTabMain" data-new-panel="main" aria-label="Prompt e instâncias">
+        <div class="stack">
+          <label class="check"><input type="checkbox" id="suiteToggle"> Rodar vários prompts da biblioteca (suíte)</label>
+          <div id="singleBox" class="stack">
+            <div class="lib-row">
+              <div class="field"><label for="promptLib">Biblioteca</label>
+                <select id="promptLib"><option value="">Prompt livre</option></select></div>
+              <span id="promptLibInfo" class="hint"></span>
+            </div>
+            <div class="field">
+              <label for="prompt">Prompt</label>
+              <textarea id="prompt" rows="6" placeholder="Construa uma landing page para uma cafeteria artesanal chamada Grão Norte."></textarea>
+              <span class="hint">Enviado sem alteração para todas as instâncias.</span>
             </div>
           </div>
-          <div id="suitePick" class="suite-pick" role="group" aria-labelledby="suitePickLabel"></div>
-          <span class="hint" id="suiteHint">Um benchmark por prompt, um depois do outro, com as mesmas instâncias e regras.</span>
-        </div>
-        <div class="stack-sm">
-          <div class="section-head">
-            <span class="label">Turnos seguintes</span>
-            <button type="button" class="btn btn-text" id="addTurnBtn">Adicionar turno</button>
+          <div id="suiteBox" class="stack hidden">
+            <div class="field form-narrow">
+              <label for="suiteName">Nome da suíte</label>
+              <input type="text" id="suiteName" maxlength="80" placeholder="Suíte de prompts">
+            </div>
+            <div class="section-head">
+              <span class="label" id="suitePickLabel">Prompts da suíte</span>
+              <div class="row">
+                <button type="button" class="btn btn-text" id="suiteVerified">Marcar com testes</button>
+                <button type="button" class="btn btn-text" id="suiteAll">Marcar todos</button>
+                <button type="button" class="btn btn-text" id="suiteNone">Limpar</button>
+              </div>
+            </div>
+            <div id="suitePick" class="suite-pick" role="group" aria-labelledby="suitePickLabel"></div>
+            <span class="hint" id="suiteHint">Um benchmark por prompt, um depois do outro, com as mesmas instâncias e regras.</span>
           </div>
-          <div id="followUps" class="stack-sm"></div>
-          <span class="hint" id="followHint">Opcional. Cada turno vai na mesma conversa, para todas as instâncias, quando o anterior termina.</span>
+          <div class="stack-sm">
+            <div class="section-head">
+              <span class="label">Turnos seguintes</span>
+              <button type="button" class="btn btn-text" id="addTurnBtn">Adicionar turno</button>
+            </div>
+            <div id="followUps" class="stack-sm"></div>
+            <span class="hint" id="followHint">Opcional. Cada turno vai na mesma conversa, para todas as instâncias, quando o anterior termina.</span>
+          </div>
+        </div>
+
+        <div class="stack np-instances">
+          <div class="section-head">
+            <h2>Instâncias</h2>
+            <div class="row">
+              <button type="button" class="btn btn-text" id="tripleBtn" title="Duplica a última instância nos modos só o modelo, com skills e livre">Variar modos</button>
+              <button type="button" class="btn btn-secondary" id="addInstBtn">Adicionar instância</button>
+            </div>
+          </div>
+          <div class="inst-head" aria-hidden="true"><span></span><span>Ferramenta</span><span>Modelo</span><span>Esforço</span><span>Modo</span><span>Isolamento</span><span></span></div>
+          <div id="instances" class="inst-list"></div>
         </div>
       </section>
 
-      <div class="stack">
-        <div class="section-head">
-          <h2>Instâncias</h2>
-          <div class="row">
-            <button type="button" class="btn btn-text" id="tripleBtn" title="Duplica a última instância nos modos só o modelo, com skills e livre">Variar modos</button>
-            <button type="button" class="btn btn-secondary" id="addInstBtn">Adicionar instância</button>
-          </div>
-        </div>
-        <div class="inst-head" aria-hidden="true"><span></span><span>Ferramenta</span><span>Modelo</span><span>Esforço</span><span>Modo</span><span>Isolamento</span><span></span></div>
-        <div id="instances" class="inst-list"></div>
-      </div>
-
-      <div class="grid2">
-        <section class="panel">
-          <div class="panel-head"><h2>Padronização</h2></div>
+      <!-- Pill 2: padronização -->
+      <section class="pill-box hidden" id="newTabStd" data-new-panel="std" aria-labelledby="npStdTitle">
+          <div class="panel-head"><h2 id="npStdTitle">Padronização</h2></div>
           <div class="settings">
             <label class="label" for="permissions">Permissões</label>
             <select id="permissions">
@@ -121,19 +141,11 @@
             </div>
           </details>
         </section>
-        <section class="panel">
-          <div class="panel-head"><h2>Neutralidade</h2><span id="neutralSummary" class="t-small c3"></span></div>
+      <!-- Pill 3: neutralidade -->
+      <section class="pill-box hidden" id="newTabNeutral" data-new-panel="neutral" aria-labelledby="npNeutralTitle">
+          <div class="panel-head"><h2 id="npNeutralTitle">Neutralidade</h2><span id="neutralSummary" class="t-small c3"></span></div>
           <div id="neutrality" class="neutrality"></div>
-        </section>
-      </div>
-
-      <div class="form-foot">
-        <div class="stack-sm foot-info">
-          <span id="estimate" class="t-small c3" role="status"></span>
-          <span id="formError" class="error" role="alert"></span>
-        </div>
-        <button type="button" class="btn btn-primary btn-metallic" id="runBtn" data-metallic>Rodar benchmark</button>
-      </div>
+      </section>
     </section>
 
     <!-- SUÍTE -->

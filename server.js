@@ -63,7 +63,9 @@ for (const [key, p] of Object.entries(loadProviders())) {
   execFile(IS_WIN ? 'where' : 'which', [p.command], { shell: IS_WIN }, (err) => {
     availability[key] = !err;
     if (!err && key === 'opencode') refreshOpenCodeCache();
-    if (!err && key === 'antigravity') { refreshAgyQuota(); refreshAgyModels(); }
+    if (!err && key === 'antigravity') { if (startupQuotaEnabled()) refreshAgyQuota({ startup: true }); refreshAgyModels(); }
+    if (!err && key === 'codex' && startupQuotaEnabled()) refreshCodexQuota({ startup: true });
+    if (!err && key === 'claude') startupClaudeQuota();
   });
 }
 
@@ -96,10 +98,12 @@ function refreshAgyQuota(ctx = {}, onDone) {
   exec('agy -p "/quota" --output-format json', { timeout: 25000, windowsHide: true, env: cleanChildEnv() }, (err, stdout) => {
     agyQuotaInFlight = false;
     const waiters = agyQuotaWaiters.splice(0);
-    if (err || !stdout) return;
+    // Os waiters sempre recebem uma resposta: a leitura ou null (falhou / sem dados). Assim quem espera não fica preso.
+    const fail = () => { for (const cb of waiters) { try { cb(null); } catch {} } };
+    if (err || !stdout) return fail();
     let data;
-    try { data = JSON.parse(stdout)?.command?.data; } catch { return; }
-    if (!data?.groups) return;
+    try { data = JSON.parse(stdout)?.command?.data; } catch { return fail(); }
+    if (!data?.groups) return fail();
     const pools = {};
     const groups = [];
     for (const g of data.groups) {
@@ -117,7 +121,7 @@ function refreshAgyQuota(ctx = {}, onDone) {
       const entry = { at: new Date().toISOString(), pools, groups };
       recordQuota('antigravity', entry, ctx);
       for (const cb of waiters) { try { cb(entry); } catch {} }
-    }
+    } else fail();
   });
 }
 
@@ -623,7 +627,7 @@ async function createRun({ prompt, rules, instances, settings, promptId, followU
     const fresh = cached?.at && (Date.now() - new Date(cached.at).getTime() < 60000);
     if (fresh) run.agyQuota = { start: cached, end: null };
     refreshAgyQuota({ runId: run.id, phase: 'start' }, (q) => {
-      if (!run.agyQuota?.start && !run.finishedAt) updateRun(run, { agyQuota: { start: q, end: run.agyQuota?.end || null } });
+      if (q && !run.agyQuota?.start && !run.finishedAt) updateRun(run, { agyQuota: { start: q, end: run.agyQuota?.end || null } });
     });
   }
   saveRun(run);
@@ -995,23 +999,37 @@ function localProviderSummary() {
   return out;
 }
 
-// ---------- fim do benchmark: leitura final de cota ----------
+// ---------- leituras de cota fora das instâncias ----------
+// Sonda do Claude: uma chamada mínima ao Haiku ("Reply with OK.") só para receber o `rate_limit_event`, que é a única
+// forma de ler a cota do Claude Code. ATENÇÃO: a sonda GASTA um pouco da cota de 5 horas do usuário (o custo equivalente
+// em API fica em probe.costUsd). Por isso roda só no fim de benchmarks com Claude, no início do servidor quando a leitura
+// anterior está velha (desligável, ver quotaSettings) e quando o usuário pede (POST /api/quota/refresh).
 const QUOTA_PROBE_ARGS = ['-p', '--model', 'claude-haiku-5-5', '--effort', 'low', '--setting-sources', 'project', '--strict-mcp-config', '--disable-slash-commands', '--output-format', 'stream-json', '--verbose'];
-function onRunFinished(run) {
-  if (run.finishedAt) return;
-  updateRun(run, { finishedAt: new Date().toISOString() });
-  if (run.suiteId) setImmediate(() => advanceSuite(run.suiteId)); // depois do laço que cancelou/terminou as instâncias
-  if (run.instances.some((i) => i.provider === 'antigravity')) {
-    refreshAgyQuota({ runId: run.id, phase: 'end' }, (q) => updateRun(run, { agyQuota: { start: run.agyQuota?.start || null, end: q } }));
-  }
-  if (run.instances.some((i) => i.provider === 'opencode')) refreshOpenCodeCache();
-  if (!run.settings.measureQuota || !run.instances.some((i) => i.provider === 'claude' && i.startedAt)) return;
-  // Uma chamada mínima ao Haiku só para ler a cota DEPOIS do benchmark (a leitura das instâncias acontece no início de cada uma).
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'crucible-probe-'));
-  const child = spawn('claude', QUOTA_PROBE_ARGS, { cwd, shell: true, windowsHide: true, detached: !IS_WIN });
+let claudeProbeInFlight = false;
+const claudeProbeWaiters = [];
+// onDone({ quota, probe }): quota = leitura (ou null se o CLI não informou), probe = { at, costUsd }. Pedidos feitos com uma
+// sonda em andamento esperam por ela em vez de abrir outra (mesma proteção do refreshAgyQuota). Devolve false se só entrou na espera.
+function probeClaudeQuota(ctx = {}, onDone) {
+  if (typeof onDone === 'function') claudeProbeWaiters.push(onDone);
+  if (claudeProbeInFlight) return false;
+  claudeProbeInFlight = true;
+  const probe = { at: new Date().toISOString() };
+  let quota = null, settled = false, cwd = null, child = null, probeTimer = null;
+  const settle = () => {
+    if (settled) return;
+    settled = true; claudeProbeInFlight = false;
+    clearTimeout(probeTimer);
+    if (child) probes.delete(child);
+    if (cwd) fs.rm(cwd, { recursive: true, force: true }, () => {});
+    for (const cb of claudeProbeWaiters.splice(0)) { try { cb({ quota, probe }); } catch {} }
+  };
+  try {
+    cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'crucible-probe-'));
+    child = spawn('claude', QUOTA_PROBE_ARGS, { cwd, shell: true, windowsHide: true, detached: !IS_WIN });
+  } catch { settle(); return true; }
   probes.add(child);
-  const probeTimer = setTimeout(() => killTree(child), 120000); // a sonda não pode ficar presa para sempre
-  let buf = '', probe = { at: new Date().toISOString() };
+  probeTimer = setTimeout(() => killTree(child), 120000); // a sonda não pode ficar presa para sempre
+  let buf = '';
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (c) => {
     buf += c; let i;
@@ -1019,15 +1037,142 @@ function onRunFinished(run) {
       const l = buf.slice(0, i); buf = buf.slice(i + 1);
       let m; try { m = JSON.parse(l); } catch { continue; }
       if (m.type === 'rate_limit_event' && m.rate_limit_info) {
-        const q = parseClaudeRateLimit(m.rate_limit_info);
-        recordQuota('claude', q, { runId: run.id, probe: true });
-        updateRun(run, { quota: { start: run.quota?.start || null, end: q, endSource: 'leitura final' } });
+        quota = parseClaudeRateLimit(m.rate_limit_info);
+        recordQuota('claude', quota, { ...ctx, probe: true });
       }
       if (m.type === 'result') probe.costUsd = m.total_cost_usd;
     }
   });
+  child.on('error', settle);
+  child.on('close', settle);
+  child.stdin.on('error', () => {});
   child.stdin.end('Reply with OK.');
-  child.on('close', () => { clearTimeout(probeTimer); probes.delete(child); updateRun(run, { probe }); fs.rm(cwd, { recursive: true, force: true }, () => {}); });
+  return true;
+}
+
+// Configuração das leituras de cota: data/quota.json (local, não versionado), ex.: { "claudeStartupProbe": false, "staleMin": 15 }.
+// A env var CRUCIBLE_STARTUP_QUOTA=0 desliga TODAS as leituras no início (Claude, agy e Codex). Os testes usam isso para
+// nunca chamar um CLI real (scripts/tests/_helper.js).
+const QUOTA_SETTINGS_FILE = path.join(DATA_DIR, 'quota.json');
+function quotaSettings() {
+  let s = {};
+  try { s = readJson(QUOTA_SETTINGS_FILE) || {}; } catch {}
+  const staleMin = Number(s.staleMin);
+  const pollMin = Number(s.pollMin);
+  return { claudeStartupProbe: s.claudeStartupProbe !== false, staleMin: Number.isFinite(staleMin) && staleMin > 0 ? staleMin : 15, pollMin: Number.isFinite(pollMin) && pollMin > 0 ? pollMin : 5 };
+}
+const startupQuotaEnabled = () => !/^(0|false|off|no|nao|não)$/i.test(String(process.env.CRUCIBLE_STARTUP_QUOTA ?? '').trim());
+// A leitura do Claude está velha? Sem leitura, mais antiga que staleMin, ou alguma janela já passou do horário de reset.
+function claudeQuotaStale(q, now = Date.now(), staleMin = 15) {
+  const at = q?.at ? Date.parse(q.at) : NaN;
+  if (!Number.isFinite(at) || now - at > staleMin * 60000) return true;
+  return claudeWindowExpired(q, now);
+}
+const claudeWindowExpired = (q, now = Date.now()) =>
+  !!q && Object.values(q.windows || {}).some((w) => Number.isFinite(w?.resetsAt) && w.resetsAt * 1000 <= now);
+// Polling contínuo de cota (sem rodar benchmark): agy e codex não gastam cota e atualizam periodicamente (padrão 5 min).
+// Claude só re-lê automaticamente quando uma janela já lida passa do horário de reset (resetsAt), além do startup e do botão Atualizar.
+function startQuotaPolling() {
+  if (!startupQuotaEnabled()) return;
+  const envMs = Number(process.env.CRUCIBLE_QUOTA_POLL_MS);
+  const ms = Number.isFinite(envMs) && envMs >= 1000 ? envMs : quotaSettings().pollMin * 60000;
+  const timer = setInterval(() => {
+    if (availability.antigravity) refreshAgyQuota({ poll: true });
+    if (availability.codex) refreshCodexQuota({ poll: true });
+    if (availability.claude && quotaSettings().claudeStartupProbe && claudeWindowExpired(latestQuota.claude)) {
+      probeClaudeQuota({ poll: true });
+    }
+  }, ms);
+  if (timer.unref) timer.unref();
+}
+function startupClaudeQuota() {
+  if (!startupQuotaEnabled()) return;
+  const cfg = quotaSettings();
+  if (!cfg.claudeStartupProbe || !claudeQuotaStale(latestQuota.claude, Date.now(), cfg.staleMin)) return;
+  probeClaudeQuota({ startup: true }); // gasta um pouco da cota de 5 h (ver comentário da sonda)
+}
+
+// Codex: o `codex app-server` (JSON-RPC por stdio) tem o método account/rateLimits/read, que consulta os limites de uso da
+// conta ChatGPT sem chamar modelo nenhum (não gasta tokens nem cota). Com login por API key não há limites: nada é gravado.
+let codexQuotaInFlight = false;
+const codexQuotaWaiters = [];
+const codexWindowsFrom = (byId) => {
+  const windows = {};
+  for (const [limitId, snap] of Object.entries(byId || {})) {
+    for (const slot of ['primary', 'secondary']) {
+      const w = snap?.[slot];
+      if (!w || !Number.isFinite(w.usedPercent)) continue;
+      windows[`${limitId}.${slot}`] = { limitId, limitName: snap.limitName || null, slot, utilization: w.usedPercent / 100, windowMins: w.windowDurationMins ?? null, resetsAt: w.resetsAt ?? null };
+    }
+  }
+  return windows;
+};
+function refreshCodexQuota(ctx = {}, onDone) {
+  if (typeof onDone === 'function') codexQuotaWaiters.push(onDone);
+  if (codexQuotaInFlight) return;
+  codexQuotaInFlight = true;
+  let child, timer, buf = '', entry = null, settled = false;
+  const settle = () => {
+    if (settled) return;
+    settled = true; codexQuotaInFlight = false;
+    clearTimeout(timer);
+    // Fecha o stdin (o app-server encerra sozinho) e só força o fim da árvore se ele ainda estiver vivo 3 s depois.
+    if (child && child.exitCode === null && child.signalCode === null) {
+      try { child.stdin.end(); } catch {}
+      setTimeout(() => { if (child.exitCode === null && child.signalCode === null) killTree(child); }, 3000).unref();
+    }
+    for (const cb of codexQuotaWaiters.splice(0)) { try { cb(entry); } catch {} }
+  };
+  try { child = spawn(loadProviders().codex?.command || 'codex', ['app-server'], { shell: true, windowsHide: true, detached: !IS_WIN, env: cleanChildEnv() }); }
+  catch { settle(); return; }
+  probes.add(child);
+  timer = setTimeout(settle, 20000);
+  const send = (o) => { try { child.stdin.write(JSON.stringify(o) + '\n'); } catch {} };
+  child.stdin.on('error', () => {});
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (c) => {
+    buf += c; let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const l = buf.slice(0, i); buf = buf.slice(i + 1);
+      let m; try { m = JSON.parse(l); } catch { continue; }
+      if (m.id === 1) {
+        if (m.error) return settle();
+        send({ method: 'initialized' });
+        send({ id: 2, method: 'account/rateLimits/read', params: { excludeResetCreditDetails: true } });
+      } else if (m.id === 2) {
+        const r = m.result;
+        const byId = r?.rateLimitsByLimitId || (r?.rateLimits ? { [r.rateLimits.limitId || 'codex']: r.rateLimits } : {});
+        const windows = codexWindowsFrom(byId);
+        if (Object.keys(windows).length) {
+          const planType = Object.values(byId).find((x) => x?.planType)?.planType || null;
+          entry = { at: new Date().toISOString(), planType, ordinaryUsageAllowed: r.ordinaryUsageAllowed ?? null, windows };
+          recordQuota('codex', entry, ctx);
+        }
+        return settle();
+      }
+    }
+  });
+  child.on('error', settle);
+  child.on('close', () => { probes.delete(child); settle(); });
+  send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'crucible', version: '1.0' } } });
+}
+
+// ---------- fim do benchmark: leitura final de cota ----------
+function onRunFinished(run) {
+  if (run.finishedAt) return;
+  updateRun(run, { finishedAt: new Date().toISOString() });
+  if (run.suiteId) setImmediate(() => advanceSuite(run.suiteId)); // depois do laço que cancelou/terminou as instâncias
+  if (run.instances.some((i) => i.provider === 'antigravity')) {
+    refreshAgyQuota({ runId: run.id, phase: 'end' }, (q) => q && updateRun(run, { agyQuota: { start: run.agyQuota?.start || null, end: q } }));
+  }
+  if (run.instances.some((i) => i.provider === 'codex')) refreshCodexQuota({ runId: run.id, phase: 'end' });
+  if (run.instances.some((i) => i.provider === 'opencode')) refreshOpenCodeCache();
+  if (!run.settings.measureQuota || !run.instances.some((i) => i.provider === 'claude' && i.startedAt)) return;
+  // Uma chamada mínima ao Haiku só para ler a cota DEPOIS do benchmark (a leitura das instâncias acontece no início de cada uma).
+  probeClaudeQuota({ runId: run.id }, ({ quota, probe }) => {
+    if (quota) updateRun(run, { quota: { start: run.quota?.start || null, end: quota, endSource: 'leitura final' } });
+    updateRun(run, { probe });
+  });
 }
 
 function killInstance(run, inst, status) {
@@ -1266,8 +1411,9 @@ async function createShare(run, { blind, includeLogs, publish, days, voting }) {
       const lf = path.join(RUNS_DIR, run.id, 'logs', `${inst.id}.log`);
       if (fs.existsSync(lf)) { fs.mkdirSync(path.join(dir, 'logs'), { recursive: true }); fs.copyFileSync(lf, path.join(dir, 'logs', `${key}.txt`)); hasLog = true; }
     }
+    // provider (só no identificado: o pacote cego volta antes, sem nada que revele o harness) dá o ícone ao lado do nome.
     return {
-      ...item, hasLog, sub: `${inst.providerLabel} · ${MODE_PT[inst.mode] || inst.mode}`, status: inst.status,
+      ...item, hasLog, provider: inst.provider, sub: `${inst.providerLabel} · ${MODE_PT[inst.mode] || inst.mode}`, status: inst.status,
       metrics: { durationMs: inst.durationMs, tokensIn: inst.tokensIn, tokensOut: inst.tokensOut, costUsd: inst.costUsd, costEstimate: inst.costEstimate, billing: inst.billing, turns: inst.turns, fileCount: inst.fileCount },
     };
   });
@@ -1312,6 +1458,122 @@ async function createShare(run, { blind, includeLogs, publish, days, voting }) {
   saveRun(run);
   return share;
 }
+// ---------- pastas da lista lateral ----------
+// Só organizam a lista: data/folders.json guarda { folders: [{ id, name, order, createdAt, items: [{ type: 'run'|'suite', id }] }] }.
+// Fica fora do run.json (que o servidor grava sozinho, de forma atômica). Apagar uma pasta nunca apaga benchmarks: os itens voltam para a raiz.
+const FOLDERS_FILE = path.join(DATA_DIR, 'folders.json');
+const FOLDER_ID = /^[a-f0-9]{8}$/;
+const FOLDER_NAME_MAX = 60;
+const FOLDERS_MAX = 200;
+const ITEM_TYPES = new Set(['run', 'suite']);
+const itemIdOk = (s) => validId(s) && s.length <= 128; // o id do item vira nome de pasta em outras rotas (CR-03)
+const itemExists = (type, id) => itemIdOk(id) && (type === 'run' ? !!getRun(id) : type === 'suite' ? !!readSuite(id) : false);
+function cleanFolders(raw) {
+  const seen = new Set(), ids = new Set();
+  const list = Array.isArray(raw?.folders) ? raw.folders : [];
+  return list.filter((f) => f && FOLDER_ID.test(f.id) && typeof f.name === 'string' && !ids.has(f.id) && ids.add(f.id)).map((f, k) => ({
+    id: f.id, name: f.name.slice(0, FOLDER_NAME_MAX), order: Number.isFinite(f.order) ? f.order : k, createdAt: typeof f.createdAt === 'string' ? f.createdAt : null,
+    items: (Array.isArray(f.items) ? f.items : []).filter((it) => it && ITEM_TYPES.has(it.type) && itemIdOk(it.id))
+      .filter((it) => { const key = `${it.type}:${it.id}`; if (seen.has(key)) return false; seen.add(key); return true; }) // um item fica em uma pasta só
+      .map((it) => ({ type: it.type, id: it.id })),
+  })).sort((a, b) => a.order - b.order);
+}
+let foldersCache = null;
+function loadFolders() {
+  if (foldersCache) return foldersCache;
+  try { for (const f of fs.readdirSync(DATA_DIR)) if (/^folders\.json\..+\.tmp$/.test(f)) fs.rmSync(path.join(DATA_DIR, f), { force: true }); } catch {}
+  let raw = null;
+  if (fs.existsSync(FOLDERS_FILE)) {
+    try { raw = JSON.parse(fs.readFileSync(FOLDERS_FILE, 'utf8')); }
+    catch (e) {
+      // Arquivo corrompido: guarda uma cópia para inspeção em vez de sobrescrever em silêncio.
+      try { fs.renameSync(FOLDERS_FILE, `${FOLDERS_FILE}.corrompido-${Date.now()}`); } catch {}
+      console.error(`data/folders.json ilegível (${e.message}); as pastas recomeçam vazias.`);
+    }
+  }
+  foldersCache = cleanFolders(raw);
+  return foldersCache;
+}
+function saveFolders(folders) {
+  const next = cleanFolders({ folders });
+  writeFileAtomic(FOLDERS_FILE, JSON.stringify({ version: 1, folders: next }, null, 2)); // se falhar, a memória fica igual ao disco
+  foldersCache = next;
+  broadcast({ type: 'folders' });
+  return foldersCache;
+}
+// Ao listar, ignora itens que não existem mais (benchmark ou suíte excluídos por fora).
+const listFolders = () => loadFolders().map((f) => ({ ...f, items: f.items.filter((it) => itemExists(it.type, it.id)) }));
+function removeFromFolders(type, id) {
+  const folders = loadFolders();
+  if (!folders.some((f) => f.items.some((it) => it.type === type && it.id === id))) return;
+  saveFolders(folders.map((f) => ({ ...f, items: f.items.filter((it) => !(it.type === type && it.id === id)) })));
+}
+const folderError = (status, error) => Object.assign(new Error(error), { status });
+function folderName(v, exceptId = null) {
+  if (typeof v !== 'string') throw folderError(400, 'Informe o nome da pasta.');
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f‪-‮⁦-⁩]/.test(v)) throw folderError(400, 'O nome da pasta tem caracteres de controle. Use só texto.');
+  const name = v.replace(/\s+/g, ' ').trim();
+  if (!name) throw folderError(400, 'Informe o nome da pasta.');
+  if (name.length > FOLDER_NAME_MAX) throw folderError(400, `O nome da pasta pode ter até ${FOLDER_NAME_MAX} caracteres.`);
+  if (loadFolders().some((f) => f.id !== exceptId && f.name.toLowerCase() === name.toLowerCase())) throw folderError(409, `Já existe uma pasta chamada ${name}.`);
+  return name;
+}
+async function folderBody(req) {
+  const body = await readBody(req).catch(() => null);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw folderError(400, 'Corpo da requisição inválido: envie um objeto JSON.');
+  return body;
+}
+async function handleFolders(req, res, p) {
+  if (p === '/api/folders') {
+    if (req.method === 'GET') return send(res, 200, { folders: listFolders() });
+    if (req.method !== 'POST') return send(res, 405, { error: 'Use GET ou POST' });
+    const body = await folderBody(req);
+    const folders = loadFolders();
+    if (folders.length >= FOLDERS_MAX) throw folderError(409, `Limite de ${FOLDERS_MAX} pastas atingido. Exclua uma antes de criar outra.`);
+    const name = folderName(body.name);
+    let id; do id = crypto.randomBytes(4).toString('hex'); while (folders.some((f) => f.id === id));
+    const folder = { id, name, order: folders.reduce((m, f) => Math.max(m, f.order + 1), 0), createdAt: new Date().toISOString(), items: [] };
+    saveFolders([...folders, folder]);
+    return send(res, 200, folder);
+  }
+  if (p === '/api/folders/move') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'Use POST' });
+    const body = await folderBody(req);
+    if (!ITEM_TYPES.has(body.type)) throw folderError(400, 'Tipo de item inválido: use run ou suite.');
+    if (!itemIdOk(body.id)) throw folderError(400, 'Id de item inválido.');
+    if (!itemExists(body.type, body.id)) throw folderError(404, body.type === 'run' ? 'Benchmark não encontrado' : 'Suíte não encontrada');
+    const target = body.folderId == null || body.folderId === '' ? null : body.folderId;
+    if (target !== null && (typeof target !== 'string' || !FOLDER_ID.test(target))) throw folderError(400, 'Id de pasta inválido.');
+    const folders = loadFolders();
+    if (target && !folders.some((f) => f.id === target)) throw folderError(404, 'Pasta não encontrada');
+    const item = { type: body.type, id: body.id };
+    saveFolders(folders.map((f) => {
+      const items = f.items.filter((it) => !(it.type === item.type && it.id === item.id));
+      return { ...f, items: f.id === target ? [...items, item] : items };
+    }));
+    return send(res, 200, { ok: true, folderId: target });
+  }
+  const m = p.match(/^\/api\/folders\/([^/]+)(?:\/(rename))?$/);
+  if (!m) return send(res, 404, { error: 'not found' });
+  if (!FOLDER_ID.test(m[1])) return send(res, 400, { error: 'Id de pasta inválido.' });
+  const folders = loadFolders();
+  const folder = folders.find((f) => f.id === m[1]);
+  if (!folder) return send(res, 404, { error: 'Pasta não encontrada' });
+  if (m[2] === 'rename') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'Use POST' });
+    const name = folderName((await folderBody(req)).name, folder.id);
+    saveFolders(folders.map((f) => (f.id === folder.id ? { ...f, name } : f)));
+    return send(res, 200, { id: folder.id, name });
+  }
+  if (req.method === 'DELETE') {
+    // Só a pasta: os benchmarks e suítes dela continuam e voltam para a raiz da lista.
+    saveFolders(folders.filter((f) => f.id !== folder.id));
+    return send(res, 200, { ok: true, released: folder.items.length });
+  }
+  if (req.method === 'GET') return send(res, 200, listFolders().find((f) => f.id === folder.id));
+  return send(res, 405, { error: 'Use GET ou DELETE' });
+}
+
 // ---------- http ----------
 function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -1431,6 +1693,9 @@ const server = http.createServer(async (req, res) => {
       if (IS_WIN) execFile('explorer.exe', [`/select,${target}`], () => {}); else execFile('xdg-open', [SHARES_DIR], () => {});
       return send(res, 200, { ok: true });
     }
+    if (p === '/api/folders' || p.startsWith('/api/folders/')) {
+      try { return await handleFolders(req, res, p); } catch (e) { return send(res, e.status || 500, { error: e.message }); }
+    }
     if (p === '/api/history') return send(res, 200, historyRows());
     if (p === '/api/estimate' && req.method === 'POST') return send(res, 200, estimateRun(allRuns(), latestQuota.claude, await readBody(req)));
     if (p === '/api/runs' && req.method === 'GET') {
@@ -1479,6 +1744,7 @@ const server = http.createServer(async (req, res) => {
         // Só o registro da suíte: os benchmarks continuam no histórico.
         for (const rid of suite.runIds) { const r = getRun(rid); if (r) { delete r.suiteId; delete r.held; saveRun(r); } }
         fs.rmSync(suiteFile(suite.id), { force: true });
+        removeFromFolders('suite', suite.id);
         broadcast({ type: 'runs' });
         return send(res, 200, { ok: true });
       }
@@ -1517,6 +1783,7 @@ const server = http.createServer(async (req, res) => {
         run.instances.forEach((i) => killInstance(run, i, 'cancelled'));
         for (const i of run.instances) { const v = verifying.get(`${run.id}/${i.id}`); if (v) killTree(v); }
         runCache.delete(run.id);
+        removeFromFolders('run', run.id);
         setTimeout(() => {
           fs.rm(path.join(RUNS_DIR, m[1]), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }, () => {});
           fs.rm(path.join(VERIFY_DIR, m[1]), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }, () => {});
@@ -1640,4 +1907,4 @@ server.on('error', (e) => {
   console.error(e.code === 'EADDRINUSE' ? `A porta ${PORT} já está ocupada (EADDRINUSE). Provavelmente o Crucible já está rodando; este processo vai encerrar sem alterar nada.` : `Não foi possível iniciar o servidor: ${e.message}`);
   process.exit(1);
 });
-server.listen(PORT, '127.0.0.1', () => { recoverAfterRestart(); refreshRemotePricing().catch(() => {}); console.log(`Crucible rodando em http://localhost:${PORT}`); });
+server.listen(PORT, '127.0.0.1', () => { recoverAfterRestart(); refreshRemotePricing().catch(() => {}); startQuotaPolling(); console.log(`Crucible rodando em http://localhost:${PORT}`); });

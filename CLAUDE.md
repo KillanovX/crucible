@@ -33,7 +33,9 @@ resultados por link. Idioma da interface e da documentação: português do Bras
   mesmas permissões e tempo limite para todas as instâncias. Execução sequencial sorteia a ordem de propósito.
 - Modo "Só o modelo" só é **verificável** no Claude (o app lê plugins/skills/MCP carregados). No agy/Codex é parcial e nunca finja o contrário.
 - A ordem das linhas na seleção de instâncias é a ordem de exibição dos cards e da tabela. Avaliação às cegas começa desligada.
-- A cota só é lida do Claude (evento `rate_limit_event`). O agy em modo `-p` não expõe cota. Custo no agy/Codex é estimado.
+- Cota: Claude pelo evento `rate_limit_event` (instâncias e sonda mínima no Haiku, que gasta um pouco da cota; no início do server só se a leitura tiver mais de 15 min);
+  agy por `agy -p "/quota"`; Codex por `codex app-server` (`account/rateLimits/read`, sem gastar tokens). OpenCode não expõe cota.
+  `CRUCIBLE_STARTUP_QUOTA=0` desliga as leituras do início (os testes já fazem isso). Custo no agy/Codex é estimado.
 - Em assinatura o custo mostrado é o equivalente em API, não cobrança.
 - Antes de rodar o checklist de um benchmark real, lembre: benchmarks do Claude gastam a mesma cota de 5 horas do usuário.
 - Fila única por benchmark (`pump`): ordem cega sorteada, limite de simultâneas (`maxParallel`; sequencial = 1). Benchmark com `held` (próximo da suíte) não inicia.

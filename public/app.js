@@ -55,7 +55,8 @@ const fmtReset = (ts) => {
   if (!ts) return '';
   const diff = new Date(ts * 1000) - Date.now();
   if (diff <= 0) return 'Janela reiniciada';
-  const h = Math.floor(diff / 3600000), m = Math.round((diff % 3600000) / 60000);
+  const totalMin = Math.max(1, Math.round(diff / 60000));
+  const h = Math.floor(totalMin / 60), m = totalMin % 60;
   return `Reinicia em ${h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${h}h${String(m).padStart(2, '0')}`}`;
 };
 const deltaPP = (a, b) => (a == null || b == null ? null : Math.round((b - a) * 100));
@@ -133,12 +134,8 @@ const getPrefs = () => ({ previewRealtime: true, previewHover: false, runningGly
 const setPrefs = (patch) => { const next = { ...getPrefs(), ...patch }; store.set(PREF_KEY, next); return next; };
 
 // ---------------- COTA E ICONES (lateral) ----------------
-const PROVIDER_ICON = {
-  claude: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"/></svg>',
-  antigravity: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z"/></svg>',
-  codex: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"/></svg>',
-  opencode: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M16 6H8v12h8V6zm4 16H4V2h16v20z"/></svg>',
-};
+// Ícones dos harnesses: um lugar só, em public/ui.js (MMUI.providerIcons e MMUI.harnessIcon).
+const PROVIDER_ICON = MMUI.providerIcons;
 
 // Cor gradual pela fracao RESTANTE (1 = verde cheio, 0.5 = amarelo, 0.25 = laranja, <=0.1 = vermelho).
 function quotaColor(remFrac) {
@@ -164,6 +161,14 @@ function popBarRow(name, remFrac, note) {
   return `<div class="rp-row"><div class="rp-row-top"><span>${esc(name)}</span><span class="num c2">${esc(right)}</span></div><div class="rp-bar"><i style="background:${color};transform:scaleX(${scale})"></i></div>${note ? `<div class="c3 t-caption">${esc(note)}</div>` : ''}</div>`;
 }
 
+const agoText = (at) => { const ago = Math.round((Date.now() - new Date(at)) / 60000); return ago < 1 ? 'agora' : `há ${ago < 60 ? ago + ' min' : Math.round(ago / 60) + ' h'}`; };
+const codexWindowLabel = (mins) => {
+  if (!Number.isFinite(mins) || mins <= 0) return 'Janela';
+  if (mins % 1440 === 0) return `${mins / 1440} ${mins === 1440 ? 'dia' : 'dias'}`;
+  if (mins % 60 === 0) return `${mins / 60} ${mins === 60 ? 'hora' : 'horas'}`;
+  return `${mins} min`;
+};
+
 function providerRingHtml(key) {
   const p = config.providers?.[key];
   const icon = PROVIDER_ICON[key] || '';
@@ -185,7 +190,26 @@ function providerRingHtml(key) {
       footer = `Última leitura ${when}. ${sumNote}`;
     } else {
       rows = '<div class="c3 t-small">Sem leitura de cota ainda.</div>';
-      footer = `Rode um benchmark com Claude para ler as janelas 5h e 7d. ${sumNote}`;
+      footer = `Use Atualizar para ler as janelas 5h e 7d (chamada mínima ao Haiku, gasta um pouco da cota). ${sumNote}`;
+    }
+  } else if (key === 'codex') {
+    // Lida pelo `codex app-server` (account/rateLimits/read), sem chamar modelo. Com login por API key não há janela.
+    const q = config.quota?.codex;
+    const entries = Object.entries(q?.windows || {});
+    if (entries.length) {
+      const main = q.windows['codex.primary'] || entries[0][1];
+      const second = q.windows['codex.secondary'] || entries.find(([k]) => q.windows[k] !== main)?.[1];
+      remOuter = main?.utilization != null ? 1 - main.utilization : null;
+      remInner = second?.utilization != null ? 1 - second.utilization : null;
+      rows = entries.map(([, w]) => {
+        const span = codexWindowLabel(w.windowMins);
+        const name = w.limitId && w.limitId !== 'codex' ? `${w.limitName || w.limitId} · ${span}` : span;
+        return popBarRow(name, w.utilization != null ? 1 - w.utilization : null, fmtReset(w.resetsAt));
+      }).join('');
+      footer = `${q.at ? `Última leitura ${agoText(q.at)}. ` : ''}${q.planType ? `Plano ${q.planType}. ` : ''}${sumNote}`;
+    } else {
+      rows = '<div class="c3 t-small">Sem leitura de cota ainda.</div>';
+      footer = `Use Atualizar para ler os limites da conta ChatGPT (não gasta cota). ${sumNote}`;
     }
   } else if (key === 'antigravity') {
     const q = config.quota?.antigravity;
@@ -253,7 +277,7 @@ function renderQuotaBox() {
 // ---------------- NOVO BENCHMARK ----------------
 function providerOptions(sel) {
   return Object.entries(config.providers).map(([k, p]) =>
-    `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(p.label)}${config.availability[k] === false ? ' (não instalado)' : ''}</option>`).join('');
+    `<option value="${k}" data-icon="${esc(k)}" ${k === sel ? 'selected' : ''}>${esc(p.label)}${config.availability[k] === false ? ' (não instalado)' : ''}</option>`).join('');
 }
 
 function addInstanceRow(inst = {}) {
@@ -673,10 +697,13 @@ async function submitRun() {
       repeats: Math.max(1, Math.min(10, Math.round(Number($('#repeats').value)) || 1)), maxParallel: Math.max(0, Math.min(20, Math.round(Number($('#maxParallel').value)) || 0)),
     },
   };
-  if (suite && !readSuitePick().length) return ($('#formError').textContent = 'Marque ao menos um prompt para a suíte.');
-  if (!suite && !body.prompt.trim()) return ($('#formError').textContent = 'Escreva um prompt.');
-  if (!body.instances.length) return ($('#formError').textContent = 'Adicione ao menos uma instância.');
-  if (body.instances.find((i) => i.mode === 'skills' && !i.skills.length && !(i.plugins?.length))) return ($('#formError').textContent = 'Selecione ao menos uma skill ou plugin nas instâncias com skills.');
+  if (suite && !readSuitePick().length) { applyNewTab('main'); return ($('#formError').textContent = 'Marque ao menos um prompt para a suíte.'); }
+  if (!suite && !body.prompt.trim()) { applyNewTab('main'); return ($('#formError').textContent = 'Escreva um prompt.'); }
+  if (!body.instances.length) { applyNewTab('main'); return ($('#formError').textContent = 'Adicione ao menos uma instância.'); }
+  if (body.instances.find((i) => i.mode === 'skills' && !i.skills.length && !(i.plugins?.length))) { applyNewTab('main'); return ($('#formError').textContent = 'Selecione ao menos uma skill ou plugin nas instâncias com skills.'); }
+
+
+
   if (lastEstimate?.over && !confirm('A estimativa passa do limite da janela de 5 horas do Claude. As instâncias podem parar no meio. Rodar mesmo assim?')) return;
   store.set('mm.lastForm', { instances: body.instances, settings: body.settings });
   const label = $('#runBtn').textContent;
@@ -695,6 +722,14 @@ async function submitRun() {
   finally { $('#runBtn').disabled = false; $('#runBtn').textContent = label; }
 }
 
+let newTab = 'main';
+function applyNewTab(tab = newTab) {
+  newTab = tab;
+  $$('#newViewSeg button[data-new-tab]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.newTab === newTab)));
+  $$('#newView [data-new-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.newPanel !== newTab));
+  $('#newViewSeg')?._mm?.sync?.(false);
+}
+
 function showView(name) {
   if (name !== 'run') window.CrucibleGlyph?.disposeAll($('#cards'));
   $('#newView').classList.toggle('hidden', name !== 'new');
@@ -706,11 +741,13 @@ function showView(name) {
   $('#navNew').classList.toggle('active', name === 'new');
   $('#navHistory').classList.toggle('active', name === 'history');
   $('#navSettings').classList.toggle('active', name === 'settings');
+  if (name === 'new') requestAnimationFrame(() => $('#newViewSeg')?._mm?.sync?.(true));
   $('#main').scrollTop = 0;
 }
 
 function showNew(prefill) {
   showView('new');
+  applyNewTab('main');
   currentRun = null; markHistory();
   const last = prefill || store.get('mm.lastForm', null);
   if (prefill?.prompt != null) { $('#suiteToggle').checked = false; syncSuiteMode(); $('#prompt').value = prefill.prompt; $('#promptLib').value = prefill.promptId || ''; updatePromptLibInfo(); }
@@ -750,18 +787,73 @@ function syncParallelField() {
 
 // ---------------- LISTA LATERAL ----------------
 // Benchmarks avulsos e suítes, do mais recente para o mais antigo. Os benchmarks de uma suíte ficam dentro da página da suíte.
+// Pastas (data/folders.json, no servidor) vêm primeiro e mantêm a mesma ordem por dentro; depois os itens soltos.
+// Recolhida/expandida fica no store, por pasta. Mover: arrastar e soltar, ou o botão "Mover" do item (também no clique direito / Shift+F10).
+const ICON_FOLDER = '<svg class="ico h-fico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5a1 1 0 0 1 1-1h2.8l1.4 1.5h4.8a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/></svg>';
+const ICON_FOLDER_OPEN = '<svg class="ico h-fico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 12V4.5a1 1 0 0 1 1-1h2.8l1.4 1.5h4.3a1 1 0 0 1 1 1V7"/><path d="M2.5 12.5l1.6-4.4a1 1 0 0 1 .9-.6h8.4a.6.6 0 0 1 .6.8l-1.5 4.2z"/></svg>';
+const ICON_MORE = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01"/></svg>';
+const FOLDERS_COLLAPSED_KEY = 'mm.folders.collapsed';
+const DND_TYPE = 'application/x-crucible-item';
+// editing/dragging/menu adiam o redesenho (um evento ao vivo não pode apagar o campo de nome, o item arrastado nem o botão do menu aberto).
+const side = { data: null, seq: 0, editing: false, dragging: null, menu: false, pending: false };
+const sideMenuClosed = () => { side.menu = false; if (side.pending) queueMicrotask(drawSidebar); };
+const sideKey = (type, id) => `${type}:${id}`;
+const folderOfKey = (key) => side.data?.folders.find((f) => f.items.some((it) => sideKey(it.type, it.id) === key)) || null;
+const isCollapsed = (id) => !!store.get(FOLDERS_COLLAPSED_KEY, {})[id];
+function setCollapsed(id, on) {
+  const c = store.get(FOLDERS_COLLAPSED_KEY, {});
+  if (on) c[id] = true; else delete c[id];
+  store.set(FOLDERS_COLLAPSED_KEY, c);
+}
+
 async function loadHistory() {
-  const [runs, suites] = await Promise.all([api('/api/runs'), api('/api/suites').catch(() => [])]);
+  const seq = ++side.seq;
+  const [runs, suites, folders] = await Promise.all([api('/api/runs'), api('/api/suites').catch(() => []), api('/api/folders').then((r) => r.folders).catch(() => [])]);
+  if (seq !== side.seq) return; // chegou uma resposta mais nova
+  side.data = { runs, suites, folders };
+  drawSidebar();
+}
+function drawSidebar() {
+  if (!side.data) return;
+  if (side.editing || side.dragging || side.menu) { side.pending = true; return; }
+  side.pending = false;
+  const { runs, suites, folders } = side.data;
+  const canMove = folders.length > 0;
+  const itemHtml = (key, name, link) => `<div class="h-item" data-key="${esc(key)}">${link}${canMove
+    ? `<button type="button" class="btn btn-text btn-icon h-more" data-move="${esc(key)}" aria-label="Mover ${esc(name)}" aria-haspopup="listbox" aria-expanded="false">${ICON_MORE}</button>` : ''}</div>`;
   const items = [
-    ...runs.filter((r) => !r.suiteId || !suites.some((s) => s.id === r.suiteId)).map((r) => ({ at: r.createdAt, html: (() => {
+    ...runs.filter((r) => !r.suiteId || !suites.some((s) => s.id === r.suiteId)).map((r) => {
       const running = r.instances.some((i) => i.status === 'running' || i.status === 'queued');
-      return `<a href="#/run/${r.id}" data-id="${r.id}" title="${esc(r.prompt.slice(0, 200))}"><div class="h-prompt">${esc(runName(r, 5))}</div>
-        <div class="h-meta">${running ? '<span class="st run">Rodando</span>' : `${fmtDateTime(r.createdAt)} · ${r.instances.length} instâncias`}</div></a>`;
-    })() })),
-    ...suites.map((s) => ({ at: s.createdAt, html: `<a href="#/suite/${s.id}" data-suite="${s.id}"><div class="h-prompt">${esc(s.name)}</div>
-      <div class="h-meta">${s.running ? '<span class="st run">Rodando</span> · ' : ''}Suíte · ${s.finished} de ${s.count} prompts</div></a>` })),
+      const key = sideKey('run', r.id), name = runName(r, 5);
+      return { key, at: r.createdAt, running, html: itemHtml(key, name, `<a href="#/run/${r.id}" data-id="${r.id}" draggable="true" title="${esc(r.prompt.slice(0, 200))}"><div class="h-prompt">${esc(name)}</div>
+        <div class="h-meta">${running ? '<span class="st run">Rodando</span>' : `${fmtDateTime(r.createdAt)} · ${r.instances.length} instâncias`}</div></a>`) };
+    }),
+    ...suites.map((s) => {
+      const key = sideKey('suite', s.id);
+      return { key, at: s.createdAt, running: !!s.running, html: itemHtml(key, s.name, `<a href="#/suite/${s.id}" data-suite="${s.id}" draggable="true"><div class="h-prompt">${esc(s.name)}</div>
+        <div class="h-meta">${s.running ? '<span class="st run">Rodando</span> · ' : ''}Suíte · ${s.finished} de ${s.count} prompts</div></a>`) };
+    }),
   ].sort((a, b) => b.at.localeCompare(a.at));
-  $('#history').innerHTML = items.map((x) => x.html).join('') || '<span class="hint" style="padding: 0 var(--s2)">Nenhum benchmark ainda.</span>';
+  const placed = new Set();
+  const folderHtml = folders.map((f) => {
+    const keys = new Set(f.items.map((it) => sideKey(it.type, it.id)));
+    const mine = items.filter((x) => keys.has(x.key) && !placed.has(x.key));
+    mine.forEach((x) => placed.add(x.key));
+    const closed = isCollapsed(f.id);
+    const running = mine.filter((x) => x.running).length;
+    const count = `${mine.length} ${mine.length === 1 ? 'item' : 'itens'}`;
+    return `<div class="h-folder${closed ? ' is-collapsed' : ''}" data-folder="${f.id}">
+      <div class="h-frow">
+        <button type="button" class="h-ftoggle" aria-expanded="${!closed}" aria-controls="hf-${f.id}">${closed ? ICON_FOLDER : ICON_FOLDER_OPEN}<span class="h-fname">${esc(f.name)}</span>
+          <span class="h-fmeta">${running ? `<span class="st run h-frun" title="${running} rodando">Rodando</span>` : ''}<span class="num h-fcount" title="${count}" aria-hidden="true">${mine.length}</span><span class="sr-only">, ${count}${running ? `, ${running} rodando` : ''}</span></span></button>
+        <button type="button" class="btn btn-text btn-icon h-more" data-folder-menu="${f.id}" aria-label="Ações da pasta ${esc(f.name)}" aria-haspopup="menu" aria-expanded="false">${ICON_MORE}</button>
+      </div>
+      <div class="h-fitems" id="hf-${f.id}" role="group" aria-label="${esc(f.name)}"${closed ? ' hidden' : ''}>${mine.map((x) => x.html).join('') || '<span class="h-empty">Arraste um benchmark para cá.</span>'}</div>
+    </div>`;
+  }).join('');
+  const loose = items.filter((x) => !placed.has(x.key));
+  const rootDrop = canMove ? '<div class="h-rootdrop" aria-hidden="true">Solte aqui para tirar da pasta</div>' : '';
+  $('#history').innerHTML = (folderHtml + rootDrop + loose.map((x) => x.html).join('')) || '<span class="hint" style="padding: 0 var(--s2)">Nenhum benchmark ainda.</span>';
   markHistory();
 }
 function markHistory() {
@@ -769,7 +861,157 @@ function markHistory() {
     const on = a.dataset.id ? a.dataset.id === currentRun?.id : a.dataset.suite === (currentSuite?.id || currentRun?.suiteId);
     a.classList.toggle('active', !!on); a.toggleAttribute('aria-current', !!on);
   });
+  // A pasta recolhida mostra que o item aberto está dentro dela.
+  $$('#history .h-folder').forEach((f) => f.classList.toggle('has-active', !!f.querySelector('a.active')));
 }
+function toggleFolder(folderEl) {
+  const closed = !folderEl.classList.contains('is-collapsed');
+  setCollapsed(folderEl.dataset.folder, closed);
+  folderEl.classList.toggle('is-collapsed', closed);
+  const btn = $('.h-ftoggle', folderEl);
+  btn.setAttribute('aria-expanded', String(!closed));
+  $('.h-fico', btn).outerHTML = closed ? ICON_FOLDER : ICON_FOLDER_OPEN;
+  $('.h-fitems', folderEl).hidden = closed;
+}
+async function moveSideItem(key, folderId) {
+  folderId = folderId || null;
+  if ((folderOfKey(key)?.id || null) === folderId) { if (side.pending) drawSidebar(); return; }
+  const i = key.indexOf(':');
+  const target = side.data?.folders.find((f) => f.id === folderId);
+  try {
+    await api('/api/folders/move', { method: 'POST', body: { type: key.slice(0, i), id: key.slice(i + 1), folderId } });
+    toast(target ? `Movido para ${target.name}.` : 'Movido para fora das pastas.');
+  } catch (e) { toast(e.message, 'error'); }
+  await loadHistory();
+}
+// Campo de nome no lugar da linha da pasta (renomear) ou no topo da lista (criar). Enter salva, Esc cancela, sair do campo salva.
+function editFolderName(folderId = null) {
+  if (side.editing) { $('#history .h-fedit input')?.focus(); return; }
+  const folder = folderId ? side.data?.folders.find((f) => f.id === folderId) : null;
+  if (folderId && !folder) return;
+  side.editing = true;
+  const row = document.createElement('div');
+  row.className = 'h-fedit';
+  row.innerHTML = `${ICON_FOLDER}<div class="h-fedit-field"><input type="text" class="input" maxlength="60" autocomplete="off" placeholder="Nome da pasta"
+    aria-label="${folder ? `Novo nome da pasta ${esc(folder.name)}` : 'Nome da nova pasta'}" aria-describedby="hfeditErr"><span class="error" id="hfeditErr" hidden></span></div>`;
+  const input = $('input', row), err = $('.error', row);
+  input.value = folder?.name || '';
+  const frow = folder && $(`#history .h-folder[data-folder="${CSS.escape(folder.id)}"] .h-frow`);
+  if (frow) { frow.hidden = true; frow.after(row); } else $('#history').prepend(row);
+  input.focus(); input.select();
+  let busy = false, closed = false;
+  const close = async (focusId) => {
+    closed = true; side.editing = false; row.remove(); if (frow) frow.hidden = false;
+    await loadHistory();
+    const t = focusId && $(`#history .h-folder[data-folder="${CSS.escape(focusId)}"] .h-ftoggle`);
+    if (t) t.focus(); else if (!folder) $('#newFolderBtn')?.focus();
+  };
+  const save = async (fromBlur) => {
+    if (busy || closed) return;
+    const name = input.value.replace(/\s+/g, ' ').trim();
+    if (!name || name === folder?.name) return close(folder?.id);
+    busy = true; input.readOnly = true;
+    try {
+      const r = await api(folder ? `/api/folders/${folder.id}/rename` : '/api/folders', { method: 'POST', body: { name } });
+      busy = false;
+      return close(r.id);
+    } catch (e) {
+      busy = false; input.readOnly = false;
+      if (fromBlur) { toast(e.message, 'error'); return close(folder?.id); }
+      input.setAttribute('aria-invalid', 'true'); err.textContent = e.message; err.hidden = false; input.focus();
+    }
+  };
+  input.addEventListener('input', () => { input.removeAttribute('aria-invalid'); err.hidden = true; });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); save(false); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!busy) close(folder?.id); }
+  });
+  input.addEventListener('blur', () => setTimeout(() => { if (!closed && document.activeElement !== input) save(true); }, 0));
+}
+async function deleteFolder(folderId) {
+  const folder = side.data?.folders.find((f) => f.id === folderId);
+  if (!folder) return;
+  try {
+    await api(`/api/folders/${folder.id}`, { method: 'DELETE' });
+    setCollapsed(folder.id, false);
+    toast(`Pasta ${folder.name} excluída. Os itens voltaram para a lista.`);
+  } catch (e) { toast(e.message, 'error'); }
+  await loadHistory();
+  $('#newFolderBtn')?.focus();
+}
+function openMoveMenu(btn) {
+  const key = btn.dataset.move, cur = folderOfKey(key)?.id || '';
+  side.menu = !!MMUI.popupList(btn, {
+    label: 'Mover para', title: 'Mover para', onClose: sideMenuClosed,
+    options: [{ value: '', label: 'Sem pasta', selected: !cur }, ...side.data.folders.map((f) => ({ value: f.id, label: f.name, selected: f.id === cur }))],
+    onChoose: (v) => moveSideItem(key, v),
+  });
+}
+function openFolderMenu(btn) {
+  const id = btn.dataset.folderMenu;
+  side.menu = !!MMUI.popupList(btn, {
+    role: 'menu', label: btn.getAttribute('aria-label'), onClose: sideMenuClosed,
+    options: [{ value: 'rename', label: 'Renomear' }, { value: 'delete', label: 'Excluir pasta', danger: true }],
+    onChoose: (v) => (v === 'rename' ? editFolderName(id) : deleteFolder(id)),
+  });
+}
+(() => {
+  const hist = $('#history');
+  $('#newFolderBtn').addEventListener('click', () => editFolderName());
+  hist.addEventListener('click', (e) => {
+    const t = e.target.closest('.h-ftoggle');
+    if (t) { toggleFolder(t.closest('.h-folder')); return; }
+    const fm = e.target.closest('[data-folder-menu]');
+    if (fm) { openFolderMenu(fm); return; }
+    const mv = e.target.closest('[data-move]');
+    if (mv) { e.preventDefault(); openMoveMenu(mv); }
+  });
+  // Clique direito (ou Shift+F10 / tecla de menu no item focado) abre o mesmo menu do botão.
+  hist.addEventListener('contextmenu', (e) => {
+    const mv = e.target.closest('.h-item')?.querySelector('[data-move]');
+    const fm = e.target.closest('.h-frow')?.querySelector('[data-folder-menu]');
+    if (mv) { e.preventDefault(); openMoveMenu(mv); } else if (fm) { e.preventDefault(); openFolderMenu(fm); }
+  });
+  // Arrastar e soltar: numa pasta (linha ou itens) ou fora delas (raiz).
+  const clearDrop = () => $$('.is-drop', hist).forEach((x) => x.classList.remove('is-drop'));
+  const endDrag = () => {
+    clearDrop();
+    $$('.is-dragging', hist).forEach((x) => x.classList.remove('is-dragging'));
+    hist.classList.remove('is-dragging', 'from-folder');
+    side.dragging = null;
+  };
+  const dropTarget = (e) => {
+    const f = e.target.closest?.('.h-folder');
+    return f ? { el: f, folderId: f.dataset.folder } : { el: $('.h-rootdrop', hist), folderId: null };
+  };
+  hist.addEventListener('dragstart', (e) => {
+    const item = e.target.closest?.('.h-item');
+    if (!item || !side.data?.folders.length) return;
+    side.dragging = item.dataset.key;
+    e.dataTransfer.setData(DND_TYPE, item.dataset.key);
+    e.dataTransfer.effectAllowed = 'move';
+    item.classList.add('is-dragging');
+    hist.classList.add('is-dragging');
+    hist.classList.toggle('from-folder', !!item.closest('.h-folder'));
+  });
+  hist.addEventListener('dragover', (e) => {
+    if (!side.dragging) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const { el } = dropTarget(e);
+    if (el && !el.classList.contains('is-drop')) { clearDrop(); el.classList.add('is-drop'); }
+  });
+  hist.addEventListener('dragleave', (e) => { if (!hist.contains(e.relatedTarget)) clearDrop(); });
+  hist.addEventListener('drop', (e) => {
+    const key = side.dragging;
+    if (!key) return;
+    e.preventDefault();
+    const { folderId } = dropTarget(e);
+    endDrag();
+    moveSideItem(key, folderId);
+  });
+  hist.addEventListener('dragend', () => { const pending = side.pending; endDrag(); if (pending) drawSidebar(); });
+})();
 
 // ---------------- EXECUÇÃO ----------------
 // Título de página: no máximo 6 palavras (DNA 1.9)
@@ -786,6 +1028,9 @@ const isBlind = () => currentRun && store.get(`mm.blindOn.${currentRun.id}`, fal
 const repTag = (i) => (i.repTotal > 1 ? ` #${i.rep}` : '');
 const instTitle = (i) => (isBlind() ? i.blindLabel : `${i.modelLabel}${i.effort ? ' · ' + i.effort : ''}${repTag(i)}`);
 const instSub = (i) => (isBlind() ? MODE_LABEL[i.mode] : `${i.providerLabel} · ${MODE_LABEL[i.mode]}`);
+// Ícone do harness à esquerda do título. Nunca na avaliação às cegas: revelaria a ferramenta.
+const instIcon = (i) => (isBlind() ? '' : MMUI.harnessIcon(i.provider));
+const instTitleHtml = (i) => `${instIcon(i)}${esc(instTitle(i))}`;
 function instTagsHtml(i) {
   if (isBlind()) return '';
   const tags = [];
@@ -1125,7 +1370,7 @@ function cardHtml(i, deltas) {
   ].join('');
   return `<article class="panel icard" data-id="${i.id}">
     <div class="icard-head">
-      <div><div class="icard-title">${esc(instTitle(i))}</div><div class="icard-sub">${esc(instSub(i))}</div></div>
+      <div><div class="icard-title">${instTitleHtml(i)}</div><div class="icard-sub">${esc(instSub(i))}</div></div>
       ${statusHtml(i.status)}
     </div>
     ${instTagsHtml(i)}
@@ -1178,10 +1423,12 @@ function renderCards(animate = false) {
   if (runViewMode === 'cards') window.CrucibleGlyph?.mountAll($('#cards'));
   scaleThumbs();
   renderCompare();
-  if (runViewMode === 'compare') renderCompareSide();
+  // Fora da aba Comparar, descarta a versão antiga (escondida): ela guardaria nomes e ícones de antes de ligar as cegas.
+  if (runViewMode === 'compare') renderCompareSide(); else $('#compareSide').innerHTML = '';
   renderRepeats();
   renderRunTotals();
   renderNotice();
+  syncShareBtn();
 }
 function hydrateThumbs() {
   for (const card of $$('#cards .icard')) {
@@ -1217,6 +1464,7 @@ function updateCard(inst) {
   renderRepeats();
   renderRunTotals();
   renderNotice();
+  syncShareBtn();
   // Preview aberto nesta instância: atualiza o relatório quando a verificação termina.
   if (!$('#previewModal').classList.contains('hidden') && preview.inst?.id === inst.id) {
     preview.inst = inst;
@@ -1282,7 +1530,7 @@ function renderCompareSide() {
     const view = viewOf(i);
     return `<div class="cmp-col" data-id="${i.id}">
       <div class="cmp-head">
-        <div><div class="icard-title">${esc(instTitle(i))}</div><div class="icard-sub">${esc(instSub(i))}</div></div>
+        <div><div class="icard-title">${instTitleHtml(i)}</div><div class="icard-sub">${esc(instSub(i))}</div></div>
         ${statusHtml(i.status)}
       </div>
       ${instTagsHtml(i)}
@@ -1319,7 +1567,7 @@ function renderCompare() {
       ${hasVerify() ? sortTh('porTeste') : ''}${ckTotal ? sortTh('porItem') : ''}${hasDelta ? '<th class="r">Cota 5h</th>' : ''}
       ${sortTh('turnos')}${sortTh('ferramentas')}${sortTh('arquivos')}${sortTh('nota')}<th>Isolamento</th>${blind ? '' : '<th>CLI</th>'}
     </tr></thead><tbody>${rows.map((i) => `<tr>
-      <td class="strong">${esc(instTitle(i))}</td>
+      <td class="strong">${instTitleHtml(i)}</td>
       ${blind ? '' : `<td>${esc(i.providerLabel)}</td>`}
       <td class="c2">${MODE_LABEL[i.mode]}</td><td>${statusHtml(i.status)}</td><td>${alertsText(i)}</td>
       ${hasVerify() ? `<td class="r">${testsText(i)}</td>` : ''}${ckTotal ? `<td class="r">${i.checkScore != null ? `${i.checkScore}/${ckTotal}` : '—'}</td>` : ''}
@@ -1845,6 +2093,8 @@ function connectEvents() {
       }
       if (['done', 'error', 'cancelled', 'timeout'].includes(msg.instance.status)) loadHistory();
       if (currentSuite?.runIds?.includes(msg.runId)) refreshSuiteSoon();
+    } else if (msg.type === 'folders') {
+      loadHistory();
     } else if (msg.type === 'runs') {
       loadHistory();
       if (currentRun && (!msg.runId || currentRun.id === msg.runId)) refreshRunQuiet();
@@ -1895,6 +2145,25 @@ function renderShareList() {
 }
 async function refreshRun() { currentRun = await api(`/api/runs/${currentRun.id}`); renderCards(); renderShareList(); }
 
+// O Compartilhar só fica ativo (e metálico) quando todas as instâncias terminaram: nada na fila, rodando,
+// verificando, nem o benchmark esperando a vez na suíte (held). Antes disso fica visível, cinza e sem shader.
+// enhance() move o botão para dentro das camadas do efeito; o onclick e o id continuam no mesmo elemento.
+const SHARE_WAIT_TITLE = 'Disponível quando todas as instâncias terminarem';
+function runFinished(run) {
+  if (!run || run.held) return false;
+  return run.instances.every((i) => !ACTIVE_ST.has(i.status) && i.verify?.status !== 'running');
+}
+function syncShareBtn() {
+  const b = $('#shareBtn');
+  if (!b) return;
+  const ready = runFinished(currentRun);
+  b.disabled = !ready;
+  if (ready) { b.removeAttribute('aria-disabled'); b.removeAttribute('title'); }
+  else { b.setAttribute('aria-disabled', 'true'); b.title = SHARE_WAIT_TITLE; }
+  if (ready && !b._metallic) window.CrucibleMetallic?.enhance(b);
+  else if (!ready && b._metallic) b._metallic.destroy(); // libera o contexto WebGL e desfaz o wrap
+}
+
 let cloud = { configured: false };
 let settingsReturn = null, reopenShare = null; // benchmark de onde o usuário veio para configurar a Cloudflare
 const cloudOk = () => !!cloud.configured;
@@ -1920,6 +2189,7 @@ function syncShareUi() {
   }
 }
 $('#shareBtn').onclick = async () => {
+  if (!runFinished(currentRun)) return;
   $('#shareResult').textContent = ''; renderShareList(); $('#shareModal').classList.remove('hidden');
   try { cloud = await api('/api/cloud/status'); } catch { cloud = { configured: false }; }
   syncShareUi();
@@ -2123,7 +2393,7 @@ const splitLines = (t) => t.replace(/\r\n/g, '\n').split('\n');
 async function fetchText(inst, p) { const r = await fetch(fileUrl(inst, p)); if (!r.ok) throw new Error(`${r.status}`); return r.text(); }
 function fillDiffSelects() {
   const list = orderedInstances();
-  const opts = list.map((i) => `<option value="${esc(i.id)}">${esc(instTitle(i))}</option>`).join('');
+  const opts = list.map((i) => `<option value="${esc(i.id)}"${isBlind() ? '' : ` data-icon="${esc(i.provider)}"`}>${esc(instTitle(i))}</option>`).join('');
   $('#diffA').innerHTML = opts; $('#diffB').innerHTML = opts;
   $('#diffA').value = diffState.a && list.some((i) => i.id === diffState.a) ? diffState.a : list[0]?.id || '';
   $('#diffB').value = diffState.b && list.some((i) => i.id === diffState.b) ? diffState.b : list[1]?.id || list[0]?.id || '';
@@ -2418,6 +2688,9 @@ function route() {
   config.quota ||= {};
   config.prompts = await api('/api/prompts');
   ['promptLib', 'permissions', 'schedule', 'runSort', 'hProvider', 'hPrompt', 'hCategory', 'hPeriod', 'hRankBy', 'hQualityAxis', 'previewView', 'diffA', 'diffB'].forEach((id) => enhanceSelect($('#' + id)));
+  MMUI.enhanceSegmented($('#newViewSeg'));
+  $$('#newViewSeg button[data-new-tab]').forEach((b) => b.onclick = () => applyNewTab(b.dataset.newTab));
+  applyNewTab('main');
   MMUI.enhanceSegmented($('#runViewSeg'));
   MMUI.enhanceSegmented($('#deviceSeg'));
   renderPromptLib();

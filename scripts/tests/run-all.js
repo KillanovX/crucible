@@ -22,7 +22,8 @@ const files = fs.readdirSync(dir)
 
 const runOne = (f) => new Promise((resolve) => {
   const t0 = Date.now();
-  const child = spawn(process.execPath, [path.join(dir, f)], { cwd: path.resolve(dir, '..', '..'), env: process.env });
+  // CRUCIBLE_STARTUP_QUOTA=0: nenhuma leitura de cota no início do servidor (chamaria os CLIs reais). O _helper também define.
+  const child = spawn(process.execPath, [path.join(dir, f)], { cwd: path.resolve(dir, '..', '..'), env: { ...process.env, CRUCIBLE_STARTUP_QUOTA: '0' } });
   let out = '';
   child.stdout.on('data', (c) => (out += c));
   child.stderr.on('data', (c) => (out += c));

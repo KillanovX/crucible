@@ -659,6 +659,8 @@ void main() {
       if (this.gl) {
         if (this.buffer) this.gl.deleteBuffer(this.buffer);
         if (this.program) this.gl.deleteProgram(this.program);
+        // Libera o contexto WebGL na hora, em vez de esperar o GC (o navegador limita contextos ativos).
+        try { this.gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch {}
       }
       this.gl = null;
       this.program = null;
@@ -697,6 +699,7 @@ void main() {
       ...options,
     };
 
+    const hadMetallicClass = el.classList.contains('btn-metallic');
     const wrap = document.createElement('span');
     wrap.className = 'metallic-btn';
 
@@ -868,6 +871,16 @@ void main() {
         el.removeEventListener('click', onClick);
         mount.dispose();
         delete el._metallic;
+      },
+      // dispose() + devolve o controle ao lugar original no DOM e remove as camadas.
+      // Depois disso, enhance(el) pode ser chamado de novo.
+      destroy() {
+        if (el._metallic !== api) return;
+        api.dispose();
+        if (wrap.parentNode) wrap.parentNode.insertBefore(el, wrap);
+        wrap.remove();
+        el.classList.remove('is-metallic');
+        if (!hadMetallicClass) el.classList.remove('btn-metallic');
       },
     };
 
