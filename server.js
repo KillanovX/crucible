@@ -11,8 +11,9 @@ const { loadPricing, estimateCost, refreshRemotePricing, configurePricing } = re
 const { PARSERS, parseClaudeRateLimit, computeClaudeLeaks: computeClaudeLeaksBase } = require('./lib/parsers');
 const { makeTimeline: makeTimelineFile, readTimeline: readTimelineFile, summarizeTimeline } = require('./lib/timeline');
 const { estimateRun } = require('./lib/estimate');
-const { openDb } = require('./lib/db');
+const { openDb, integrityCheck } = require('./lib/db');
 const { createStore, FOLDER_ID, FOLDER_NAME_MAX, FOLDERS_MAX, validId, itemIdOk } = require('./lib/store');
+const { migrateLegacyDir } = require('./lib/migrate-legacy');
 const cloud = require('./cloudflare-publish');
 
 const RULE_FILES = ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md'];
@@ -1217,6 +1218,11 @@ function createServer(options = {}) {
 
   function onRunFinished(run) {
     if (run.finishedAt) return;
+    const wsBytes = run.workspacePurged ? 0 : dirSizeBytes(runBaseDir(run.id)) + (logsRoot ? dirSizeBytes(runLogsDir(run.id)) : 0);
+    if (!run.workspacePurged) {
+      run.workspaceBytes = wsBytes;
+      store.updateWorkspaceBytes(run.id, wsBytes);
+    }
     updateRun(run, { finishedAt: new Date().toISOString() });
     emitEvent({ type: 'run_finished', run });
     if (run.suiteId) setImmediate(() => advanceSuite(run.suiteId));
@@ -1405,6 +1411,71 @@ function createServer(options = {}) {
         reject(new Error(`não foi possível criar o zip (${String(stderr || err?.message || '').trim().split('\n')[0] || 'arquivo não gerado'})`));
       });
     });
+  }
+  function unzipDir(zipPath, destDir) {
+    return new Promise((resolve, reject) => {
+      fs.mkdirSync(destDir, { recursive: true });
+      const winTar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+      const [cmd, args] = IS_WIN ? [winTar, ['-xf', zipPath, '-C', destDir]] : ['unzip', ['-oq', zipPath, '-d', destDir]];
+      execFile(cmd, args, { windowsHide: true }, (err, _out, stderr) => {
+        if (!err) return resolve();
+        reject(new Error(`não foi possível extrair o zip (${String(stderr || err?.message || '').trim().split('\n')[0] || 'erro'})`));
+      });
+    });
+  }
+  function dirSizeBytes(dir) {
+    if (!dir || !fs.existsSync(dir)) return 0;
+    let total = 0;
+    const walk = (d) => {
+      let entries; try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+      for (const e of entries) {
+        const full = path.join(d, e.name);
+        if (e.isDirectory()) walk(full);
+        else if (e.isFile()) { try { total += fs.statSync(full).size; } catch {} }
+      }
+    };
+    walk(dir);
+    return total;
+  }
+  function formatStamp() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
+  }
+  function storageStatsSnapshot() {
+    const base = store.getStorageStats({ dataDir, workspacesDir, logsDir: logsRoot, sharesDir });
+    const verifyBytes = dirSizeBytes(verifyDir);
+    const backupsBytes = dirSizeBytes(backupsDir);
+    const extraCounts = db.get(`SELECT
+      (SELECT COUNT(*) FROM instances) AS instances,
+      (SELECT COUNT(*) FROM suites) AS suites,
+      (SELECT COUNT(*) FROM folders) AS folders,
+      (SELECT COUNT(*) FROM shares) AS shares,
+      (SELECT COUNT(*) FROM quota_log) AS quotaLogs`) || {};
+    return {
+      dataDir,
+      dbPath,
+      isDesktop,
+      sizes: {
+        db: base.dbBytes,
+        workspaces: base.workspacesBytes,
+        logs: base.logsBytes,
+        shares: base.sharesBytes,
+        verify: verifyBytes,
+        backups: backupsBytes,
+        total: base.totalBytes + verifyBytes + backupsBytes,
+      },
+      counts: {
+        runs: base.runsTotal,
+        purgedRuns: base.runsPurged,
+        runsWithWorkspace: base.runsWithWorkspace,
+        instances: Number(extraCounts.instances) || 0,
+        suites: Number(extraCounts.suites) || 0,
+        folders: Number(extraCounts.folders) || 0,
+        shares: Number(extraCounts.shares) || 0,
+        quotaLogs: Number(extraCounts.quotaLogs) || 0,
+      },
+    };
   }
   const shareInactive = (s) => !!s.revoked || (!!s.expiresAt && Date.now() > Date.parse(s.expiresAt));
   function pruneSite(extraRun) {
@@ -1616,6 +1687,107 @@ function createServer(options = {}) {
           settings: store.getAllSettings(), isDesktop, buildInfo,
         });
       }
+      if (p === '/api/storage' && req.method === 'GET') {
+        return send(res, 200, storageStatsSnapshot());
+      }
+      if (p === '/api/storage/backup' && req.method === 'POST') {
+        const body = await readBody(req);
+        const includeWorkspaces = body.includeWorkspaces === true;
+        const ext = includeWorkspaces ? 'zip' : 'db';
+        const defaultPath = path.join(backupsDir, `crucible-backup-${formatStamp()}.${ext}`);
+        const finalPath = body.destPath ? path.resolve(String(body.destPath)) : defaultPath;
+        fs.mkdirSync(path.dirname(finalPath), { recursive: true });
+        if (!includeWorkspaces) {
+          db.backupTo(finalPath);
+        } else {
+          const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crucible-bkp-'));
+          try {
+            db.backupTo(path.join(tmp, 'crucible.db'));
+            if (fs.existsSync(workspacesDir)) fs.cpSync(workspacesDir, path.join(tmp, 'workspaces'), { recursive: true });
+            if (logsRoot && fs.existsSync(logsRoot)) fs.cpSync(logsRoot, path.join(tmp, 'logs'), { recursive: true });
+            if (fs.existsSync(verifyDir)) fs.cpSync(verifyDir, path.join(tmp, 'verify'), { recursive: true });
+            fs.rmSync(finalPath, { force: true });
+            await zipDir(tmp, finalPath);
+          } finally {
+            fs.rmSync(tmp, { recursive: true, force: true });
+          }
+        }
+        const bytes = fs.existsSync(finalPath) ? fs.statSync(finalPath).size : 0;
+        return send(res, 200, { ok: true, path: finalPath, bytes, includeWorkspaces });
+      }
+      if (p === '/api/storage/restore' && req.method === 'POST') {
+        if (hasActiveRuns()) return send(res, 409, { error: 'Encerre os benchmarks em andamento antes de restaurar um backup.' });
+        const body = await readBody(req);
+        const srcRaw = String(body.sourcePath || '').trim();
+        if (!srcRaw) return send(res, 400, { error: 'Informe o caminho do arquivo de backup.' });
+        const srcPath = path.resolve(srcRaw);
+        if (!fs.existsSync(srcPath) || !fs.statSync(srcPath).isFile()) {
+          return send(res, 400, { error: 'Arquivo de backup não encontrado.' });
+        }
+        let tmp = null;
+        try {
+          let candidateDb = srcPath;
+          let extraDir = null;
+          if (/\.zip$/i.test(srcPath)) {
+            tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crucible-rst-'));
+            await unzipDir(srcPath, tmp);
+            candidateDb = path.join(tmp, 'crucible.db');
+            extraDir = tmp;
+          }
+          const chk = integrityCheck(candidateDb);
+          if (!chk.ok) return send(res, 400, { error: chk.error });
+          if (path.resolve(candidateDb) === path.resolve(dbPath)) {
+            return send(res, 400, { error: 'O backup selecionado já é o banco ativo.' });
+          }
+
+          fs.mkdirSync(backupsDir, { recursive: true });
+          const preRestoreBackup = path.join(backupsDir, `pre-restore-${formatStamp()}.db`);
+          db.backupTo(preRestoreBackup);
+
+          db.checkpoint();
+          db.close();
+          for (const ext of ['-wal', '-shm']) fs.rmSync(dbPath + ext, { force: true });
+          fs.copyFileSync(candidateDb, dbPath);
+
+          if (extraDir) {
+            const swapFolder = (subName, targetDir) => {
+              const srcSub = path.join(extraDir, subName);
+              if (!targetDir || !fs.existsSync(srcSub)) return;
+              fs.rmSync(targetDir, { recursive: true, force: true });
+              fs.cpSync(srcSub, targetDir, { recursive: true });
+            };
+            swapFolder('workspaces', workspacesDir);
+            if (logsRoot) swapFolder('logs', logsRoot);
+            swapFolder('verify', verifyDir);
+          }
+
+          db = openDb(dbPath);
+          store = createStore({ db });
+          api.reloadFromStore();
+          return send(res, 200, { ok: true, preRestoreBackup });
+        } finally {
+          if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+        }
+      }
+      if (p === '/api/storage/migrate-legacy' && req.method === 'POST') {
+        const body = await readBody(req);
+        try {
+          const summary = migrateLegacyDir({
+            sourceDir: body.sourceDir,
+            store,
+            dataDir,
+            workspacesDir,
+            logsDir: logsRoot,
+            verifyDir,
+            secretStore,
+            isDesktop,
+          });
+          api.reloadFromStore();
+          return send(res, 200, { ok: true, ...summary });
+        } catch (e) {
+          return send(res, e.status || 500, { error: e.message });
+        }
+      }
       if (p === '/api/pricing/sync' && req.method === 'POST') {
         try {
           const synced = await refreshRemotePricing({ force: true });
@@ -1652,6 +1824,7 @@ function createServer(options = {}) {
         if (!run) return send(res, 404, { error: 'Benchmark não encontrado' });
         const body = await readBody(req);
         if (run.instances.some((i) => ACTIVE.has(i.status))) return send(res, 409, { error: 'Espere o benchmark terminar para compartilhar.' });
+        if (run.workspacePurged) return send(res, 409, { error: 'Os arquivos de workspace deste benchmark foram limpos.' });
         try {
           const share = await createShare(run, { blind: body.blind !== false, includeLogs: !!body.includeLogs, publish: body.publish === true, voting: body.voting === true, days: Math.max(0, Math.min(365, Number(body.days ?? 7) || 0)) });
           return send(res, 200, share);
@@ -1744,6 +1917,21 @@ function createServer(options = {}) {
         pump(run);
         return send(res, 200, { ok: true, count: todo.length });
       }
+      if ((m = p.match(/^\/api\/runs\/([^/]+)\/purge-workspace$/)) && req.method === 'POST') {
+        const run = getRun(m[1]);
+        if (!run) return send(res, 404, { error: 'Benchmark não encontrado' });
+        if (run.instances.some((i) => ACTIVE.has(i.status) || verifying.has(`${run.id}/${i.id}`))) {
+          return send(res, 409, { error: 'Espere o benchmark e as verificações terminarem antes de limpar os arquivos.' });
+        }
+        fs.rmSync(runBaseDir(run.id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        if (logsRoot) fs.rmSync(runLogsDir(run.id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        fs.rmSync(path.join(verifyDir, run.id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        run.workspacePurged = true;
+        run.workspaceBytes = 0;
+        store.markWorkspacePurged(run.id);
+        broadcast({ type: 'runs', runId: run.id });
+        return send(res, 200, { ok: true, id: run.id, workspacePurged: true });
+      }
       if ((m = p.match(/^\/api\/runs\/([^/]+)$/))) {
         const run = getRun(m[1]);
         if (!run) return send(res, 404, { error: 'not found' });
@@ -1761,8 +1949,10 @@ function createServer(options = {}) {
           }, 800);
           return send(res, 200, { ok: true });
         }
-        const stale = run.instances.filter((i) => !ACTIVE.has(i.status) && !verifying.has(`${run.id}/${i.id}`) && i.outputs === undefined);
-        if (stale.length) { for (const i of stale) Object.assign(i, outputsPatch(run, i)); saveRun(run); }
+        if (!run.workspacePurged) {
+          const stale = run.instances.filter((i) => !ACTIVE.has(i.status) && !verifying.has(`${run.id}/${i.id}`) && i.outputs === undefined);
+          if (stale.length) { for (const i of stale) Object.assign(i, outputsPatch(run, i)); saveRun(run); }
+        }
         return send(res, 200, run);
       }
       if ((m = p.match(/^\/api\/runs\/([^/]+)\/([^/]+)\/(log|files|timeline|cancel|open|rerun|retry|rate|verify)$/))) {
@@ -1797,6 +1987,7 @@ function createServer(options = {}) {
         }
         if (action === 'verify') {
           if (procs.has(`${runId}/${instId}`)) return send(res, 409, { error: 'Espere a instância terminar para verificar.' });
+          if (run.workspacePurged) return send(res, 409, { error: 'Os arquivos de workspace deste benchmark foram limpos.' });
           if (!run.promptRef?.verify) return send(res, 400, { error: 'Este benchmark não tem verificação automática.' });
           if (verifying.has(`${runId}/${instId}`)) return send(res, 409, { error: 'A verificação já está rodando.' });
           runVerify(run, inst);

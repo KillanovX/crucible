@@ -247,6 +247,7 @@
         <button type="button" class="round" id="runCsvBtn" aria-label="Baixar CSV" data-tip="Baixar CSV"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/></svg></button>
         <button type="button" class="round" id="diffBtn" aria-label="Comparar código" data-tip="Comparar código"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3v10M10.5 3v10M3 5.5h5M8 10.5h5"/></svg></button>
         <button type="button" class="round" id="renameBtn" aria-label="Renomear" data-tip="Renomear"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z"/></svg></button>
+        <button type="button" class="round" id="purgeWsBtn" aria-label="Limpar arquivos do workspace" data-tip="Limpar arquivos"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h4l1.5 1.5H14v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4.5zM6 9.5h4"/></svg></button>
         <button type="button" class="round danger hold-btn" id="deleteRunBtn" aria-label="Segure para excluir benchmark" data-tip="Segure para excluir"><span class="hold-fill" aria-hidden="true"></span><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5"/></svg></button>
       </div>
     </section>
@@ -333,6 +334,45 @@
           <div class="row">
             <button type="button" class="btn btn-secondary" id="pricingSyncBtn">Atualizar preços agora</button>
           </div>
+        </div>
+      </section>
+      <section class="panel settings-panel" aria-labelledby="storageTitle">
+        <div class="panel-head"><h2 id="storageTitle">Armazenamento e dados</h2></div>
+        <div class="stack form-narrow">
+          <p class="t-small c3">Benchmarks, notas, custos, histórico, pastas e preferências ficam em banco SQLite local. Workspaces e logs pesados podem ser limpos sem perder as métricas.</p>
+          <dl class="config-list" id="storageSummary"></dl>
+          <label class="check">
+            <input type="checkbox" id="storageBackupIncludeWs">
+            <span>Incluir arquivos dos workspaces no backup (.zip)</span>
+          </label>
+          <div class="row storage-actions">
+            <button type="button" class="btn btn-secondary hidden" id="storageOpenDirBtn">Abrir pasta</button>
+            <button type="button" class="btn btn-secondary hidden" id="storageChangeDirBtn">Alterar pasta…</button>
+            <button type="button" class="btn btn-secondary" id="storageBackupBtn">Exportar backup</button>
+            <button type="button" class="btn btn-secondary" id="storageRestoreBtn">Restaurar backup…</button>
+            <button type="button" class="btn btn-secondary" id="storageMigrateBtn">Importar pasta legada…</button>
+          </div>
+          <div id="storageRestoreBox" class="storage-inline hidden">
+            <div class="field">
+              <label for="storageRestorePath">Arquivo de backup (.db ou .zip)</label>
+              <input type="text" id="storageRestorePath" placeholder="C:\caminho\para\crucible-backup.db" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="row">
+              <button type="button" class="btn btn-primary" id="storageRestoreGo">Confirmar restauração</button>
+              <button type="button" class="btn btn-text" id="storageRestoreCancel">Cancelar</button>
+            </div>
+          </div>
+          <div id="storageMigrateBox" class="storage-inline hidden">
+            <div class="field">
+              <label for="storageMigratePath">Pasta do Crucible antigo (contendo runs/, suites/ ou data/)</label>
+              <input type="text" id="storageMigratePath" placeholder="C:\caminho\para\crucible-antigo" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="row">
+              <button type="button" class="btn btn-primary" id="storageMigrateGo">Importar agora</button>
+              <button type="button" class="btn btn-text" id="storageMigrateCancel">Cancelar</button>
+            </div>
+          </div>
+          <p class="t-small" id="storageResult" role="status"></p>
         </div>
       </section>
       <section class="panel settings-panel" aria-labelledby="cfTitle">

@@ -1137,7 +1137,11 @@ const fileUrl = (i, p) => `/runs/${encodeURIComponent(currentRun.id)}/${encodeUR
 // Origem separada para HTML gerado pelo modelo (CR-01): iframes e "Abrir aba" usam previewOrigin; leitura de texto continua na origem do app.
 const previewUrl = (i, p) => ((typeof config !== 'undefined' && config && config.previewOrigin) || '') + fileUrl(i, p);
 const getText = (i) => (p) => fetch(fileUrl(i, p)).then((r) => { if (!r.ok) throw new Error(r.statusText); return r.text(); });
-const viewOf = (i) => MMOut.defaultView(i);
+const viewOf = (i) => {
+  const v = MMOut.defaultView(i);
+  if (currentRun?.workspacePurged) return v?.kind === 'report' ? v : null;
+  return v;
+};
 const hasVerify = () => !!currentRun?.promptRef?.verify;
 
 // Cota consumida por instância: só em execução sequencial (leitura no início da próxima menos a desta).
@@ -1201,10 +1205,12 @@ async function showRun(id) {
     ...cliVersionRows(currentRun),
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   renderBlindBtn();
-  await Promise.all(currentRun.instances.filter((i) => !viewOf(i)).map(async (i) => {
-    const txt = await api(`/api/runs/${id}/${i.id}/log`).catch(() => '');
-    logTails[i.id] = txt.trim().split('\n').slice(-8);
-  }));
+  if (!currentRun.workspacePurged) {
+    await Promise.all(currentRun.instances.filter((i) => !viewOf(i)).map(async (i) => {
+      const txt = await api(`/api/runs/${id}/${i.id}/log`).catch(() => '');
+      logTails[i.id] = txt.trim().split('\n').slice(-8);
+    }));
+  }
   renderCards(true);
   // Voltando de Configurações depois de conectar a Cloudflare: reabre o Compartilhar.
   if (reopenShare === id) { reopenShare = null; $('#shareBtn').click(); }
@@ -1372,6 +1378,9 @@ function thumbContentHtml(i, view, prefs) {
     return '<div class="glyph-bg" data-glyph-bg data-glyph-rest="0.06" data-glyph-haze="0.34" data-glyph-hover-ink="0.45"></div>';
   }
   if (!view) {
+    if (currentRun?.workspacePurged) {
+      return '<div class="thumb-placeholder"><strong>Arquivos do workspace limpos</strong><span>Métricas, custos e notas seguem preservados.</span></div>';
+    }
     return `<div class="tail">${esc((logTails[i.id] || []).join('\n') || (i.status === 'done' ? 'Nenhuma saída visualizável. Veja os arquivos.' : 'Aguardando…'))}</div>`;
   }
   if (!prefs.previewRealtime) {
@@ -1425,10 +1434,10 @@ function cardHtml(i, deltas) {
       ${tabPath ? `<a class="btn btn-text" href="${previewUrl(i, tabPath)}" target="_blank" rel="noopener">${ICON_EXT}Abrir aba</a>` : ''}
       ${i.verify && view?.kind !== 'report' ? '<button type="button" class="btn btn-text" data-act="tests">Ver testes</button>' : ''}
       ${ck ? '<button type="button" class="btn btn-text" data-act="checklist">Avaliar</button>' : ''}
-      <button type="button" class="btn btn-text" data-act="log">Ver log</button>
-      <button type="button" class="btn btn-text" data-act="timeline">Linha do tempo</button>
-      <button type="button" class="btn btn-text" data-act="files">Ver arquivos</button>
-      <button type="button" class="btn btn-text" data-act="open">Abrir pasta</button>
+      <button type="button" class="btn btn-text" data-act="log"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Ver log</button>
+      <button type="button" class="btn btn-text" data-act="timeline"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Linha do tempo</button>
+      <button type="button" class="btn btn-text" data-act="files"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Ver arquivos</button>
+      <button type="button" class="btn btn-text" data-act="open"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Abrir pasta</button>
       ${running ? '<button type="button" class="btn btn-text danger push" data-act="cancel">Cancelar</button>'
         : i.status === 'interrupted' ? '<button type="button" class="btn btn-text push" data-act="rerun" title="Roda esta instância do zero, na mesma pasta">Retomar</button>'
         : '<button type="button" class="btn btn-text push" data-act="retry" title="Nova repetição da mesma configuração. Esta execução fica guardada">Rodar de novo</button>'}
@@ -1687,6 +1696,7 @@ function renderNotice() {
   const n = currentRun.instances.filter((i) => i.status === 'interrupted').length;
   let html = '';
   if (currentRun.held) html = '<span>Na fila da suíte: começa quando o benchmark anterior terminar.</span>';
+  else if (currentRun.workspacePurged) html = '<span>Arquivos de workspace e logs foram limpos para economizar espaço. Métricas, notas, custos e histórico seguem preservados.</span>';
   else if (n) html = `<span class="text-warning">${n} ${n > 1 ? 'instâncias foram interrompidas' : 'instância foi interrompida'} quando o servidor reiniciou.</span>
     <button type="button" class="btn btn-text" id="resumeRunBtn">Retomar interrompidas</button>`;
   box.innerHTML = html;
@@ -2197,13 +2207,58 @@ function runFinished(run) {
 function syncShareBtn() {
   const b = $('#shareBtn');
   if (!b) return;
-  const ready = runFinished(currentRun);
+  const purged = !!currentRun?.workspacePurged;
+  const ready = runFinished(currentRun) && !purged;
   b.disabled = !ready;
   if (ready) { b.removeAttribute('aria-disabled'); b.removeAttribute('title'); }
-  else { b.setAttribute('aria-disabled', 'true'); b.title = SHARE_WAIT_TITLE; }
+  else { b.setAttribute('aria-disabled', 'true'); b.title = purged ? 'Os arquivos deste workspace foram limpos' : SHARE_WAIT_TITLE; }
   if (ready && !b._metallic) window.CrucibleMetallic?.enhance(b);
   else if (!ready && b._metallic) b._metallic.destroy(); // libera o contexto WebGL e desfaz o wrap
+  const diff = $('#diffBtn');
+  if (diff) { diff.disabled = purged; diff.title = purged ? 'Os arquivos deste workspace foram limpos' : ''; }
+  const purge = $('#purgeWsBtn');
+  if (purge) {
+    purge.classList.toggle('hidden', !currentRun || purged);
+    purge.disabled = !runFinished(currentRun);
+  }
 }
+
+(function initPurgeWorkspace() {
+  const btn = $('#purgeWsBtn');
+  if (!btn) return;
+  let timer = null;
+  const disarm = () => {
+    clearTimeout(timer); timer = null;
+    delete btn.dataset.armed;
+    btn.classList.remove('is-armed');
+    btn.dataset.tip = 'Limpar arquivos';
+  };
+  btn.addEventListener('blur', disarm);
+  btn.onclick = async () => {
+    if (!currentRun || currentRun.workspacePurged || !runFinished(currentRun)) return;
+    if (btn.dataset.armed !== '1') {
+      btn.dataset.armed = '1';
+      btn.classList.add('is-armed');
+      btn.dataset.tip = 'Clique de novo para confirmar';
+      toast('Clique de novo para limpar workspaces e logs (métricas e custos continuam salvos)');
+      clearTimeout(timer);
+      timer = setTimeout(disarm, 4500);
+      return;
+    }
+    disarm();
+    btn.disabled = true;
+    try {
+      await api(`/api/runs/${currentRun.id}/purge-workspace`, { method: 'POST' });
+      await refreshRunQuiet();
+      loadHistory();
+      toast('Arquivos do workspace limpos; métricas preservadas');
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      syncShareBtn();
+    }
+  };
+})();
 
 let cloud = { configured: false };
 let settingsReturn = null, reopenShare = null; // benchmark de onde o usuário veio para configurar a Cloudflare
@@ -2276,6 +2331,7 @@ async function showSettings() {
   renderThemeSeg(true);
   renderPerfPrefs();
   renderPricingSyncStatus();
+  loadStorageInfo();
   cfEditing = false; $('#cfResult').textContent = ''; $('#cfToken').value = ''; $('#cfAccountField').classList.add('hidden');
   try { cloud = await api('/api/cloud/status'); } catch { cloud = { configured: false }; }
   $('#cfProject').value = cloud.projectName || 'crucible-shares';
@@ -2299,6 +2355,153 @@ $('#pricingSyncBtn').onclick = async () => {
   } catch (e) { toast(e.message, 'error'); }
   finally { b.disabled = false; b.textContent = 'Atualizar preços agora'; }
 };
+
+function fmtBytes(b) {
+  const n = Number(b) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${dec((n / 1024).toFixed(1))} KB`;
+  if (n < 1024 * 1024 * 1024) return `${dec((n / (1024 * 1024)).toFixed(1))} MB`;
+  return `${dec((n / (1024 * 1024 * 1024)).toFixed(2))} GB`;
+}
+
+async function loadStorageInfo() {
+  const summary = $('#storageSummary');
+  if (!summary) return;
+  const isDesk = !!window.crucibleDesktop?.isDesktop;
+  $('#storageOpenDirBtn')?.classList.toggle('hidden', !isDesk);
+  $('#storageChangeDirBtn')?.classList.toggle('hidden', !isDesk);
+  try {
+    const st = await api('/api/storage');
+    summary.innerHTML = [
+      ['Pasta ativa', `<span class="storage-path">${esc(st.dataDir)}</span>`],
+      ['Banco SQLite', `<span class="num">${esc(fmtBytes(st.sizes.db))}</span> · ${st.counts.runs} benchmarks (${st.counts.purgedRuns} com arquivos limpos)`],
+      ['Workspaces e logs', `<span class="num">${esc(fmtBytes((st.sizes.workspaces || 0) + (st.sizes.logs || 0)))}</span>`],
+      ['Shares, verify e backups', `<span class="num">${esc(fmtBytes((st.sizes.shares || 0) + (st.sizes.verify || 0) + (st.sizes.backups || 0)))}</span>`],
+      ['Total em disco', `<span class="num strong-text">${esc(fmtBytes(st.sizes.total))}</span>`],
+    ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  } catch (e) {
+    summary.innerHTML = `<dt>Erro</dt><dd class="text-danger">${esc(e.message)}</dd>`;
+  }
+}
+
+$('#storageOpenDirBtn')?.addEventListener('click', () => { window.crucibleDesktop?.openDataDir?.(); });
+$('#storageChangeDirBtn')?.addEventListener('click', async () => {
+  if (!window.crucibleDesktop?.changeDataDir) return;
+  const b = $('#storageChangeDirBtn');
+  b.disabled = true; b.textContent = 'Movendo dados…';
+  $('#storageResult').textContent = 'Validando integridade e copiando dados para a nova pasta…';
+  try {
+    const res = await window.crucibleDesktop.changeDataDir();
+    if (res?.cancelled) { $('#storageResult').textContent = ''; return; }
+    if (res?.error) throw new Error(res.error);
+    $('#storageResult').innerHTML = `Pasta alterada para <span class="storage-path">${esc(res.dataDir)}</span>.`;
+    toast('Pasta de dados alterada');
+    await loadStorageInfo();
+  } catch (e) {
+    $('#storageResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`;
+    toast(e.message, 'error');
+  } finally {
+    b.disabled = false; b.textContent = 'Alterar pasta…';
+  }
+});
+
+$('#storageBackupBtn')?.addEventListener('click', async () => {
+  const b = $('#storageBackupBtn');
+  const includeWorkspaces = !!$('#storageBackupIncludeWs')?.checked;
+  let destPath;
+  if (window.crucibleDesktop?.saveBackupFile) {
+    const pick = await window.crucibleDesktop.saveBackupFile(includeWorkspaces);
+    if (!pick || pick.cancelled) return;
+    destPath = pick.filePath;
+  }
+  b.disabled = true; b.textContent = 'Exportando…';
+  $('#storageResult').textContent = 'Gerando backup consistente…';
+  try {
+    const res = await api('/api/storage/backup', { method: 'POST', body: { destPath, includeWorkspaces } });
+    $('#storageResult').innerHTML = `Backup salvo em <span class="storage-path">${esc(res.path)}</span> (${esc(fmtBytes(res.bytes))}).`;
+    toast('Backup exportado');
+    loadStorageInfo();
+  } catch (e) {
+    $('#storageResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`;
+    toast(e.message, 'error');
+  } finally {
+    b.disabled = false; b.textContent = 'Exportar backup';
+  }
+});
+
+$('#storageRestoreBtn')?.addEventListener('click', async () => {
+  if (window.crucibleDesktop?.pickBackupFile) {
+    const pick = await window.crucibleDesktop.pickBackupFile();
+    if (!pick || pick.cancelled || !pick.filePath) return;
+    $('#storageRestorePath').value = pick.filePath;
+  }
+  $('#storageRestoreBox')?.classList.remove('hidden');
+  $('#storageMigrateBox')?.classList.add('hidden');
+  $('#storageRestorePath')?.focus();
+});
+$('#storageRestoreCancel')?.addEventListener('click', () => { $('#storageRestoreBox')?.classList.add('hidden'); });
+$('#storageRestoreGo')?.addEventListener('click', async () => {
+  const sourcePath = ($('#storageRestorePath')?.value || '').trim();
+  if (!sourcePath) { toast('Informe o caminho do backup', 'error'); return; }
+  const b = $('#storageRestoreGo');
+  b.disabled = true; b.textContent = 'Restaurando…';
+  $('#storageResult').textContent = 'Verificando integridade e restaurando banco…';
+  try {
+    const res = await api('/api/storage/restore', { method: 'POST', body: { sourcePath } });
+    $('#storageRestoreBox')?.classList.add('hidden');
+    $('#storageResult').innerHTML = `Backup restaurado. Snapshot anterior salvo em <span class="storage-path">${esc(res.preRestoreBackup)}</span>.`;
+    toast('Backup restaurado');
+    await loadStorageInfo();
+    loadHistory();
+  } catch (e) {
+    $('#storageResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`;
+    toast(e.message, 'error');
+  } finally {
+    b.disabled = false; b.textContent = 'Confirmar restauração';
+  }
+});
+
+async function runLegacyMigration(sourceDir) {
+  $('#storageResult').textContent = 'Importando dados antigos (somente leitura na origem)…';
+  const res = await api('/api/storage/migrate-legacy', { method: 'POST', body: { sourceDir } });
+  const imp = res.imported || {};
+  const sk = res.skipped || {};
+  $('#storageResult').textContent = `Importados: ${imp.runs || 0} benchmarks (${sk.runs || 0} já existiam), ${imp.suites || 0} suítes, ${imp.folders || 0} pastas, ${imp.quotaEntries || 0} leituras de cota.`;
+  toast('Importação concluída');
+  await loadStorageInfo();
+  loadHistory();
+}
+
+$('#storageMigrateBtn')?.addEventListener('click', async () => {
+  if (window.crucibleDesktop?.pickFolder) {
+    const pick = await window.crucibleDesktop.pickFolder('Escolha a pasta antiga do Crucible (com runs/, suites/ ou data/)');
+    if (!pick || pick.cancelled || !pick.folderPath) return;
+    try { await runLegacyMigration(pick.folderPath); } catch (e) {
+      $('#storageResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`;
+      toast(e.message, 'error');
+    }
+    return;
+  }
+  $('#storageMigrateBox')?.classList.remove('hidden');
+  $('#storageRestoreBox')?.classList.add('hidden');
+  $('#storageMigratePath')?.focus();
+});
+$('#storageMigrateCancel')?.addEventListener('click', () => { $('#storageMigrateBox')?.classList.add('hidden'); });
+$('#storageMigrateGo')?.addEventListener('click', async () => {
+  const sourceDir = ($('#storageMigratePath')?.value || '').trim();
+  if (!sourceDir) { toast('Informe o caminho da pasta legada', 'error'); return; }
+  const b = $('#storageMigrateGo');
+  b.disabled = true; b.textContent = 'Importando…';
+  try {
+    await runLegacyMigration(sourceDir);
+    $('#storageMigrateBox')?.classList.add('hidden');
+  } catch (e) {
+    $('#storageResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`;
+    toast(e.message, 'error');
+  } finally {
+    b.disabled = false; b.textContent = 'Importar agora';
+  }
+});
 $('#cfChange').onclick = () => { cfEditing = true; $('#cfResult').textContent = ''; renderSettings(); $('#cfToken').focus(); };
 $('#cfCancel').onclick = () => { cfEditing = false; $('#cfResult').textContent = ''; $('#cfAccountField').classList.add('hidden'); renderSettings(); };
 $('#cfDisconnect').onclick = async () => {
