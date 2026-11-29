@@ -105,10 +105,43 @@
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }
 }
+@keyframes pixel-on {
+  0%, 100% { opacity: 0.12; }
+  50% { opacity: 1; }
+}
+@keyframes shimmer-text {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.ls-state {
+  display: inline-flex; align-items: center; gap: 8px; width: fit-content; vertical-align: middle;
+}
+.ls-grid {
+  display: inline-grid; grid-template-columns: repeat(3, 4px); gap: 1.5px; flex-shrink: 0;
+}
+.ls-cell {
+  width: 4px; height: 4px; border-radius: 1px; background: var(--text);
+}
+.ls-cell.is-round { border-radius: 999px; }
+.ls-label {
+  font-size: var(--caption-size); line-height: var(--caption-lh); font-weight: 500;
+  background-image: linear-gradient(90deg, var(--text-muted) 35%, var(--text) 50%, var(--text-muted) 65%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: shimmer-text 1.4s linear infinite;
+  white-space: nowrap;
+}
+.ls-timer {
+  font-family: var(--font-mono); font-size: 11px; line-height: 1;
+  color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .icard.anim-in, .dock, .thumb-live { animation: fadeOnly 160ms ease both; animation-delay: 0ms !important; }
   .st.run { animation: none; }
+  .ls-cell { animation: none !important; opacity: 0.25 !important; }
+  .ls-label { animation: none !important; background: none !important; color: var(--text) !important; -webkit-background-clip: border-box !important; background-clip: border-box !important; }
   .seg-active-layer, .menu, .modal, .dialog-backdrop, .dialog, .toast, .btn, .dock .round, .metric-go, .thumb-cta, .ico-swap, .ring-pop, .ring-icon, input[type="checkbox"].switch::after {
     transition-property: opacity, background-color, color, border-color !important;
     transition-duration: 140ms !important;

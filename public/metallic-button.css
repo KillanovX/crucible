@@ -269,53 +269,8 @@
   cursor: not-allowed;
 }
 
-/* ---------- Variante texto puro: cromo líquido direto nas letras ---------- */
-.metallic-text {
-  position: relative;
-  display: inline-block;
-  vertical-align: baseline;
-  font-weight: 500;
-  white-space: nowrap;
-  /* Fallback metálico CSS caso WebGL2 não esteja disponível */
-  background: linear-gradient(110deg, #52525b 0%, #e4e4e7 28%, #71717a 52%, #fafafa 76%, #52525b 100%);
-  background-size: 220% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: metallic-text-shimmer 2.8s linear infinite !important;
-}
-
-.metallic-text.is-metallic-text-gl {
-  background: none;
-  -webkit-background-clip: border-box;
-  background-clip: border-box;
-  color: transparent;
-  animation: none !important;
-}
-
-.metallic-text.is-metallic-text-gl::selection {
-  color: var(--text);
-}
-
-.metallic-text > canvas {
-  position: absolute !important;
-  inset: 0 !important;
-  width: 100% !important;
-  height: 100% !important;
-  display: block !important;
-  pointer-events: none !important;
-}
-
-@keyframes metallic-text-shimmer {
-  0% { background-position: 100% 50%; }
-  100% { background-position: -120% 50%; }
-}
-
 /* ---------- Prefers reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .metallic-text {
-    animation: none !important;
-  }
   .metallic-rim-layer,
   .metallic-face-layer,
   .metallic-ripple-layer,

@@ -96,8 +96,6 @@ uniform float u_shiftBlue;
 uniform float u_distortion;
 uniform float u_contour;
 uniform float u_angle;
-uniform float u_useMask;
-uniform sampler2D u_mask;
 
 in vec2 v_objectUV;
 in vec2 v_responsiveUV;
@@ -272,14 +270,6 @@ void main() {
 
   color += 1. / 256. * (fract(sin(dot(.014 * gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453123) - .5);
 
-  if (u_useMask > 0.5) {
-    vec2 maskUV = vec2(gl_FragCoord.x / u_resolution.x, 1.0 - gl_FragCoord.y / u_resolution.y);
-    float maskAlpha = texture(u_mask, maskUV).a;
-    vec3 textColor = mix(vec3(0.32, 0.33, 0.37), color, 0.84);
-    fragColor = vec4(textColor * maskAlpha, maskAlpha);
-    return;
-  }
-
   fragColor = vec4(color, opacity);
 }`;
 
@@ -339,16 +329,13 @@ void main() {
   }
 
   class MetallicShaderMount {
-    constructor(parent, uniforms, speed, textSource = null) {
+    constructor(parent, uniforms, speed) {
       this.parent = parent;
       this.uniforms = { ...uniforms };
       this.speed = speed;
-      this.textSource = textSource;
       this.gl = null;
       this.program = null;
       this.buffer = null;
-      this.maskTexture = null;
-      this.maskCanvas = null;
       this.locations = {};
       this.rafId = null;
       this.lastRenderTime = 0;
@@ -400,18 +387,6 @@ void main() {
         this.canvas.remove();
         this.canvas = null;
         return false;
-      }
-
-      if (this.textSource) {
-        this.textSource.classList.add('is-metallic-text-gl');
-        if (document.fonts && document.fonts.ready) {
-          document.fonts.ready.then(() => {
-            if (!this.disposed && this.gl) {
-              this.updateTextMask();
-              if (this.rafId === null) this.renderFrame(performance.now());
-            }
-          });
-        }
       }
 
       this.handleResize();
@@ -467,56 +442,9 @@ void main() {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-      if (this.textSource) {
-        const tex = gl.createTexture();
-        this.maskTexture = tex;
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      }
-
       this.cacheLocations();
       this.resolutionChanged = true;
       return true;
-    }
-
-    updateTextMask() {
-      const gl = this.gl;
-      if (!gl || !this.textSource || !this.maskTexture || !this.canvas || this.disposed) return;
-      const cw = this.canvas.width;
-      const ch = this.canvas.height;
-      if (cw === 0 || ch === 0) return;
-
-      if (!this.maskCanvas) this.maskCanvas = document.createElement('canvas');
-      if (this.maskCanvas.width !== cw || this.maskCanvas.height !== ch) {
-        this.maskCanvas.width = cw;
-        this.maskCanvas.height = ch;
-      }
-      const ctx = this.maskCanvas.getContext('2d');
-      if (!ctx) return;
-
-      const cs = getComputedStyle(this.textSource);
-      const cssH = ch / Math.max(1, this.renderScale);
-      const text = this.textSource.textContent || '';
-
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, cw, ch);
-      ctx.scale(this.renderScale, this.renderScale);
-      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-      if ('letterSpacing' in ctx && cs.letterSpacing && cs.letterSpacing !== 'normal') {
-        ctx.letterSpacing = cs.letterSpacing;
-      }
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(text, 0, cssH / 2 + 0.5);
-
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.maskTexture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.maskCanvas);
     }
 
     cacheLocations() {
@@ -528,7 +456,6 @@ void main() {
         'u_softness', 'u_repetition', 'u_shiftRed', 'u_shiftBlue', 'u_distortion',
         'u_contour', 'u_angle', 'u_originX', 'u_originY', 'u_worldWidth',
         'u_worldHeight', 'u_fit', 'u_scale', 'u_rotation', 'u_offsetX', 'u_offsetY',
-        'u_useMask', 'u_mask',
       ];
       for (const name of names) {
         this.locations[name] = gl.getUniformLocation(program, name);
@@ -625,7 +552,6 @@ void main() {
       this.renderScale = newWidth / Math.max(1, Math.round(width));
       this.resolutionChanged = true;
       gl.viewport(0, 0, newWidth, newHeight);
-      if (this.textSource) this.updateTextMask();
       this.renderFrame(performance.now());
       if (this.shouldAnimate() && this.rafId === null) {
         this.lastRenderTime = performance.now();
@@ -659,12 +585,6 @@ void main() {
       gl.uniform1f(this.locations.u_originY ?? null, 0.5);
       gl.uniform1f(this.locations.u_worldWidth ?? null, 0);
       gl.uniform1f(this.locations.u_worldHeight ?? null, 0);
-      gl.uniform1f(this.locations.u_useMask ?? null, this.textSource ? 1 : 0);
-      if (this.textSource && this.maskTexture) {
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, this.maskTexture);
-        gl.uniform1i(this.locations.u_mask ?? null, 0);
-      }
     }
 
     renderFrame(currentTime) {
@@ -737,20 +657,14 @@ void main() {
         document.removeEventListener('visibilitychange', this.onVisibilityChange);
       }
       if (this.gl) {
-        if (this.maskTexture) this.gl.deleteTexture(this.maskTexture);
         if (this.buffer) this.gl.deleteBuffer(this.buffer);
         if (this.program) this.gl.deleteProgram(this.program);
         // Libera o contexto WebGL na hora, em vez de esperar o GC (o navegador limita contextos ativos).
         try { this.gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch {}
       }
-      if (this.textSource) {
-        this.textSource.classList.remove('is-metallic-text-gl');
-      }
       this.gl = null;
       this.program = null;
       this.buffer = null;
-      this.maskTexture = null;
-      this.maskCanvas = null;
       this.canvas?.remove();
       this.canvas = null;
     }
@@ -786,62 +700,6 @@ void main() {
     };
 
     const hadMetallicClass = el.classList.contains('btn-metallic');
-    const variant = options.variant || el.getAttribute('data-metallic');
-    const isText = variant === 'text' || variant === 'status';
-
-    if (isText) {
-      el.classList.add('metallic-text', 'is-metallic');
-      let reducedMotion = prefersReducedMotion();
-      const mount = new MetallicShaderMount(
-        el,
-        {
-          colorBack: cfg.baseColor,
-          colorTint: cfg.sheenColor,
-          repetition: cfg.bandCount,
-          softness: cfg.edgeBlur,
-          angle: cfg.flowAngle,
-          scale: cfg.zoom,
-          distortion: cfg.warp,
-          shiftRed: cfg.redFringe,
-          shiftBlue: cfg.blueFringe,
-        },
-        reducedMotion ? 0 : cfg.idleSpeed,
-        el
-      );
-
-      let mql = null;
-      const onMotionChange = () => {
-        reducedMotion = prefersReducedMotion();
-        mount.setSpeed(reducedMotion ? 0 : cfg.idleSpeed);
-      };
-      if (window.matchMedia) {
-        mql = window.matchMedia(REDUCED_MOTION_QUERY);
-        if (typeof mql.addEventListener === 'function') {
-          mql.addEventListener('change', onMotionChange);
-        }
-      }
-
-      const api = {
-        mount,
-        wrap: el,
-        setUniforms(u) { mount.setUniforms(u); },
-        dispose() {
-          if (mql && typeof mql.removeEventListener === 'function') {
-            mql.removeEventListener('change', onMotionChange);
-          }
-          mount.dispose();
-          delete el._metallic;
-        },
-        destroy() {
-          if (el._metallic !== api) return;
-          api.dispose();
-          el.classList.remove('metallic-text', 'is-metallic', 'is-metallic-text-gl');
-        },
-      };
-      el._metallic = api;
-      return api;
-    }
-
     const wrap = document.createElement('span');
     wrap.className = 'metallic-btn';
 
@@ -1040,15 +898,7 @@ void main() {
     return list;
   }
 
-  function disposeAll(root = document) {
-    if (!root) return;
-    const nodes = root.querySelectorAll('[data-metallic]');
-    for (const el of nodes) {
-      if (el._metallic) el._metallic.dispose();
-    }
-  }
-
-  window.CrucibleMetallic = { enhance, enhanceAll, disposeAll, parseColor };
+  window.CrucibleMetallic = { enhance, enhanceAll, parseColor };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => enhanceAll(document), { once: true });

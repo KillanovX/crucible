@@ -864,6 +864,56 @@ function spinVerbFor(id) {
   return verb;
 }
 
+// LoadingState (pixel-grid 3x3 + shimmering label + live elapsed timer)
+const LS_CHEVRON = Array.from({ length: 9 }, (_, i) => {
+  const r = Math.floor(i / 3), c = i % 3;
+  return (c + Math.abs(r - 1)) * 90;
+});
+const LS_ORBIT_ORDER = [0, 1, 2, 5, 8, 7, 6, 3];
+const LS_ORBIT = Array.from({ length: 9 }, (_, i) => {
+  const k = LS_ORBIT_ORDER.indexOf(i);
+  return k === -1 ? null : k * 110;
+});
+const LS_PATTERNS = {
+  Drive: { delays: LS_CHEVRON, dur: 650, round: false },
+  Dots: { delays: LS_CHEVRON, dur: 650, round: true },
+  Orbit: { delays: LS_ORBIT, dur: 950, round: false },
+};
+let _lsTimerId = null;
+function fmtLoadingElapsed(startedAt) {
+  const total = Math.max(0, (Date.now() - startedAt) / 1000);
+  if (total < 60) return `${total.toFixed(1)}s`;
+  return `${Math.floor(total / 60)}m ${(total % 60).toFixed(1)}s`;
+}
+function loadingStateHtml(label, startedAt, variant = 'Drive') {
+  const p = LS_PATTERNS[variant] || LS_PATTERNS.Drive;
+  const t0 = Number.isFinite(startedAt) ? startedAt : Date.now();
+  const cells = p.delays.map((d) => {
+    const style = d === null
+      ? 'opacity:0.07;animation:none'
+      : `opacity:0.15;animation:pixel-on ${p.dur}ms ease-in-out ${d}ms infinite`;
+    return `<span class="ls-cell${p.round ? ' is-round' : ''}" style="${style}"></span>`;
+  }).join('');
+  return `<span class="ls-state" role="status"><span class="ls-grid" aria-hidden="true">${cells}</span><span class="ls-label">${esc(label)}</span><span class="ls-timer" data-started="${t0}">${fmtLoadingElapsed(t0)}</span></span>`;
+}
+function syncLoadingTimers() {
+  const nodes = $$('#history .ls-timer[data-started]');
+  if (!nodes.length) {
+    if (_lsTimerId !== null) { clearInterval(_lsTimerId); _lsTimerId = null; }
+    return;
+  }
+  if (_lsTimerId === null) {
+    _lsTimerId = setInterval(() => {
+      const live = $$('#history .ls-timer[data-started]');
+      if (!live.length) { clearInterval(_lsTimerId); _lsTimerId = null; return; }
+      for (const el of live) {
+        const t0 = Number(el.dataset.started);
+        if (Number.isFinite(t0)) el.textContent = fmtLoadingElapsed(t0);
+      }
+    }, 100);
+  }
+}
+
 // Benchmarks avulsos e suítes, do mais recente para o mais antigo. Os benchmarks de uma suíte ficam dentro da página da suíte.
 // Pastas (data/folders.json, no servidor) vêm primeiro e mantêm a mesma ordem por dentro; depois os itens soltos.
 // Recolhida/expandida fica no store, por pasta. Mover: arrastar e soltar, ou o botão "Mover" do item (também no clique direito / Shift+F10).
@@ -904,12 +954,12 @@ function drawSidebar() {
       const running = r.instances.some((i) => i.status === 'running' || i.status === 'queued');
       const key = sideKey('run', r.id), name = runName(r, 5);
       return { key, at: r.createdAt, running, html: itemHtml(key, name, `<a href="#/run/${r.id}" data-id="${r.id}" draggable="true" title="${esc(r.prompt.slice(0, 200))}"><div class="h-prompt">${esc(name)}</div>
-        <div class="h-meta">${running ? `<span class="st run metallic-text" data-metallic="text">${esc(spinVerbFor(r.id))}</span>` : `${fmtDateTime(r.createdAt)} · ${r.instances.length} instâncias`}</div></a>`) };
+        <div class="h-meta">${running ? loadingStateHtml(spinVerbFor(r.id), Date.parse(r.createdAt), 'Drive') : `${fmtDateTime(r.createdAt)} · ${r.instances.length} instâncias`}</div></a>`) };
     }),
     ...suites.map((s) => {
       const key = sideKey('suite', s.id);
       return { key, at: s.createdAt, running: !!s.running, html: itemHtml(key, s.name, `<a href="#/suite/${s.id}" data-suite="${s.id}" draggable="true"><div class="h-prompt">${esc(s.name)}</div>
-        <div class="h-meta">${s.running ? `<span class="st run metallic-text" data-metallic="text">${esc(spinVerbFor('suite:' + s.id))}</span> · ` : ''}Suíte · ${s.finished} de ${s.count} prompts</div></a>`) };
+        <div class="h-meta">${s.running ? `${loadingStateHtml(spinVerbFor('suite:' + s.id), Date.parse(s.createdAt), 'Drive')} · ` : ''}Suíte · ${s.finished} de ${s.count} prompts</div></a>`) };
     }),
   ].sort((a, b) => b.at.localeCompare(a.at));
   const placed = new Set();
@@ -932,9 +982,8 @@ function drawSidebar() {
   const loose = items.filter((x) => !placed.has(x.key));
   const rootDrop = canMove ? '<div class="h-rootdrop" aria-hidden="true">Solte aqui para tirar da pasta</div>' : '';
   const historyEl = $('#history');
-  window.CrucibleMetallic?.disposeAll(historyEl);
   historyEl.innerHTML = (folderHtml + rootDrop + loose.map((x) => x.html).join('')) || '<span class="hint" style="padding: 0 var(--s2)">Nenhum benchmark ainda.</span>';
-  window.CrucibleMetallic?.enhanceAll(historyEl);
+  syncLoadingTimers();
   markHistory();
 }
 function markHistory() {
