@@ -1,0 +1,64 @@
+{
+  "name": "crucible",
+  "version": "0.2.0",
+  "description": "Crucible — benchmark de modelos e CLIs de agente lado a lado",
+  "private": true,
+  "main": "desktop/main.js",
+  "scripts": {
+    "web": "node server.js",
+    "dev": "electron .",
+    "test": "node scripts/tests/run-all.js",
+    "test:core": "node scripts/tests/run-all.js --sem-navegador",
+    "dist:win": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
+  },
+  "devDependencies": {
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.killanovx.crucible",
+    "productName": "Crucible",
+    "asar": true,
+    "files": [
+      "**/*",
+      "!runs/**",
+      "!data/**",
+      "!suites/**",
+      "!shares/**",
+      "!docs/**",
+      "!scripts/tests/**",
+      "!dist/**",
+      "!.github/**",
+      "!*.db",
+      "!*.db-wal",
+      "!*.db-shm"
+    ],
+    "extraResources": [
+      { "from": "prompts", "to": "prompts" },
+      { "from": "providers.json", "to": "providers.json" },
+      { "from": "pricing.json", "to": "pricing.json" },
+      { "from": "rules.default.md", "to": "rules.default.md" },
+      { "from": "share-viewer", "to": "share-viewer" },
+      { "from": "cloudflare", "to": "cloudflare", "filter": ["**/*", "!site/**", "!wrangler.toml", "!.wrangler/**"] }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "KillanovX",
+        "repo": "crucible"
+      }
+    ],
+    "win": {
+      "target": ["nsis"],
+      "verifyUpdateCodeSignature": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

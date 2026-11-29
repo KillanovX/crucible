@@ -15,14 +15,22 @@ const state = { port: 4399 }; // preferida: 4399; se estiver ocupada (outro agen
 const origin = () => `http://127.0.0.1:${state.port}`;
 function freePort(p) { return new Promise((res) => { const s = net.createServer(); s.once('error', () => res(freePort(p + 1))); s.listen(p, '127.0.0.1', () => s.close(() => res(p))); }); }
 const REPO = path.resolve(__dirname, '..', '..');
-const SKIP = new Set(['.git', 'data', 'runs', 'shares', 'suites', 'node_modules']);
+const SKIP = new Set(['.git', 'data', 'runs', 'shares', 'suites', 'node_modules', 'dist']);
 
 function makeCopy() {
   const src = path.resolve(process.env.MM_SRC || REPO);
   const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-test-'));
   fs.cpSync(src, dst, {
     recursive: true,
-    filter: (f) => { const rel = path.relative(src, f); const top = rel.split(path.sep)[0]; return !SKIP.has(top) && !rel.startsWith(path.join('cloudflare', 'site')) && !/wrangler\.toml$/.test(rel); },
+    filter: (f) => {
+      const rel = path.relative(src, f);
+      const top = rel.split(path.sep)[0];
+      return !SKIP.has(top)
+        && !rel.startsWith(path.join('cloudflare', 'site'))
+        && !/wrangler\.toml$/.test(rel)
+        && !/\.db(-wal|-shm)?$/.test(rel)
+        && rel !== path.join('desktop', 'build-info.json');
+    },
   });
   return dst;
 }

@@ -11,5 +11,10 @@ cloudflare/.wrangler/
 *.tmp
 
 node_modules/
+dist/
+desktop/build-info.json
+*.db
+*.db-wal
+*.db-shm
 .DS_Store
 Thumbs.db
