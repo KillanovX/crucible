@@ -115,13 +115,13 @@
 }
 
 .ls-state {
-  display: inline-flex; align-items: center; gap: 8px; width: fit-content; vertical-align: middle;
+  display: inline-flex; align-items: center; gap: 6px; width: fit-content; vertical-align: middle;
 }
 .ls-grid {
-  display: inline-grid; grid-template-columns: repeat(3, 4px); gap: 1.5px; flex-shrink: 0;
+  display: inline-grid; grid-template-columns: repeat(3, 2.5px); gap: 1px; flex-shrink: 0;
 }
 .ls-cell {
-  width: 4px; height: 4px; border-radius: 1px; background: var(--text);
+  width: 2.5px; height: 2.5px; border-radius: 0.5px; background: var(--text);
 }
 .ls-cell.is-round { border-radius: 999px; }
 .ls-label {
