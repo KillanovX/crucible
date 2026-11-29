@@ -62,6 +62,7 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": false,
+      "artifactName": "Crucible-Setup-${version}.${ext}",
       "installerIcon": "desktop/assets/icon.ico",
       "uninstallerIcon": "desktop/assets/icon.ico",
       "shortcutName": "Crucible"

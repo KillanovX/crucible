@@ -53,13 +53,35 @@ jobs:
             builtAt = (Get-Date).ToUniversalTime().ToString('o')
           }
           $info | ConvertTo-Json -Depth 5 | Set-Content -Path desktop/build-info.json -Encoding UTF8
+          "BUILD_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding UTF8 -Append
+          "BUILD_SHORT_SHA=$shortSha" | Out-File -FilePath $env:GITHUB_ENV -Encoding UTF8 -Append
+          "BUILD_COMMIT_MSG=$msg" | Out-File -FilePath $env:GITHUB_ENV -Encoding UTF8 -Append
           Write-Host "Build version: $version ($shortSha)"
 
       # Exclui testes de navegador (Chrome) e os dois testes CR-01 pré-existentes de preview sandbox (commit 4c47771)
       - name: Run headless test suite
         run: node scripts/tests/run-all.js --sem-navegador ft cr02 cr03 cr04 cr05 cr06
 
-      - name: Build and publish Windows NSIS installer
+      - name: Build Windows NSIS installer
+        run: npx electron-builder --win nsis --publish never
+
+      - name: Publish GitHub Release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win nsis --publish always
+        run: |
+          $v = $env:BUILD_VERSION
+          $sha = $env:BUILD_SHORT_SHA
+          $msg = $env:BUILD_COMMIT_MSG
+          $exe = "dist/Crucible-Setup-$v.exe"
+          $map = "dist/Crucible-Setup-$v.exe.blockmap"
+          $yml = "dist/latest.yml"
+          if (-not (Test-Path $exe) -or -not (Test-Path $yml)) {
+            throw "Artefatos esperados não encontrados: $exe / $yml"
+          }
+          $notes = 'Build automático da branch main (`{0}`): {1}' -f $sha, $msg
+          gh release create "v$v" $exe $map $yml `
+            --target "${{ github.sha }}" `
+            --title "Crucible v$v" `
+            --notes $notes `
+            --latest
