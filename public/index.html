@@ -301,16 +301,19 @@
 
     <!-- CONFIGURAÇÕES -->
     <section id="settingsView" class="view hidden">
-      <header class="page-head"><h1>Configurações</h1></header>
+      <header class="page-head">
+        <h1>Configurações</h1>
+        <button type="button" class="btn btn-secondary" id="reopenOnboardingBtn">Rever guia inicial</button>
+      </header>
       <section class="panel settings-panel" aria-labelledby="themeTitle">
         <div class="panel-head"><h2 id="themeTitle">Aparência</h2></div>
         <div class="stack form-narrow">
           <p class="t-small c3">Escolha o tema da interface ou acompanhe a preferência do sistema.</p>
           <div>
             <div class="seg" id="themeSeg" role="group" aria-label="Tema da interface">
-              <button type="button" data-theme-opt="system" aria-pressed="true">Sistema</button>
+              <button type="button" data-theme-opt="system" aria-pressed="false">Sistema</button>
               <button type="button" data-theme-opt="light" aria-pressed="false">Claro</button>
-              <button type="button" data-theme-opt="dark" aria-pressed="false">Escuro</button>
+              <button type="button" data-theme-opt="dark" aria-pressed="true">Escuro</button>
             </div>
           </div>
         </div>
@@ -592,8 +595,99 @@
     </div>
   </template>
 
+  <!-- ONBOARDING -->
+  <section id="onboardingView" class="ob-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="obHeroTitle">
+    <div id="obCanvasHost" class="ob-bg" aria-hidden="true"></div>
+    <div class="ob-vignette" aria-hidden="true"></div>
+
+    <!-- PASSO 0: BOAS-VINDAS -->
+    <div id="obStep0" class="ob-hero">
+      <div class="ob-hero-inner">
+        <div class="ob-logo" aria-hidden="true">
+          <svg class="ob-logo-mark" viewBox="2 4 29 24"><path d="M8.5 4h10.5l-6.5 24H2z"/><path d="M21 12h10l-4.3 16H16.7z"/></svg>
+        </div>
+        <h1 id="obHeroTitle" class="ob-hero-title">Crucible</h1>
+        <p class="ob-hero-sub">Compare CLIs de agente lado a lado, com métricas reais e isolamento local.</p>
+        <div class="ob-hero-actions">
+          <button type="button" class="ob-cta" id="obStartBtn">Começar</button>
+          <button type="button" class="ob-ghost" id="obSkipBtn">Pular</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- WIZARD (PASSOS 1 A 3) -->
+    <div id="obWizard" class="ob-wizard hidden">
+      <div class="ob-card">
+        <header class="ob-card-head">
+          <div class="ob-step-meta">
+            <span class="ob-step-brand"><svg class="brand-mark" viewBox="2 4 29 24" aria-hidden="true"><path d="M8.5 4h10.5l-6.5 24H2z"/><path d="M21 12h10l-4.3 16H16.7z"/></svg>Crucible</span>
+            <span class="ob-step-count num" id="obStepCount">Passo 1 de 3</span>
+          </div>
+          <button type="button" class="ob-ghost ob-ghost-sm" id="obWizardSkipBtn">Pular</button>
+        </header>
+
+        <!-- PASSO 1: AMBIENTE E CLIS -->
+        <div id="obStep1" class="ob-pane hidden">
+          <div class="ob-pane-head">
+            <h2>Ambiente e CLIs</h2>
+            <p class="t-small ob-muted">O Crucible roda os CLIs locais já instalados na sua máquina — nenhuma API key precisa ser colada aqui.</p>
+          </div>
+          <div id="obCliList" class="ob-cli-list"></div>
+          <p class="t-small ob-warn hidden" id="obCliEmptyWarn" role="status">Nenhum CLI foi encontrado no PATH ainda. Você pode instalar um usando o comando acima e clicar em Verificar novamente, ou avançar para explorar o app.</p>
+          <div class="row">
+            <button type="button" class="btn btn-secondary" id="obRecheckBtn">Verificar novamente</button>
+          </div>
+        </div>
+
+        <!-- PASSO 2: ARMAZENAMENTO E DADOS -->
+        <div id="obStep2" class="ob-pane hidden">
+          <div class="ob-pane-head">
+            <h2>Armazenamento e dados</h2>
+            <p class="t-small ob-muted">Benchmarks, notas, custos, pastas e preferências ficam em banco SQLite local e sobrevivem às atualizações.</p>
+          </div>
+          <div class="ob-info-box">
+            <span class="t-caption ob-muted">Pasta ativa de dados</span>
+            <code class="storage-path" id="obDataDir">Carregando…</code>
+          </div>
+          <div class="row storage-actions">
+            <button type="button" class="btn btn-secondary hidden" id="obChangeDirBtn">Alterar pasta…</button>
+            <button type="button" class="btn btn-secondary" id="obMigrateBtn">Importar pasta legada…</button>
+          </div>
+          <div id="obMigrateBox" class="storage-inline hidden">
+            <div class="field">
+              <label for="obMigratePath">Pasta do Crucible antigo (contendo runs/, suites/ ou data/)</label>
+              <input type="text" id="obMigratePath" placeholder="C:\caminho\para\crucible-antigo" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="row">
+              <button type="button" class="btn btn-primary" id="obMigrateGo">Importar agora</button>
+              <button type="button" class="btn btn-text" id="obMigrateCancel">Cancelar</button>
+            </div>
+          </div>
+          <p class="t-small" id="obStorageResult" role="status"></p>
+          <p class="t-caption ob-muted">O tema escuro já vem ativado por padrão. Se preferir o tema claro, você pode trocar depois em Configurações.</p>
+        </div>
+
+        <!-- PASSO 3: PRIMEIRO BENCHMARK -->
+        <div id="obStep3" class="ob-pane hidden">
+          <div class="ob-pane-head">
+            <h2>Primeiro benchmark</h2>
+            <p class="t-small ob-muted">Escolha um ponto de partida. O app abre o formulário montado — nada roda nem gasta cota antes de você clicar em Rodar benchmark.</p>
+          </div>
+          <div id="obPromptGrid" class="ob-prompt-grid" role="radiogroup" aria-label="Escolha o ponto de partida"></div>
+          <p class="t-caption ob-muted" id="obCliSummary"></p>
+        </div>
+
+        <footer class="ob-card-foot">
+          <button type="button" class="btn btn-secondary" id="obBackBtn">Voltar</button>
+          <button type="button" class="ob-cta ob-cta-sm" id="obNextBtn">Avançar</button>
+        </footer>
+      </div>
+    </div>
+  </section>
+
   <div id="toaster" class="toaster" aria-live="polite" aria-atomic="false"></div>
 
+  <script src="/chrome-arcs.js"></script>
   <script src="/glyph-background.js"></script>
   <script src="/app.js"></script>
   <script src="/metallic-button.js"></script>

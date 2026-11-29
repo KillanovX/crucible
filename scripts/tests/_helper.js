@@ -11,6 +11,7 @@ const net = require('net');
 // acha o CLI real: os testes desligam essas leituras sempre. Vale para todo processo filho que herda process.env
 // (startServer, cr04b, cr06-host...). Só o ft07 religa, com CLIs falsos na frente do PATH.
 process.env.CRUCIBLE_STARTUP_QUOTA = '0';
+process.env.CRUCIBLE_SKIP_ONBOARDING = '1';
 const state = { port: 4399 }; // preferida: 4399; se estiver ocupada (outro agente/teste), usa a próxima livre. Nunca a 4317.
 const origin = () => `http://127.0.0.1:${state.port}`;
 function freePort(p) { return new Promise((res) => { const s = net.createServer(); s.once('error', () => res(freePort(p + 1))); s.listen(p, '127.0.0.1', () => s.close(() => res(p))); }); }
@@ -51,7 +52,7 @@ async function startServer(app, env = {}) {
   let from = 4399, last = '';
   for (let attempt = 0; attempt < 6; attempt++) {
     state.port = await freePort(from);
-    const child = spawn(process.execPath, [path.join(app, 'server.js')], { cwd: app, env: { ...process.env, CRUCIBLE_STARTUP_QUOTA: '0', PORT: String(state.port), ...env } });
+    const child = spawn(process.execPath, [path.join(app, 'server.js')], { cwd: app, env: { ...process.env, CRUCIBLE_STARTUP_QUOTA: '0', CRUCIBLE_SKIP_ONBOARDING: '1', PORT: String(state.port), ...env } });
     const s = { child, out: '', exited: null };
     child.stdout.on('data', (c) => (s.out += c)); child.stderr.on('data', (c) => (s.out += c));
     child.on('exit', (code) => (s.exited = code));

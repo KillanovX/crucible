@@ -326,16 +326,21 @@
     return api;
   }
 
-  // ---------- tema ----------
+  // ---------- tema (escuro como padrão global) ----------
   const THEME_KEY = 'mm.theme';
   const stored = () => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } };
   const effective = () => document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   function applyTheme(t) {
-    if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
-    try { t ? localStorage.setItem(THEME_KEY, t) : localStorage.removeItem(THEME_KEY); } catch {}
+    const mode = t === 'light' || t === 'dark' || t === 'system' ? t : 'dark';
+    if (mode === 'system') delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = mode;
+    try { localStorage.setItem(THEME_KEY, mode); } catch {}
     document.dispatchEvent(new CustomEvent('mm-theme', { detail: effective() }));
   }
-  if (stored()) document.documentElement.dataset.theme = stored();
+  const initTheme = stored();
+  if (initTheme === 'light' || initTheme === 'dark') document.documentElement.dataset.theme = initTheme;
+  else if (initTheme === 'system') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = 'dark';
 
   window.MMUI = {
     enhanceSelect,
@@ -348,7 +353,7 @@
     theme: {
       effective,
       stored,
-      set: (t) => applyTheme(t === 'light' || t === 'dark' ? t : null),
+      set: (t) => applyTheme(t === 'light' || t === 'dark' || t === 'system' ? t : 'dark'),
       toggle: () => applyTheme(effective() === 'dark' ? 'light' : 'dark'),
     },
   };

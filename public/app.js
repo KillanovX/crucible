@@ -155,7 +155,7 @@ function armConfirm(btn, label = 'Confirmar?') {
 
 // ---------------- TEMA ----------------
 function renderThemeSeg(instant = false) {
-  const cur = MMUI.theme.stored() || 'system';
+  const cur = MMUI.theme.stored() || 'dark';
   $$('#themeSeg button[data-theme-opt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeOpt === cur)));
   if (instant) $('#themeSeg')?._mm?.sync(true);
 }
@@ -3022,6 +3022,268 @@ async function showVotes(btn) {
   finally { btn.disabled = false; }
 }
 
+// ---------------- ONBOARDING ----------------
+const OB_CLI_ORDER = [
+  { key: 'claude', install: 'npm install -g @anthropic-ai/claude-code' },
+  { key: 'antigravity', install: 'agy auth login' },
+  { key: 'codex', install: 'npm install -g @openai/codex' },
+  { key: 'opencode', install: 'npm install -g opencode-ai' },
+];
+const OB_CURATED_PROMPTS = ['01-pricing-card', '06-api-tarefas', '15-jogo-coleta'];
+
+const obState = { open: false, step: 0, selectedPrompt: null };
+
+function obAvailableKeys() {
+  return OB_CLI_ORDER.map((c) => c.key).filter((k) => config?.providers?.[k] && config?.availability?.[k]);
+}
+
+function obDefaultInstances() {
+  const keys = obAvailableKeys().slice(0, 2);
+  const chosen = keys.length ? keys : ['claude'].filter((k) => config?.providers?.[k]);
+  return chosen.map((key) => {
+    const p = config.providers[key] || {};
+    const model = p.models?.[0]?.id || '';
+    const effort = p.efforts?.includes('medium') ? 'medium' : (p.efforts?.[0] || '');
+    return { provider: key, model, effort, mode: 'pure', skills: [], plugins: [] };
+  });
+}
+
+function renderObClis() {
+  const host = $('#obCliList');
+  if (!host || !config) return;
+  let found = 0;
+  host.innerHTML = OB_CLI_ORDER.filter((c) => config.providers?.[c.key]).map((c) => {
+    const p = config.providers[c.key];
+    const ok = !!config.availability?.[c.key];
+    if (ok) found++;
+    const icon = MMUI.harnessIcon(c.key);
+    return `<div class="ob-cli-row" data-cli="${esc(c.key)}">
+      <div class="ob-cli-top">
+        <span class="ob-cli-name">${icon}${esc(p.label)}</span>
+        <span class="ob-cli-status ${ok ? 'ok' : 'miss'}">${ok ? 'Detectado' : 'Não encontrado'}</span>
+      </div>
+      ${ok ? '' : `<div class="ob-cmd-row"><code>${esc(c.install)}</code><button type="button" class="btn btn-secondary ob-cmd-copy" data-ob-copy="${esc(c.install)}">Copiar</button></div>`}
+    </div>`;
+  }).join('');
+  $('#obCliEmptyWarn')?.classList.toggle('hidden', found > 0);
+}
+
+async function loadObStorage() {
+  const isDesk = !!window.crucibleDesktop?.isDesktop;
+  $('#obChangeDirBtn')?.classList.toggle('hidden', !isDesk);
+  $('#obStorageResult').textContent = '';
+  $('#obMigrateBox')?.classList.add('hidden');
+  try {
+    const st = await api('/api/storage');
+    if ($('#obDataDir')) $('#obDataDir').textContent = st.dataDir || '';
+  } catch (e) {
+    if ($('#obDataDir')) $('#obDataDir').textContent = e.message;
+  }
+}
+
+function renderObPrompts() {
+  const grid = $('#obPromptGrid');
+  if (!grid || !config?.prompts) return;
+  const curated = [];
+  for (const id of OB_CURATED_PROMPTS) {
+    const found = config.prompts.find((p) => p.id === id);
+    if (found) curated.push(found);
+  }
+  for (const p of config.prompts) {
+    if (curated.length >= 3) break;
+    if (!curated.some((x) => x.id === p.id)) curated.push(p);
+  }
+  if (!obState.selectedPrompt) {
+    obState.selectedPrompt = curated[0]?.id || '__blank__';
+  }
+  const cards = [
+    ...curated.map((p) => ({
+      id: p.id,
+      title: p.title.replace(/^[^·]+·\s*/, ''),
+      meta: `${config.types?.[p.type]?.label || p.category || 'Prompt'}${p.verify ? ' · testes automáticos' : ''}`,
+    })),
+    { id: '__blank__', title: 'Prompt em branco', meta: 'Comece do zero com o seu próprio prompt' },
+  ];
+  grid.innerHTML = cards.map((c) => `
+    <button type="button" class="ob-prompt-card" role="radio" aria-checked="${String(obState.selectedPrompt === c.id)}" data-ob-prompt="${esc(c.id)}">
+      <strong>${esc(c.title)}</strong>
+      <span>${esc(c.meta)}</span>
+    </button>
+  `).join('');
+
+  const avail = obAvailableKeys().slice(0, 2).map((k) => config.providers[k]?.label || k);
+  if ($('#obCliSummary')) {
+    $('#obCliSummary').textContent = avail.length
+      ? `Instâncias pré-selecionadas: ${avail.join(' e ')}.`
+      : 'Nenhum CLI detectado ainda — você poderá adicionar ou instalar depois.';
+  }
+}
+
+function setOnboardingStep(step) {
+  obState.step = Math.max(0, Math.min(3, step));
+  const overlay = $('#onboardingView');
+  if (!overlay) return;
+  const isHero = obState.step === 0;
+  overlay.classList.toggle('is-wizard', !isHero);
+  $('#obStep0')?.classList.toggle('hidden', !isHero);
+  $('#obWizard')?.classList.toggle('hidden', isHero);
+  for (let i = 1; i <= 3; i++) {
+    $(`#obStep${i}`)?.classList.toggle('hidden', obState.step !== i);
+  }
+  if (!isHero) {
+    if ($('#obStepCount')) $('#obStepCount').textContent = `Passo ${obState.step} de 3`;
+    if ($('#obNextBtn')) $('#obNextBtn').textContent = obState.step === 3 ? 'Abrir no Crucible' : 'Avançar';
+    if (obState.step === 1) renderObClis();
+    else if (obState.step === 2) loadObStorage();
+    else if (obState.step === 3) renderObPrompts();
+  }
+}
+
+function openOnboarding(startStep = 0) {
+  const overlay = $('#onboardingView');
+  if (!overlay) return;
+  obState.open = true;
+  document.body.classList.add('ob-open');
+  overlay.classList.remove('hidden');
+  window.crucibleDesktop?.setTitleBarTheme?.('dark');
+  window.CrucibleChromeArcs?.mount($('#obCanvasHost'), {
+    speed: 1,
+    rings: 1,
+    intensity: 1,
+    interactive: true,
+    pointerTarget: overlay,
+  });
+  setOnboardingStep(startStep);
+}
+
+function closeOnboarding({ markDone = true, applySelection = false } = {}) {
+  const overlay = $('#onboardingView');
+  if (!overlay) return;
+  obState.open = false;
+  if (markDone) {
+    store.set('ui.onboardingDone', true);
+    flushSettings();
+  }
+  window.CrucibleChromeArcs?.dispose($('#obCanvasHost'));
+  overlay.classList.add('hidden');
+  overlay.classList.remove('is-wizard');
+  document.body.classList.remove('ob-open');
+  window.crucibleDesktop?.setTitleBarTheme?.(MMUI.theme.effective());
+
+  if (applySelection) {
+    const instances = obDefaultInstances();
+    const chosenId = obState.selectedPrompt;
+    const p = chosenId && chosenId !== '__blank__' ? config.prompts?.find((x) => x.id === chosenId) : null;
+    if (location.hash && location.hash !== '#/') location.hash = '#/';
+    showNew({ prompt: p ? p.prompt : '', promptId: p ? p.id : '', instances });
+    $('#promptLib')?._mm?.sync?.();
+  }
+}
+
+$('#obStartBtn')?.addEventListener('click', () => setOnboardingStep(1));
+$('#obSkipBtn')?.addEventListener('click', () => closeOnboarding({ markDone: true, applySelection: false }));
+$('#obWizardSkipBtn')?.addEventListener('click', () => closeOnboarding({ markDone: true, applySelection: false }));
+$('#obBackBtn')?.addEventListener('click', () => setOnboardingStep(obState.step - 1));
+$('#obNextBtn')?.addEventListener('click', () => {
+  if (obState.step < 3) setOnboardingStep(obState.step + 1);
+  else closeOnboarding({ markDone: true, applySelection: true });
+});
+
+$('#obCliList')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-ob-copy]');
+  if (!btn) return;
+  const cmd = btn.dataset.obCopy;
+  navigator.clipboard?.writeText(cmd).catch(() => {});
+  btn.textContent = 'Copiado';
+  toast('Comando copiado');
+  setTimeout(() => { btn.textContent = 'Copiar'; }, 1500);
+});
+
+$('#obRecheckBtn')?.addEventListener('click', async () => {
+  const btn = $('#obRecheckBtn');
+  btn.disabled = true;
+  btn.textContent = 'Verificando…';
+  try {
+    const res = await api('/api/providers/recheck', { method: 'POST', body: {} });
+    config.availability = res.availability || config.availability;
+    config.diagnostics = res.diagnostics || config.diagnostics;
+    renderObClis();
+    renderQuotaBox();
+    toast('Ambiente verificado');
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Verificar novamente';
+  }
+});
+
+$('#obChangeDirBtn')?.addEventListener('click', async () => {
+  if (!window.crucibleDesktop?.changeDataDir) return;
+  const b = $('#obChangeDirBtn');
+  b.disabled = true;
+  b.textContent = 'Movendo dados…';
+  $('#obStorageResult').textContent = 'Validando integridade e copiando dados…';
+  try {
+    const res = await window.crucibleDesktop.changeDataDir();
+    if (res?.cancelled) { $('#obStorageResult').textContent = ''; return; }
+    if (res?.error) throw new Error(res.error);
+    $('#obStorageResult').textContent = `Pasta alterada para ${res.dataDir}.`;
+    await loadObStorage();
+  } catch (e) {
+    $('#obStorageResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`;
+  } finally {
+    b.disabled = false;
+    b.textContent = 'Alterar pasta…';
+  }
+});
+
+async function runObLegacyMigration(sourceDir) {
+  $('#obStorageResult').textContent = 'Importando dados antigos (somente leitura na origem)…';
+  const res = await api('/api/storage/migrate-legacy', { method: 'POST', body: { sourceDir } });
+  const imp = res.imported || {};
+  $('#obStorageResult').textContent = `Importados: ${imp.runs || 0} benchmarks, ${imp.suites || 0} suítes, ${imp.folders || 0} pastas.`;
+  toast('Importação concluída');
+  await loadHistory();
+}
+
+$('#obMigrateBtn')?.addEventListener('click', async () => {
+  if (window.crucibleDesktop?.pickFolder) {
+    const pick = await window.crucibleDesktop.pickFolder('Escolha a pasta antiga do Crucible (com runs/, suites/ ou data/)');
+    if (!pick || pick.cancelled || !pick.folderPath) return;
+    try { await runObLegacyMigration(pick.folderPath); } catch (e) {
+      $('#obStorageResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`;
+    }
+    return;
+  }
+  $('#obMigrateBox')?.classList.remove('hidden');
+  $('#obMigratePath')?.focus();
+});
+$('#obMigrateCancel')?.addEventListener('click', () => $('#obMigrateBox')?.classList.add('hidden'));
+$('#obMigrateGo')?.addEventListener('click', async () => {
+  const sourceDir = ($('#obMigratePath')?.value || '').trim();
+  if (!sourceDir) { toast('Informe o caminho da pasta legada', 'error'); return; }
+  const b = $('#obMigrateGo');
+  b.disabled = true; b.textContent = 'Importando…';
+  try {
+    await runObLegacyMigration(sourceDir);
+    $('#obMigrateBox')?.classList.add('hidden');
+  } catch (e) {
+    $('#obStorageResult').innerHTML = `<span class="text-danger">${esc(e.message)}</span>`;
+  } finally {
+    b.disabled = false; b.textContent = 'Importar agora';
+  }
+});
+
+$('#obPromptGrid')?.addEventListener('click', (e) => {
+  const card = e.target.closest('[data-ob-prompt]');
+  if (!card) return;
+  obState.selectedPrompt = card.dataset.obPrompt;
+  renderObPrompts();
+});
+
+$('#reopenOnboardingBtn')?.addEventListener('click', () => openOnboarding(0));
+
 // ---------------- ROTEAMENTO ----------------
 function route() {
   closeModals();
@@ -3048,7 +3310,7 @@ function route() {
   renderThemeSeg(true);
   $$('#themeSeg button[data-theme-opt]').forEach((b) => b.onclick = () => {
     const opt = b.dataset.themeOpt;
-    MMUI.theme.set(opt === 'system' ? null : opt);
+    MMUI.theme.set(opt);
     renderThemeSeg();
     toast('Tema atualizado');
   });
@@ -3061,14 +3323,16 @@ function route() {
   config = await api('/api/config');
   config.quota ||= {};
   store.hydrate(config.settings || {});
-  if (config.settings && 'ui.theme' in config.settings) {
-    const t = config.settings['ui.theme'] || null;
-    if ((MMUI.theme.stored() || null) !== t) MMUI.theme.set(t);
+  if (config.settings && config.settings['ui.theme']) {
+    const t = config.settings['ui.theme'];
+    if ((MMUI.theme.stored() || 'dark') !== t) MMUI.theme.set(t);
   }
   window.crucibleDesktop?.setTitleBarTheme?.(MMUI.theme.effective());
   document.addEventListener('mm-theme', (e) => {
-    store.set('ui.theme', MMUI.theme.stored() || '');
-    window.crucibleDesktop?.setTitleBarTheme?.(e.detail);
+    store.set('ui.theme', MMUI.theme.stored() || 'dark');
+    if (!$('#onboardingView') || $('#onboardingView').classList.contains('hidden')) {
+      window.crucibleDesktop?.setTitleBarTheme?.(e.detail);
+    }
   });
   config.prompts = await api('/api/prompts');
   ['promptLib', 'permissions', 'schedule', 'runSort', 'hProvider', 'hPrompt', 'hCategory', 'hPeriod', 'hRankBy', 'hQualityAxis', 'previewView', 'diffA', 'diffB'].forEach((id) => enhanceSelect($('#' + id)));
@@ -3118,4 +3382,9 @@ function route() {
   await loadHistory();
   window.addEventListener('hashchange', route);
   route();
+  const hasAnyData = (side.data?.runs?.length || 0) > 0 || (side.data?.suites?.length || 0) > 0;
+  if (!config.skipOnboarding && !store.get('ui.onboardingDone', false)) {
+    if (hasAnyData) store.set('ui.onboardingDone', true);
+    else openOnboarding(0);
+  }
 })();

@@ -247,9 +247,10 @@ function applyTitleBarTheme(resolved) {
 }
 
 function initialTheme() {
-  const stored = srv?.store?.getSetting('ui.theme', 'system');
-  if (stored === 'light' || stored === 'dark') return stored;
-  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  const stored = srv?.store?.getSetting('ui.theme', 'dark');
+  if (stored === 'light') return 'light';
+  if (stored === 'system') return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  return 'dark';
 }
 
 function createMainWindow(appOrigin) {

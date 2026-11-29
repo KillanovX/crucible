@@ -1676,6 +1676,10 @@ function createServer(options = {}) {
         const settings = store.patchSettings(body);
         return send(res, 200, { ok: true, settings });
       }
+      if (p === '/api/providers/recheck' && req.method === 'POST') {
+        await probeProviderAvailability({ startup: false });
+        return send(res, 200, { availability, diagnostics: diagnostics() });
+      }
       if (p === '/api/config' && req.method === 'GET') {
         if (availability.antigravity && Date.now() - agyModelsAt > 60000) refreshAgyModels();
         refreshRemotePricing().catch(() => {});
@@ -1685,6 +1689,7 @@ function createServer(options = {}) {
           quota: latestQuota, providerStats, providerSummary: localProviderSummary(),
           rules: fs.readFileSync(path.join(resourcesDir, 'rules.default.md'), 'utf8'), previewOrigin,
           settings: store.getAllSettings(), isDesktop, buildInfo,
+          skipOnboarding: /^(1|true|yes)$/i.test(String(process.env.CRUCIBLE_SKIP_ONBOARDING || '').trim()),
         });
       }
       if (p === '/api/storage' && req.method === 'GET') {
@@ -2045,6 +2050,23 @@ function createServer(options = {}) {
     for (const c of all) killTree(c, true);
   }
 
+  function probeProviderAvailability({ startup = false } = {}) {
+    const entries = Object.entries(loadProviders());
+    return Promise.all(entries.map(([key, p]) => new Promise((resolve) => {
+      execFile(IS_WIN ? 'where' : 'which', [p.command], { shell: IS_WIN, windowsHide: true }, (err) => {
+        availability[key] = !err;
+        if (!err && key === 'opencode') refreshOpenCodeCache();
+        if (!err && key === 'antigravity') {
+          if (startup && startupQuotaEnabled()) refreshAgyQuota({ startup: true });
+          refreshAgyModels();
+        }
+        if (!err && key === 'codex' && startup && startupQuotaEnabled()) refreshCodexQuota({ startup: true });
+        if (!err && key === 'claude' && startup) startupClaudeQuota();
+        resolve();
+      });
+    })));
+  }
+
   function start() {
     return new Promise((resolve, reject) => {
       server.once('error', (e) => {
@@ -2080,15 +2102,7 @@ function createServer(options = {}) {
         recoverAfterRestart();
         loadPrompts();
 
-        for (const [key, p] of Object.entries(loadProviders())) {
-          execFile(IS_WIN ? 'where' : 'which', [p.command], { shell: IS_WIN }, (err) => {
-            availability[key] = !err;
-            if (!err && key === 'opencode') refreshOpenCodeCache();
-            if (!err && key === 'antigravity') { if (startupQuotaEnabled()) refreshAgyQuota({ startup: true }); refreshAgyModels(); }
-            if (!err && key === 'codex' && startupQuotaEnabled()) refreshCodexQuota({ startup: true });
-            if (!err && key === 'claude') startupClaudeQuota();
-          });
-        }
+        probeProviderAvailability({ startup: true });
 
         refreshRemotePricing().catch(() => {});
         startQuotaPolling();
