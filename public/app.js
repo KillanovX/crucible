@@ -904,12 +904,12 @@ function drawSidebar() {
       const running = r.instances.some((i) => i.status === 'running' || i.status === 'queued');
       const key = sideKey('run', r.id), name = runName(r, 5);
       return { key, at: r.createdAt, running, html: itemHtml(key, name, `<a href="#/run/${r.id}" data-id="${r.id}" draggable="true" title="${esc(r.prompt.slice(0, 200))}"><div class="h-prompt">${esc(name)}</div>
-        <div class="h-meta">${running ? `<span class="st run metallic-status" data-metallic="status">${esc(spinVerbFor(r.id))}</span>` : `${fmtDateTime(r.createdAt)} · ${r.instances.length} instâncias`}</div></a>`) };
+        <div class="h-meta">${running ? `<span class="st run metallic-text" data-metallic="text">${esc(spinVerbFor(r.id))}</span>` : `${fmtDateTime(r.createdAt)} · ${r.instances.length} instâncias`}</div></a>`) };
     }),
     ...suites.map((s) => {
       const key = sideKey('suite', s.id);
       return { key, at: s.createdAt, running: !!s.running, html: itemHtml(key, s.name, `<a href="#/suite/${s.id}" data-suite="${s.id}" draggable="true"><div class="h-prompt">${esc(s.name)}</div>
-        <div class="h-meta">${s.running ? `<span class="st run metallic-status" data-metallic="status">${esc(spinVerbFor('suite:' + s.id))}</span> · ` : ''}Suíte · ${s.finished} de ${s.count} prompts</div></a>`) };
+        <div class="h-meta">${s.running ? `<span class="st run metallic-text" data-metallic="text">${esc(spinVerbFor('suite:' + s.id))}</span> · ` : ''}Suíte · ${s.finished} de ${s.count} prompts</div></a>`) };
     }),
   ].sort((a, b) => b.at.localeCompare(a.at));
   const placed = new Set();
