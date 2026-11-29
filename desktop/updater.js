@@ -33,6 +33,17 @@ function createUpdater({
     return { ...state };
   };
 
+  function cleanErrorMessage(err) {
+    const raw = String(err?.message || err || '').trim();
+    if (!raw) return 'Erro ao verificar atualizações.';
+    if (/\b404\b/.test(raw) && /releases/i.test(raw)) {
+      return 'Nenhuma release publicada encontrada ainda (verifique se o repositório está público e com uma release ativa).';
+    }
+    const noHeaders = raw.split(/\s+Headers:\s*\{/i)[0].trim();
+    const firstLine = noHeaders.split(/\r?\n/)[0].trim();
+    return firstLine.slice(0, 220) || 'Erro ao verificar atualizações.';
+  }
+
   function ensureUpdater() {
     if (updater) return updater;
     if (!isPackaged) return null;
@@ -89,7 +100,7 @@ function createUpdater({
       emit({
         status: 'error',
         progress: null,
-        message: err?.message || 'Erro ao verificar atualizações.',
+        message: cleanErrorMessage(err),
       });
     });
     return u;
@@ -108,7 +119,7 @@ function createUpdater({
     try {
       await u.checkForUpdates();
     } catch (e) {
-      emit({ status: 'error', message: e?.message || 'Falha ao buscar atualizações.' });
+      emit({ status: 'error', message: cleanErrorMessage(e) });
     }
     return { ...state };
   }

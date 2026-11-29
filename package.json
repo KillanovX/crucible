@@ -49,7 +49,8 @@
       {
         "provider": "github",
         "owner": "KillanovX",
-        "repo": "crucible"
+        "repo": "crucible",
+        "releaseType": "release"
       }
     ],
     "win": {

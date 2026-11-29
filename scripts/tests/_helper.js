@@ -52,7 +52,12 @@ async function startServer(app, env = {}) {
   let from = 4399, last = '';
   for (let attempt = 0; attempt < 6; attempt++) {
     state.port = await freePort(from);
-    const child = spawn(process.execPath, [path.join(app, 'server.js')], { cwd: app, env: { ...process.env, CRUCIBLE_STARTUP_QUOTA: '0', CRUCIBLE_SKIP_ONBOARDING: '1', PORT: String(state.port), ...env } });
+    const mergedEnv = { ...process.env, CRUCIBLE_STARTUP_QUOTA: '0', CRUCIBLE_SKIP_ONBOARDING: '1', PORT: String(state.port), ...env };
+    const envPathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
+    if (envPathKey) {
+      for (const k of Object.keys(mergedEnv)) if (k.toUpperCase() === 'PATH' && k !== envPathKey) delete mergedEnv[k];
+    }
+    const child = spawn(process.execPath, [path.join(app, 'server.js')], { cwd: app, env: mergedEnv });
     const s = { child, out: '', exited: null };
     child.stdout.on('data', (c) => (s.out += c)); child.stderr.on('data', (c) => (s.out += c));
     child.on('exit', (code) => (s.exited = code));
@@ -103,7 +108,12 @@ function addFakeProvider(app, extra = {}) {
 function addFakeQuotaClis(app) {
   const IS_WIN = process.platform === 'win32';
   const fake = path.join(__dirname, '_fake-quota-cli.js');
-  const shimDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-shims-'));
+  const normDir = (p) => {
+    try { return (fs.realpathSync.native || fs.realpathSync)(p).toLowerCase(); }
+    catch { return path.resolve(p).toLowerCase(); }
+  };
+  const rawShim = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-shims-'));
+  const shimDir = (() => { try { return (fs.realpathSync.native || fs.realpathSync)(rawShim); } catch { return rawShim; } })();
   const callLog = path.join(shimDir, 'calls.log');
   for (const tool of ['claude', 'agy', 'codex']) {
     if (IS_WIN) fs.writeFileSync(path.join(shimDir, `${tool}.cmd`), `@echo off\r\n"${process.execPath}" "${fake}" ${tool} %*\r\n`);
@@ -115,20 +125,27 @@ function addFakeQuotaClis(app) {
   const env = (extra = {}) => {
     const e = { ...process.env };
     const key = Object.keys(e).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
-    const cur = e[key] || '';
+    const pathVals = Object.entries(e).filter(([k]) => k.toUpperCase() === 'PATH').map(([, v]) => v).filter(Boolean);
+    const cur = pathVals.join(path.delimiter);
     for (const k of Object.keys(e)) if (k.toUpperCase() === 'PATH') delete e[k];
     e[key] = shimDir + path.delimiter + cur;
     return { ...e, CRUCIBLE_STARTUP_QUOTA: '1', FAKE_QUOTA_LOG: callLog, ...extra };
   };
+  const diag = [];
   const resolves = (tool) => {
     try {
       const out = require('child_process').execFileSync(IS_WIN ? 'where' : 'which', [tool], { env: env(), shell: IS_WIN, encoding: 'utf8', windowsHide: true });
       const first = out.split(/\r?\n/).find(Boolean) || '';
-      return path.resolve(path.dirname(first)).toLowerCase() === path.resolve(shimDir).toLowerCase();
-    } catch { return false; }
+      const ok = !!first && normDir(path.dirname(first)) === normDir(shimDir);
+      if (!ok) diag.push(`${tool}: got=${first} want=${shimDir}`);
+      return ok;
+    } catch (err) {
+      diag.push(`${tool}: err=${err.message?.split('\n')[0] || err.code}`);
+      return false;
+    }
   };
   const lines = () => { try { return fs.readFileSync(callLog, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
-  return { shimDir, callLog, env, safe: ['claude', 'agy', 'codex'].every(resolves), lines, calls: (what) => lines().filter((l) => l === what).length };
+  return { shimDir, callLog, env, safe: ['claude', 'agy', 'codex'].every(resolves), safeDetail: diag.join('; '), lines, calls: (what) => lines().filter((l) => l === what).length };
 }
 const api = async (method, p, body) => {
   const r = await request(method, p, { headers: { 'content-type': 'application/json', origin: origin() }, body: body ? JSON.stringify(body) : undefined });

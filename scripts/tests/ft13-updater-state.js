@@ -69,9 +69,11 @@ class MockAutoUpdater extends EventEmitter {
   await sleep(80);
   t.ok('notifyRunsIdle dispara onBeforeInstall e quitAndInstall quando fica ocioso', beforeInstallCalled === 1 && mock.installCalls === 1, `before=${beforeInstallCalled} install=${mock.installCalls}`);
 
-  // 5. Tratamento de erro não quebra estado
+  // 5. Tratamento de erro não quebra estado e sanitiza dump 404/headers
   mock.emit('error', new Error('sem rede'));
   t.ok('evento de erro transita para status error preservando mensagem', up.getState().status === 'error' && up.getState().message === 'sem rede');
+  mock.emit('error', new Error('404 "method: GET url: https://github.com/KillanovX/crucible/releases.atom" Headers: { "set-cookie": ["secret"] }'));
+  t.ok('erro 404 de releases é sanitizado sem expor headers/cookies', up.getState().status === 'error' && !/set-cookie|Headers:/i.test(up.getState().message), up.getState().message);
 
   up.stop();
   t.end();

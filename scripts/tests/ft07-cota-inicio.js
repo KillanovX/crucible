@@ -21,8 +21,8 @@ const claudeEntry = (atMs, resetsAtSec) => ({ provider: 'claude', at: new Date(a
 (async () => {
   const t = checker('FT-07: cota no início do servidor, botão Atualizar e sonda do fim do benchmark');
   const app = makeCopy();
-  const { shimDir, callLog, env, safe } = addFakeQuotaClis(app);
-  t.ok('claude, agy e codex resolvem para os CLIs falsos (nenhum CLI real será chamado)', safe);
+  const { shimDir, callLog, env, safe, safeDetail } = addFakeQuotaClis(app);
+  t.ok('claude, agy e codex resolvem para os CLIs falsos (nenhum CLI real será chamado)', safe, safeDetail);
   if (!safe) { await cleanup(app); await cleanup(shimDir); return t.end(); }
 
   let s;
