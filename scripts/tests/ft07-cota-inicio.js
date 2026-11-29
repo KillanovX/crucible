@@ -3,11 +3,19 @@
 // CLIs falsos (scripts/tests/_fake-quota-cli.js) colocados na frente do PATH (addFakeQuotaClis). Antes de subir o servidor o
 // teste confere com `where`/`which` que os três nomes resolvem para os falsos; se não resolverem, para sem subir nada.
 const { addFakeQuotaClis, api, waitFor, request, origin, sleep, cleanup, makeCopy, startServer, stopServer, checker, fs, path } = require('./_helper');
+const { openDb } = require('../../lib/db');
+const { createStore } = require('../../lib/store');
 
 const readLines = (f) => { try { return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
-const quotaLog = (app) => readLines(path.join(app, 'data', 'quota-log.jsonl')).map((l) => JSON.parse(l));
+const quotaLog = (app) => {
+  const db = openDb(path.join(app, 'data', 'crucible.db'));
+  try { return createStore({ db }).listQuotaLog(1000); } finally { db.close(); }
+};
 const calls = (logFile, what) => readLines(logFile).filter((l) => l === what).length;
-const appendQuota = (app, entry) => { fs.mkdirSync(path.join(app, 'data'), { recursive: true }); fs.appendFileSync(path.join(app, 'data', 'quota-log.jsonl'), JSON.stringify(entry) + '\n'); };
+const appendQuota = (app, entry) => {
+  const db = openDb(path.join(app, 'data', 'crucible.db'));
+  try { createStore({ db }).appendQuota(entry.provider, entry); } finally { db.close(); }
+};
 const claudeEntry = (atMs, resetsAtSec) => ({ provider: 'claude', at: new Date(atMs).toISOString(), status: 'allowed', windows: { five_hour: { utilization: 0.5, resetsAt: resetsAtSec, status: 'allowed' } } });
 
 (async () => {

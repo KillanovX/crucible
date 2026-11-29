@@ -2,6 +2,8 @@
 // e a API recusa Sec-Fetch-Site cross-site/same-site (um <img> de qualquer site não envia Origin em GET).
 // A ação "open" não é exercitada aqui porque abriria o Explorer; ela passa pela mesma checagem de método.
 const { cleanup, makeCopy, request, origin, startServer, stopServer, makeRun, checker, state, fs, path } = require('./_helper');
+const { openDb } = require('../../lib/db');
+const { createStore } = require('../../lib/store');
 (async () => {
   const t = checker('CR-02 R1: ações só por POST e Sec-Fetch-Site');
   const app = makeCopy();
@@ -14,7 +16,10 @@ const { cleanup, makeCopy, request, origin, startServer, stopServer, makeRun, ch
   prov.fake = { label: 'Fake', command: process.execPath, shell: false, promptVia: 'stdin', args: [path.join(app, 'fake-cli.js')], models: [], efforts: [] };
   fs.writeFileSync(pf, JSON.stringify(prov));
   const s = await startServer(app);
-  const score = () => JSON.parse(fs.readFileSync(path.join(app, 'runs', 'run-a', 'run.json'), 'utf8')).instances[0].score;
+  const score = () => {
+    const db = openDb(path.join(app, 'data', 'crucible.db'));
+    try { return createStore({ db }).getRun('run-a')?.instances?.[0]?.score; } finally { db.close(); }
+  };
   try {
     let r = await request('GET', '/api/runs/run-a/i1/rerun');
     await new Promise((x) => setTimeout(x, 400));

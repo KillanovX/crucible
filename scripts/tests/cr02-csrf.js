@@ -1,10 +1,15 @@
 // CR-02: CSRF e DNS rebinding. Uso: node scripts/tests/cr02-csrf.js   (MM_SRC=<cópia da main> para o "antes")
 const { cleanup, state, origin, makeCopy, request, startServer, stopServer, makeRun, checker, fs, path } = require('./_helper');
+const { openDb } = require('../../lib/db');
+const { createStore } = require('../../lib/store');
 (async () => {
   const t = checker('CR-02 CSRF / DNS rebinding');
   const app = makeCopy(); makeRun(app, 'fake-run');
   const s = await startServer(app);
-  const name = () => JSON.parse(fs.readFileSync(path.join(app, 'runs', 'fake-run', 'run.json'), 'utf8')).name;
+  const name = () => {
+    const db = openDb(path.join(app, 'data', 'crucible.db'));
+    try { return createStore({ db }).getRun('fake-run')?.name; } finally { db.close(); }
+  };
   const J = { 'Content-Type': 'application/json' };
   try {
     let r = await request('POST', '/api/runs/fake-run/rename', { headers: { 'Content-Type': 'text/plain', Origin: 'http://evil.example' }, body: '{"name":"csrf1"}' });

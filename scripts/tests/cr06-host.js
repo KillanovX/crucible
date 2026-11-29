@@ -9,7 +9,8 @@ const [app, port, pidFile] = process.argv.slice(2);
 process.env.PORT = port;
 process.env.CRUCIBLE_STARTUP_QUOTA = '0'; // nenhuma leitura de cota no início (chamaria os CLIs reais)
 process.chdir(app);
-require(path.join(app, 'server.js'));
+const mod = require(path.join(app, 'server.js'));
+if (typeof mod?.createServer === 'function') mod.createServer({ handleSignals: true }).start();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function post(p, body) {
   return new Promise((resolve) => {

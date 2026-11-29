@@ -1,7 +1,7 @@
 // CR-04 (revisão R1): com a porta ocupada, o 2º servidor deve sair com código != 0 e NÃO pode mexer nos run.json
 // do servidor que já roda (marcar "interrupted" só depois do listen bem-sucedido).
 const { spawn } = require('child_process');
-const { cleanup, makeCopy, sleep, startServer, stopServer, makeRun, checker, state, fs, path } = require('./_helper');
+const { cleanup, makeCopy, sleep, startServer, stopServer, makeRun, api, checker, state, fs, path } = require('./_helper');
 (async () => {
   const t = checker('CR-04 R1: porta ocupada');
   const app = makeCopy();
@@ -23,7 +23,7 @@ const { cleanup, makeCopy, sleep, startServer, stopServer, makeRun, checker, sta
     // No início normal (porta livre) a marcação continua acontecendo: reinício com benchmark "running" vira interrupted.
     await stopServer(a);
     const c = await startServer(app);
-    const st = JSON.parse(fs.readFileSync(file, 'utf8')).instances[0].status;
+    const st = (await api('GET', '/api/runs/run-live')).data?.instances?.[0]?.status;
     t.ok('com a porta livre, a marcação "interrupted" continua funcionando no início', st === 'interrupted', `status ${st}`);
     await stopServer(c);
   } finally { await stopServer(a); await cleanup(app); }

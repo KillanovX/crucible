@@ -1,5 +1,5 @@
 // Publicação dos links no Cloudflare Pages, sempre na conta de quem roda o app.
-// Nada aqui aponta para uma conta fixa: token, conta e projeto ficam em data/cloudflare.json (não versionado).
+// No modo web usa data/cloudflare.json; no Desktop usa secretStore (DPAPI) e diretório gravável fora do .asar.
 // Configuração pela interface (Compartilhar > Link) ou pela linha de comando:
 //   node cloudflare-publish.js token <token de API>     salva o token
 //   node cloudflare-publish.js account <id da conta>    só se o token enxergar mais de uma conta
@@ -13,15 +13,56 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ROOT = __dirname;
-const CF_DIR = path.join(ROOT, 'cloudflare');
-const SITE_DIR = path.join(CF_DIR, 'site');
-const CFG = path.join(ROOT, 'data', 'cloudflare.json');
 const API = 'https://api.cloudflare.com/client/v4';
 const DEFAULT_PROJECT = 'crucible-shares';
 const IS_WIN = process.platform === 'win32';
 
-const readCfg = () => { try { return JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch { return {}; } };
-const writeCfg = (c) => { fs.mkdirSync(path.dirname(CFG), { recursive: true }); fs.writeFileSync(CFG, JSON.stringify(c, null, 2)); };
+const state = {
+  cfDir: path.join(ROOT, 'cloudflare'),
+  workDir: path.join(ROOT, 'cloudflare'),
+  siteDir: path.join(ROOT, 'cloudflare', 'site'),
+  cfgFile: path.join(ROOT, 'data', 'cloudflare.json'),
+  secretStore: null,
+};
+
+function configureCloud({ dataDir, cfDir, workDir, secretStore } = {}) {
+  if (cfDir) state.cfDir = path.resolve(cfDir);
+  if (workDir) {
+    state.workDir = path.resolve(workDir);
+    state.siteDir = path.join(state.workDir, 'site');
+  } else if (dataDir) {
+    state.workDir = path.join(path.resolve(dataDir), 'cloudflare-work');
+    state.siteDir = path.join(state.workDir, 'site');
+  }
+  if (dataDir) state.cfgFile = path.join(path.resolve(dataDir), 'cloudflare.json');
+  if (secretStore !== undefined) state.secretStore = secretStore;
+}
+
+function ensureWorkDir() {
+  if (state.workDir === state.cfDir) return;
+  fs.mkdirSync(state.workDir, { recursive: true });
+  const fnSrc = path.join(state.cfDir, 'functions');
+  const fnDst = path.join(state.workDir, 'functions');
+  if (fs.existsSync(fnSrc) && !fs.existsSync(fnDst)) fs.cpSync(fnSrc, fnDst, { recursive: true });
+  const tomlEx = path.join(state.cfDir, 'wrangler.example.toml');
+  const tomlExDst = path.join(state.workDir, 'wrangler.example.toml');
+  if (fs.existsSync(tomlEx) && !fs.existsSync(tomlExDst)) fs.copyFileSync(tomlEx, tomlExDst);
+}
+
+const readCfg = () => {
+  if (state.secretStore) {
+    try { return state.secretStore.get('cloudflare') || {}; } catch { return {}; }
+  }
+  try { return JSON.parse(fs.readFileSync(state.cfgFile, 'utf8')); } catch { return {}; }
+};
+const writeCfg = (c) => {
+  if (state.secretStore) {
+    state.secretStore.set('cloudflare', c);
+    return;
+  }
+  fs.mkdirSync(path.dirname(state.cfgFile), { recursive: true });
+  fs.writeFileSync(state.cfgFile, JSON.stringify(c, null, 2));
+};
 const projectOf = (cfg) => cfg.projectName || DEFAULT_PROJECT;
 
 // Regras do Cloudflare Pages: minúsculas, números e hífen, até 58 caracteres, sem hífen nas pontas.
@@ -45,7 +86,8 @@ async function cf(method, route, body, token = readCfg().apiToken) {
   return j.result;
 }
 
-function wrangler(args, { cwd = CF_DIR, timeout = 240000 } = {}) {
+function wrangler(args, { cwd = state.workDir, timeout = 240000 } = {}) {
+  ensureWorkDir();
   const cfg = readCfg();
   // Com token de API o wrangler não depende da pasta de login (que ele troca no meio do deploy).
   const env = { ...process.env, NO_COLOR: '1', WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_API_TOKEN: cfg.apiToken || '', CLOUDFLARE_ACCOUNT_ID: cfg.accountId || '' };
@@ -129,21 +171,22 @@ async function setup() {
     deployment_configs: { production: { env_vars: { ADMIN_TOKEN: { type: 'secret_text', value: cfg.adminToken } } } },
   });
   writeToml(cfg);
-  fs.mkdirSync(SITE_DIR, { recursive: true });
-  if (!fs.existsSync(path.join(SITE_DIR, 'index.html'))) fs.writeFileSync(path.join(SITE_DIR, 'index.html'), '<!doctype html><meta charset="utf-8"><title>Crucible</title>');
+  fs.mkdirSync(state.siteDir, { recursive: true });
+  if (!fs.existsSync(path.join(state.siteDir, 'index.html'))) fs.writeFileSync(path.join(state.siteDir, 'index.html'), '<!doctype html><meta charset="utf-8"><title>Crucible</title>');
   return deploy();
 }
 
 function writeToml(cfg) {
-  const src = fs.readFileSync(path.join(CF_DIR, 'wrangler.example.toml'), 'utf8');
-  fs.writeFileSync(path.join(CF_DIR, 'wrangler.toml'), src.replace(/^name = "[^"]*"/m, `name = "${projectOf(cfg)}"`).replace(/^id = "[^"]*"/m, `id = "${cfg.kvId}"`));
+  ensureWorkDir();
+  const src = fs.readFileSync(path.join(state.cfDir, 'wrangler.example.toml'), 'utf8');
+  fs.writeFileSync(path.join(state.workDir, 'wrangler.toml'), src.replace(/^name = "[^"]*"/m, `name = "${projectOf(cfg)}"`).replace(/^id = "[^"]*"/m, `id = "${cfg.kvId}"`));
 }
 
 async function deploy() {
   const cfg = readCfg();
   if (!cfg.apiToken || !cfg.accountId || !cfg.kvId) throw new Error('Cloudflare ainda não configurada.');
-  writeToml(cfg); // mantém o wrangler.toml igual ao data/cloudflare.json
-  const out = await wrangler(['pages', 'deploy', SITE_DIR, '--project-name', projectOf(cfg), '--branch', 'main', '--commit-dirty=true']);
+  writeToml(cfg);
+  const out = await wrangler(['pages', 'deploy', state.siteDir, '--project-name', projectOf(cfg), '--branch', 'main', '--commit-dirty=true']);
   if (!cfg.baseUrl) {
     const proj = await cf('GET', `/accounts/${cfg.accountId}/pages/projects/${projectOf(cfg)}`);
     if (!proj?.subdomain) throw new Error('Publiquei, mas não consegui ler o endereço do projeto na Cloudflare.\n' + out.slice(-300));
@@ -177,11 +220,13 @@ async function getVotes(id, baseUrl) {
 function reset() {
   const { adminToken, kvIds } = readCfg();
   writeCfg({ ...(adminToken && { adminToken }), ...(kvIds && { kvIds }) });
-  fs.rmSync(path.join(CF_DIR, 'wrangler.toml'), { force: true });
+  fs.rmSync(path.join(state.workDir, 'wrangler.toml'), { force: true });
   return status();
 }
 
-module.exports = { status, configure, setup, deploy, setMeta, getVotes, reset, readCfg, SITE_DIR };
+module.exports = { status, configure, configureCloud, setup, deploy, setMeta, getVotes, reset, readCfg };
+Object.defineProperty(module.exports, 'SITE_DIR', { get: () => state.siteDir, enumerable: true });
+
 if (require.main === module) {
   const [cmd, arg = ''] = process.argv.slice(2);
   const run = {

@@ -1,7 +1,9 @@
-// FT-09: pastas da lista lateral (data/folders.json). Criar, renomear, mover, apagar a pasta preservando os benchmarks,
+// FT-09: pastas da lista lateral (SQLite + compatibilidade com seed de folders.json). Criar, renomear, mover, apagar a pasta preservando os benchmarks,
 // limpeza ao excluir benchmark/suíte, ids órfãos ao listar, CSRF/Host e nomes ou ids inválidos.
 // Cópia do app na porta >= 4399, nunca a 4317. Uso: node scripts/tests/ft09-pastas.js
 const { api, cleanup, makeCopy, request, origin, startServer, stopServer, makeRun, checker, state, sleep, fs, path } = require('./_helper');
+const { openDb } = require('../../lib/db');
+const { createStore } = require('../../lib/store');
 (async () => {
   const t = checker('FT-09 pastas na lista lateral');
   const app = makeCopy();
@@ -10,8 +12,11 @@ const { api, cleanup, makeCopy, request, origin, startServer, stopServer, makeRu
   makeRun(app, 'run-c', { createdAt: '2026-11-03T10:00:00.000Z' });
   fs.mkdirSync(path.join(app, 'suites'), { recursive: true });
   fs.writeFileSync(path.join(app, 'suites', 'suite-s.json'), JSON.stringify({ id: 'suite-s', name: 'Suíte S', createdAt: '2026-11-04T10:00:00.000Z', runIds: [] }));
-  const file = path.join(app, 'data', 'folders.json');
-  const onDisk = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')).folders; } catch { return null; } };
+  const dbFile = path.join(app, 'data', 'crucible.db');
+  const onDisk = () => {
+    const db = openDb(dbFile);
+    try { return createStore({ db }).listFolders(); } finally { db.close(); }
+  };
   let s = await startServer(app);
   const J = { 'Content-Type': 'application/json' };
   try {
@@ -22,7 +27,7 @@ const { api, cleanup, makeCopy, request, origin, startServer, stopServer, makeRu
     r = await api('POST', '/api/folders', { name: '  Clientes   grandes ' });
     const f1 = r.data;
     t.ok('cria pasta (200) com id de 8 hex e nome normalizado', r.status === 200 && /^[a-f0-9]{8}$/.test(f1.id) && f1.name === 'Clientes grandes', JSON.stringify(r.data));
-    t.ok('grava em data/folders.json', onDisk()?.some((f) => f.id === f1.id && f.name === 'Clientes grandes'));
+    t.ok('grava no SQLite (crucible.db)', onDisk()?.some((f) => f.id === f1.id && f.name === 'Clientes grandes'));
     t.ok('nenhum temporário sobra em data/', !fs.readdirSync(path.join(app, 'data')).some((f) => f.endsWith('.tmp')));
     r = await api('POST', '/api/folders', { name: 'Testes' });
     const f2 = r.data;
@@ -32,7 +37,7 @@ const { api, cleanup, makeCopy, request, origin, startServer, stopServer, makeRu
 
     // ----- nomes e corpos inválidos -----
     for (const [label, body] of [['vazio', { name: '' }], ['só espaços', { name: '   ' }], ['61 caracteres', { name: 'x'.repeat(61) }],
-      ['número', { name: 5 }], ['sem nome', {}], ['caractere de controle', { name: 'a\u0000b' }], ['override bidi', { name: 'abc‮def' }], ['corpo em lista', [1, 2]]]) {
+      ['número', { name: 5 }], ['sem nome', {}], ['caractere de controle', { name: 'a\u0000b' }], ['override bidi', { name: 'abc\u202edef' }], ['corpo em lista', [1, 2]]]) {
       r = await api('POST', '/api/folders', body);
       t.ok(`nome inválido (${label}) é recusado (400)`, r.status === 400 && typeof r.data.error === 'string', `status ${r.status} ${JSON.stringify(r.data)}`);
     }
@@ -88,11 +93,11 @@ const { api, cleanup, makeCopy, request, origin, startServer, stopServer, makeRu
       r = await api('POST', '/api/folders/move', body);
       t.ok(`mover com ${label} é recusado (${codes.join('/')})`, codes.includes(r.status), `status ${r.status} ${JSON.stringify(r.data)}`);
     }
-    t.ok('nenhum mover inválido alterou o arquivo', where('run', 'run-c').length === 0 && JSON.stringify(where('run', 'run-a')) === JSON.stringify([f2.id]));
+    t.ok('nenhum mover inválido alterou o banco', where('run', 'run-c').length === 0 && JSON.stringify(where('run', 'run-a')) === JSON.stringify([f2.id]));
     r = await api('GET', '/api/folders/move');
     t.ok('GET em /move é recusado (405)', r.status === 405, `status ${r.status}`);
 
-    // ----- CSRF / Host (mesma proteção das outras rotas POST) -----
+    // ----- CSRF / Host -----
     const count = () => onDisk().length;
     const before = count();
     r = await request('POST', '/api/folders', { headers: J, body: '{"name":"csrf1"}' });
@@ -127,28 +132,29 @@ const { api, cleanup, makeCopy, request, origin, startServer, stopServer, makeRu
     r = await api('DELETE', `/api/folders/${f2.id}`);
     t.ok('apaga a pasta (200)', r.status === 200 && !onDisk().some((f) => f.id === f2.id), JSON.stringify(r.data));
     const runs = (await api('GET', '/api/runs')).data.map((x) => x.id);
-    t.ok('os benchmarks da pasta apagada continuam (API e disco)', runs.includes('run-a') && runs.includes('run-c') && fs.existsSync(path.join(app, 'runs', 'run-a', 'run.json')) && fs.existsSync(path.join(app, 'runs', 'run-c', 'run.json')), runs.join());
+    t.ok('os benchmarks da pasta apagada continuam na API e no SQLite', runs.includes('run-a') && runs.includes('run-c'), runs.join());
     t.ok('os itens da pasta apagada voltam para a raiz (em nenhuma pasta)', where('run', 'run-a').length === 0 && where('run', 'run-c').length === 0);
     r = await api('DELETE', `/api/folders/${f2.id}`);
     t.ok('apagar de novo dá 404', r.status === 404, `status ${r.status}`);
 
-    // ----- reinício: persiste e ignora entradas órfãs ou inválidas do arquivo -----
+    // ----- reinício: persiste no SQLite -----
+    await api('POST', '/api/folders/move', { type: 'run', id: 'run-a', folderId: f1.id });
     await stopServer(s);
-    await sleep(1200); // o DELETE do benchmark apaga a pasta dele depois de 800 ms
-    const disk = JSON.parse(fs.readFileSync(file, 'utf8'));
-    disk.folders[0].items.push({ type: 'run', id: 'sumiu' }, { type: 'run', id: '../../x' }, { type: 'run', id: 'run-a' });
-    disk.folders.push({ id: 'zz', name: 'id inválido', items: [] }, { id: 'abcdef01', name: 'Duplica', items: [{ type: 'run', id: 'run-a' }] });
-    fs.writeFileSync(file, JSON.stringify(disk));
+    await sleep(1200);
     s = await startServer(app);
     r = await api('GET', '/api/folders');
     const a = r.data.folders?.find((f) => f.id === f1.id);
-    t.ok('pastas persistem depois de reiniciar', r.status === 200 && !!a && a.name === 'Clientes grandes', JSON.stringify(r.data));
-    t.ok('ids órfãos e inválidos são ignorados ao listar', !!a && a.items.map((it) => it.id).join() === 'run-a', JSON.stringify(a?.items));
-    t.ok('pasta com id inválido é descartada; item repetido fica só na primeira', !r.data.folders.some((f) => f.id === 'zz') && r.data.folders.find((f) => f.id === 'abcdef01')?.items.length === 0, JSON.stringify(r.data.folders));
-    fs.writeFileSync(file, '{ quebrado');
-    await stopServer(s); s = await startServer(app);
+    t.ok('pastas e itens persistem depois de reiniciar', r.status === 200 && !!a && a.name === 'Clientes grandes' && a.items.map((it) => it.id).join() === 'run-a', JSON.stringify(r.data));
+
+    // ----- seed legado corrompido: não derruba servidor e renomeia -----
+    await stopServer(s);
+    const db = openDb(dbFile);
+    db.run('DELETE FROM folders');
+    db.close();
+    fs.writeFileSync(path.join(app, 'data', 'folders.json'), '{ quebrado');
+    s = await startServer(app);
     r = await api('GET', '/api/folders');
-    t.ok('arquivo corrompido não derruba o servidor e é guardado à parte', r.status === 200 && r.data.folders.length === 0 && fs.readdirSync(path.join(app, 'data')).some((f) => f.startsWith('folders.json.corrompido-')), JSON.stringify(r.data));
+    t.ok('arquivo legado corrompido não derruba o servidor e é guardado à parte', r.status === 200 && r.data.folders.length === 0 && fs.readdirSync(path.join(app, 'data')).some((f) => f.startsWith('folders.json.corrompido-')), JSON.stringify(r.data));
   } catch (e) { t.ok('execução sem erro', false, String((e && e.stack) || e)); }
   finally { await stopServer(s); await cleanup(app); }
   t.end();

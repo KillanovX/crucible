@@ -8,9 +8,41 @@ const api = async (url, opts = {}) => {
   if (!r.ok) throw Object.assign(new Error(data.error || data || r.statusText), { status: r.status, data });
   return data;
 };
+const settingsCache = {};
+let settingsHydrated = false;
+let pendingSettingsPatch = {};
+let settingsPatchTimer = null;
+function flushSettings() {
+  if (settingsPatchTimer) { clearTimeout(settingsPatchTimer); settingsPatchTimer = null; }
+  const body = pendingSettingsPatch;
+  if (!Object.keys(body).length) return;
+  pendingSettingsPatch = {};
+  fetch('/api/settings', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    keepalive: true,
+  }).catch(() => {});
+}
+window.addEventListener('pagehide', flushSettings);
+
 const store = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  hydrate(all) {
+    Object.assign(settingsCache, all || {});
+    settingsHydrated = true;
+  },
+  get(k, d) {
+    if (k in settingsCache) return settingsCache[k] == null ? d : settingsCache[k];
+    try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; }
+  },
+  set(k, v) {
+    settingsCache[k] = v;
+    try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {}
+    if (settingsHydrated) {
+      pendingSettingsPatch[k] = v;
+      if (!settingsPatchTimer) settingsPatchTimer = setTimeout(flushSettings, 120);
+    }
+  },
 };
 const { enhanceSelect, enhanceCombobox } = window.MMUI;
 
@@ -2103,6 +2135,15 @@ function connectEvents() {
       if (currentRun?.id === msg.runId) { currentRun.quota = msg.quota; if (msg.agyQuota !== undefined) currentRun.agyQuota = msg.agyQuota; currentRun.probe = msg.probe; renderCards(); }
     } else if (msg.type === 'quota') {
       config.quota[msg.provider] = msg.quota; renderQuotaBox();
+    } else if (msg.type === 'reload') {
+      api('/api/config').then((c) => {
+        config = { ...c, prompts: config.prompts };
+        config.quota ||= {};
+        store.hydrate(config.settings || {});
+        renderQuotaBox();
+        loadHistory();
+        route();
+      }).catch(() => {});
     } else if (msg.type === 'log') {
       (logTails[msg.instanceId] ||= []).push(msg.line);
       if (logTails[msg.instanceId].length > 8) logTails[msg.instanceId].shift();
@@ -2686,6 +2727,16 @@ function route() {
 
   config = await api('/api/config');
   config.quota ||= {};
+  store.hydrate(config.settings || {});
+  if (config.settings && 'ui.theme' in config.settings) {
+    const t = config.settings['ui.theme'] || null;
+    if ((MMUI.theme.stored() || null) !== t) MMUI.theme.set(t);
+  }
+  window.crucibleDesktop?.setTitleBarTheme?.(MMUI.theme.effective());
+  document.addEventListener('mm-theme', (e) => {
+    store.set('ui.theme', MMUI.theme.stored() || '');
+    window.crucibleDesktop?.setTitleBarTheme?.(e.detail);
+  });
   config.prompts = await api('/api/prompts');
   ['promptLib', 'permissions', 'schedule', 'runSort', 'hProvider', 'hPrompt', 'hCategory', 'hPeriod', 'hRankBy', 'hQualityAxis', 'previewView', 'diffA', 'diffB'].forEach((id) => enhanceSelect($('#' + id)));
   MMUI.enhanceSegmented($('#newViewSeg'));
