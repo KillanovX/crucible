@@ -42,6 +42,7 @@
       { "from": "pricing.json", "to": "pricing.json" },
       { "from": "rules.default.md", "to": "rules.default.md" },
       { "from": "share-viewer", "to": "share-viewer" },
+      { "from": "desktop/assets", "to": "desktop/assets" },
       { "from": "cloudflare", "to": "cloudflare", "filter": ["**/*", "!site/**", "!wrangler.toml", "!.wrangler/**"] }
     ],
     "publish": [
@@ -53,12 +54,16 @@
     ],
     "win": {
       "target": ["nsis"],
+      "icon": "desktop/assets/icon.ico",
       "verifyUpdateCodeSignature": false
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "desktop/assets/icon.ico",
+      "uninstallerIcon": "desktop/assets/icon.ico",
+      "shortcutName": "Crucible"
     }
   }
 }

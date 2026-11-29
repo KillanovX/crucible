@@ -57,7 +57,7 @@ jobs:
 
       # Exclui testes de navegador (Chrome) e os dois testes CR-01 pré-existentes de preview sandbox (commit 4c47771)
       - name: Run headless test suite
-        run: node scripts/tests/run-all.js ft01 ft02 ft04 ft07 ft09 ft11 ft12 ft13 cr02 cr03 cr04 cr05 cr06
+        run: node scripts/tests/run-all.js --sem-navegador ft cr02 cr03 cr04 cr05 cr06
 
       - name: Build and publish Windows NSIS installer
         env:

@@ -5,14 +5,20 @@ App local (Node, sem dependências) que roda o mesmo prompt em várias instânci
 resultados por link. Idioma da interface e da documentação: português do Brasil.
 
 ## Rodar
-- `node server.js` (ou `start.cmd`), abre em http://localhost:4317. Node 18+, sem `npm install`.
-- Sempre use caminho absoluto ao subir: `node C:\...\ModelMark\server.js`. O cwd do shell nem sempre é a raiz.
-- **Nunca reinicie o servidor com benchmark rodando**: as instâncias em andamento são interrompidas.
-  Confira antes em `GET /api/runs` (status `running`/`queued`).
+- **Desktop (Electron):** `npm run dev` (desenvolvimento) ou `npm run dist:win` (gera instalador NSIS em `dist/`).
+- **Web / CLI:** `npm run web` (ou `node server.js` / `start.cmd`), abre em `http://localhost:4317`. Node 22+ (`node:sqlite` nativo).
+- Sempre use caminho absoluto ao subir via CLI se fora do diretório: `node C:\...\crucible\server.js`.
+- **Nunca reinicie o servidor com benchmark rodando**: as instâncias em andamento são interrompidas e marcadas como `interrupted` no SQLite para retomada posterior. No Desktop, fechar a janela com execuções ativas minimiza para a bandeja (System Tray). Confira em `GET /api/runs`.
 
-## Estrutura
-- `server.js`: backend com estado (execução dos CLIs, fila, turnos, suítes, verificação, cota, compartilhamento, API).
-- `lib/`: partes sem estado. `parsers.js` (saída de cada CLI; contrato no topo), `timeline.js` (linha do tempo), `pricing.js`, `estimate.js` (custo e cota antes de rodar), `util.js`.
+## Estrutura e Persistência
+- `desktop/`: casca Electron (`main.js`, `preload.js` com `window.crucibleDesktop`, `path-env.js` com resolução de `PATH` fora do terminal no Windows, `secrets.js` com DPAPI `safeStorage`, `updater.js` com trava contra benchmarks ativos).
+- `server.js`: exporta `createServer(options)` (usado pelo Electron em porta efêmera `0` e pelo `node server.js` na `4317`).
+- `lib/db.js` e `lib/store.js`: camada SQLite (`node:sqlite`, WAL mode, migrações via `PRAGMA user_version`) para runs, instâncias, suítes, pastas, shares, histórico de cotas, cache de preços e preferências de UI (`app_settings`, substituindo `localStorage`).
+- `lib/migrate-legacy.js`: importador manual, somente leitura e idempotente de pastas legadas (`runs/`, `suites/`, `data/`).
+- **Diretório de dados:** no Desktop usa `%LOCALAPPDATA%\Crucible` por padrão (`bootstrap.json` guarda `dataDir` configurável e `windowBounds`; `CRUCIBLE_DATA_DIR` sobrescreve para testes isolados). No modo Web sem `CRUCIBLE_DATA_DIR` usa `<root>/data` e `runs/`/`shares/`.
+- **Armazenamento e limpeza:** `POST /api/runs/:id/purge-workspace` apaga `workspaces/<runId>` e `logs/<runId>` preservando métricas/custos/notas no SQLite; `GET /api/storage`, `POST /api/storage/backup` (`VACUUM INTO` / `.zip`), `POST /api/storage/restore` (valida integridade e cria `backups/pre-restore-*.db`) e `POST /api/storage/migrate-legacy` gerenciam os dados.
+- **Auto-update contínuo:** `.github/workflows/release-desktop.yml` gera nova release Windows NSIS (`0.2.<run_number>`) a cada push na `main` (repositório público, sem necessidade de PAT para `electron-updater`).
+- `lib/` (sem estado): `parsers.js` (saída de cada CLI; contrato no topo), `timeline.js` (linha do tempo), `pricing.js`, `estimate.js` (custo e cota antes de rodar), `util.js`.
 - `providers.json`: ferramentas, modelos, flags por modo, `continue` (como retomar a sessão nos turnos seguintes). OpenCode, Cursor e Aider são `experimental` (parsers não validados com o CLI real).
   Guia em `docs/providers.md`. `pricing.json`: preços por 1M tokens, com vigência por data.
 - `public/`: interface (`app.js`, `ui.js` com select/combobox próprios, `styles.css`, `index.html`, favicon/logo).
@@ -70,4 +76,4 @@ Para testar o fluxo sem gastar cota: `addFakeProvider(app)` acrescenta à cópia
 formato do Claude Code, com `--resume`; marcadores `DORMIR=<ms>` e `FALHAR` no prompt).
 
 ## Git
-Repositório privado `KillanovX/modelmark`, branch `main`. Commits terminam com a linha `Co-Authored-By` do sistema. Só commitar quando o usuário pedir.
+Repositório público `KillanovX/crucible`, branch `main`. Commits em nome de `KillanovX <flavio.adsv@gmail.com>`. Só commitar e fazer merge na `main` quando autorizado (todo commit na `main` dispara o build de release Windows NSIS).
