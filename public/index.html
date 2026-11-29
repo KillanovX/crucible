@@ -28,6 +28,13 @@
       <nav id="history" class="history" aria-label="Benchmarks"></nav>
     </div>
     <div class="side-foot">
+      <div class="update-banner hidden" id="updateBanner" role="status">
+        <div class="update-banner-text">
+          <span class="strong-text" id="updateBannerLabel">Nova versão pronta</span>
+          <span class="c3 t-caption" id="updateBannerSub"></span>
+        </div>
+        <button type="button" class="btn btn-primary side-update-btn" id="updateBannerBtn">Atualizar</button>
+      </div>
       <div class="quota" id="quotaBox"></div>
     </div>
   </aside>
@@ -373,6 +380,23 @@
             </div>
           </div>
           <p class="t-small" id="storageResult" role="status"></p>
+        </div>
+      </section>
+      <section class="panel settings-panel hidden" id="updatesPanel" aria-labelledby="updatesTitle">
+        <div class="panel-head"><h2 id="updatesTitle">Atualizações</h2><span class="t-caption c3 num" id="updateVersionBadge"></span></div>
+        <div class="stack form-narrow">
+          <label class="pref-row">
+            <span><span class="strong-text">Verificar atualizações automaticamente</span><br><span class="c3 t-small">Busca novas versões do aplicativo ao abrir e periodicamente em segundo plano.</span></span>
+            <input type="checkbox" role="switch" class="switch" id="prefAutoUpdate" checked>
+          </label>
+          <p class="t-small c3" id="updateStatusText">Carregando estado…</p>
+          <div class="update-progress hidden" id="updateProgressBar" aria-hidden="true"><i id="updateProgressFill"></i></div>
+          <p class="t-caption c3" id="updateBuildMeta"></p>
+          <div class="row storage-actions">
+            <button type="button" class="btn btn-secondary" id="updateCheckBtn">Verificar agora</button>
+            <button type="button" class="btn btn-primary hidden" id="updateInstallBtn">Reiniciar e atualizar</button>
+            <button type="button" class="btn btn-text hidden" id="updateCancelDeferBtn">Cancelar instalação automática</button>
+          </div>
         </div>
       </section>
       <section class="panel settings-panel" aria-labelledby="cfTitle">

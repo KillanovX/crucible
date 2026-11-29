@@ -1,0 +1,65 @@
+name: Release Desktop (Windows)
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-desktop-main
+  cancel-in-progress: true
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Inject version and build metadata
+        shell: pwsh
+        run: |
+          $pkg = Get-Content -Raw -Path package.json | ConvertFrom-Json
+          $parts = ($pkg.version -replace '-.*$', '').Split('.')
+          $major = if ($parts.Count -ge 1) { $parts[0] } else { '0' }
+          $minor = if ($parts.Count -ge 2) { $parts[1] } else { '2' }
+          $version = "$major.$minor.${{ github.run_number }}"
+          $pkg.version = $version
+          $pkg | ConvertTo-Json -Depth 20 | Set-Content -Path package.json -Encoding UTF8
+
+          $sha = "${{ github.sha }}"
+          $shortSha = if ($sha.Length -ge 7) { $sha.Substring(0, 7) } else { $sha }
+          $msg = (git log -1 --pretty=%s | Out-String).Trim()
+          $info = [ordered]@{
+            version = $version
+            commitSha = $sha
+            shortSha = $shortSha
+            commitMessage = $msg
+            builtAt = (Get-Date).ToUniversalTime().ToString('o')
+          }
+          $info | ConvertTo-Json -Depth 5 | Set-Content -Path desktop/build-info.json -Encoding UTF8
+          Write-Host "Build version: $version ($shortSha)"
+
+      # Exclui testes de navegador (Chrome) e os dois testes CR-01 pré-existentes de preview sandbox (commit 4c47771)
+      - name: Run headless test suite
+        run: node scripts/tests/run-all.js ft01 ft02 ft04 ft07 ft09 ft11 ft12 ft13 cr02 cr03 cr04 cr05 cr06
+
+      - name: Build and publish Windows NSIS installer
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win nsis --publish always

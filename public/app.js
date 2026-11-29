@@ -2332,6 +2332,7 @@ async function showSettings() {
   renderPerfPrefs();
   renderPricingSyncStatus();
   loadStorageInfo();
+  renderUpdatesCard();
   cfEditing = false; $('#cfResult').textContent = ''; $('#cfToken').value = ''; $('#cfAccountField').classList.add('hidden');
   try { cloud = await api('/api/cloud/status'); } catch { cloud = { configured: false }; }
   $('#cfProject').value = cloud.projectName || 'crucible-shares';
@@ -2502,6 +2503,123 @@ $('#storageMigrateGo')?.addEventListener('click', async () => {
     b.disabled = false; b.textContent = 'Importar agora';
   }
 });
+let currentUpdateState = { status: 'idle' };
+
+function renderUpdateState(st) {
+  currentUpdateState = st || { status: 'idle' };
+  const isDesk = !!window.crucibleDesktop?.isDesktop;
+  const panel = $('#updatesPanel');
+  const banner = $('#updateBanner');
+  if (!isDesk) {
+    panel?.classList.add('hidden');
+    banner?.classList.add('hidden');
+    return;
+  }
+  panel?.classList.remove('hidden');
+
+  const bi = config?.buildInfo;
+  if ($('#updateVersionBadge')) {
+    const ver = bi?.version ? `v${bi.version}` : 'desktop';
+    const sha = bi?.shortSha ? ` · ${bi.shortSha}` : '';
+    $('#updateVersionBadge').textContent = `${ver}${sha}`;
+  }
+  if ($('#updateBuildMeta')) {
+    $('#updateBuildMeta').textContent = bi?.builtAt
+      ? `Compilado em ${fmtDateTime(bi.builtAt)}${bi.commitMessage ? ` — ${bi.commitMessage}` : ''}`
+      : '';
+  }
+  if ($('#prefAutoUpdate')) {
+    $('#prefAutoUpdate').checked = store.get('desktop.updates.autoCheck', true) !== false;
+  }
+
+  const s = currentUpdateState;
+  const statusEl = $('#updateStatusText');
+  if (statusEl) {
+    let text = s.message || '';
+    if (!text) {
+      if (s.status === 'idle') text = 'Pronto para verificar atualizações.';
+      else if (s.status === 'checking') text = 'Verificando atualizações…';
+      else if (s.status === 'up-to-date') text = 'Você já está na versão mais recente.';
+      else if (s.status === 'available') text = `Nova versão ${s.version || ''} disponível.`.trim();
+      else if (s.status === 'downloading') text = `Baixando atualização (${s.progress ?? 0}%)…`;
+      else if (s.status === 'downloaded') text = `Versão ${s.version || ''} baixada e pronta para instalar.`.trim();
+      else if (s.status === 'dev') text = 'Modo desenvolvimento: verificações reais acontecem apenas na versão instalada.';
+    }
+    if (s.installOnIdle && s.status === 'downloaded') {
+      text = `Versão ${s.version || ''} aguardando o término dos benchmarks em andamento para reiniciar e instalar.`.trim();
+    }
+    statusEl.textContent = text;
+    statusEl.classList.toggle('text-danger', s.status === 'error');
+  }
+
+  const prog = $('#updateProgressBar');
+  const fill = $('#updateProgressFill');
+  const showProg = s.status === 'downloading' || (s.status === 'available' && s.progress != null);
+  prog?.classList.toggle('hidden', !showProg);
+  if (fill) fill.style.width = `${Math.max(0, Math.min(100, Number(s.progress) || 0))}%`;
+
+  const chkBtn = $('#updateCheckBtn');
+  if (chkBtn) chkBtn.disabled = s.status === 'checking' || s.status === 'downloading';
+
+  const ready = s.status === 'downloaded';
+  const instBtn = $('#updateInstallBtn');
+  const cancelDeferBtn = $('#updateCancelDeferBtn');
+  instBtn?.classList.toggle('hidden', !ready);
+  if (instBtn) instBtn.textContent = s.installOnIdle ? 'Tentar reiniciar agora' : 'Reiniciar e atualizar';
+  cancelDeferBtn?.classList.toggle('hidden', !(ready && s.installOnIdle));
+
+  if (banner) {
+    banner.classList.toggle('hidden', !ready);
+    if (ready) {
+      $('#updateBannerLabel').textContent = s.installOnIdle ? 'Atualização agendada' : `Versão ${s.version || ''} pronta`;
+      $('#updateBannerSub').textContent = s.installOnIdle ? 'Instala ao terminar' : 'Clique para atualizar';
+      $('#updateBannerBtn').textContent = s.installOnIdle ? 'Aguardando' : 'Atualizar';
+      $('#updateBannerBtn').disabled = !!s.installOnIdle;
+    }
+  }
+}
+
+async function renderUpdatesCard() {
+  if (!window.crucibleDesktop?.isDesktop) return;
+  try {
+    const st = await window.crucibleDesktop.updates.getState();
+    renderUpdateState(st);
+  } catch {}
+}
+
+async function triggerUpdateInstall() {
+  if (!window.crucibleDesktop?.updates) return;
+  const res = await window.crucibleDesktop.updates.installNow();
+  if (res?.deferred) {
+    toast('Há benchmark rodando: a atualização será instalada automaticamente quando terminar');
+  } else if (res && res.ok === false && res.error) {
+    toast(res.error, 'error');
+  }
+  await renderUpdatesCard();
+}
+
+$('#prefAutoUpdate')?.addEventListener('change', (e) => {
+  store.set('desktop.updates.autoCheck', e.target.checked);
+  toast('Preferência salva');
+});
+$('#updateCheckBtn')?.addEventListener('click', async () => {
+  const b = $('#updateCheckBtn');
+  b.disabled = true;
+  try {
+    const st = await window.crucibleDesktop?.updates?.checkNow();
+    renderUpdateState(st);
+  } finally {
+    b.disabled = false;
+  }
+});
+$('#updateInstallBtn')?.addEventListener('click', triggerUpdateInstall);
+$('#updateBannerBtn')?.addEventListener('click', triggerUpdateInstall);
+$('#updateCancelDeferBtn')?.addEventListener('click', async () => {
+  const st = await window.crucibleDesktop?.updates?.setInstallOnIdle(false);
+  renderUpdateState(st);
+  toast('Instalação automática cancelada');
+});
+
 $('#cfChange').onclick = () => { cfEditing = true; $('#cfResult').textContent = ''; renderSettings(); $('#cfToken').focus(); };
 $('#cfCancel').onclick = () => { cfEditing = false; $('#cfResult').textContent = ''; $('#cfAccountField').classList.add('hidden'); renderSettings(); };
 $('#cfDisconnect').onclick = async () => {
@@ -2993,6 +3111,10 @@ function route() {
   new MutationObserver(scheduleEstimate).observe($('#instances'), { childList: true });
   $('#shareList').addEventListener('click', (e) => { const b = e.target.closest('[data-votes]'); if (b) showVotes(b); });
   connectEvents();
+  if (window.crucibleDesktop?.updates) {
+    window.crucibleDesktop.updates.onState(renderUpdateState);
+    renderUpdatesCard();
+  }
   await loadHistory();
   window.addEventListener('hashchange', route);
   route();
