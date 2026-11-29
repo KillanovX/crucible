@@ -269,6 +269,60 @@
   cursor: not-allowed;
 }
 
+/* ---------- Variante compacta: status rodando na sidebar ---------- */
+.metallic-btn--status {
+  vertical-align: middle;
+  margin-top: 2px;
+}
+
+.metallic-btn--status .metallic-rim {
+  box-shadow:
+    0px 0px 0px 1px rgba(0, 0, 0, 0.28),
+    0px 6px 10px -2px rgba(0, 0, 0, 0.14),
+    0px 2px 4px 0px rgba(0, 0, 0, 0.16);
+}
+
+:root[data-theme="dark"] .metallic-btn--status .metallic-rim {
+  box-shadow:
+    0px 0px 0px 1px rgba(255, 255, 255, 0.18),
+    0px 6px 12px -3px rgba(0, 0, 0, 0.55),
+    0px 1px 3px 0px rgba(0, 0, 0, 0.45);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .metallic-btn--status .metallic-rim {
+    box-shadow:
+      0px 0px 0px 1px rgba(255, 255, 255, 0.18),
+      0px 6px 12px -3px rgba(0, 0, 0, 0.55),
+      0px 1px 3px 0px rgba(0, 0, 0, 0.45);
+  }
+}
+
+.metallic-btn--status .metallic-face-layer {
+  padding: 1.75px;
+}
+
+.metallic-status.is-metallic-status {
+  position: relative;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: transparent;
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  text-shadow: 0px 1px 2px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+  animation: none;
+  transform-style: preserve-3d;
+  transform: translate3d(0, 0, 4px) scale(1);
+}
+
 /* ---------- Prefers reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
   .metallic-rim-layer,

@@ -700,8 +700,9 @@ void main() {
     };
 
     const hadMetallicClass = el.classList.contains('btn-metallic');
+    const isStatus = (options.variant || el.getAttribute('data-metallic')) === 'status';
     const wrap = document.createElement('span');
-    wrap.className = 'metallic-btn';
+    wrap.className = isStatus ? 'metallic-btn metallic-btn--status' : 'metallic-btn';
 
     const stage = document.createElement('span');
     stage.className = 'metallic-stage';
@@ -725,25 +726,31 @@ void main() {
     face.className = 'metallic-face';
     faceLayer.appendChild(face);
 
-    const rippleLayer = document.createElement('span');
-    rippleLayer.className = 'metallic-ripple-layer';
-    rippleLayer.setAttribute('aria-hidden', 'true');
+    const rippleLayer = isStatus ? null : document.createElement('span');
+    if (rippleLayer) {
+      rippleLayer.className = 'metallic-ripple-layer';
+      rippleLayer.setAttribute('aria-hidden', 'true');
+    }
 
     parent.insertBefore(wrap, el);
     stage.appendChild(rimLayer);
     stage.appendChild(faceLayer);
-    stage.appendChild(rippleLayer);
+    if (rippleLayer) stage.appendChild(rippleLayer);
     stage.appendChild(el);
     wrap.appendChild(stage);
 
-    el.classList.add('btn-metallic', 'is-metallic');
+    if (isStatus) {
+      el.classList.add('is-metallic', 'is-metallic-status');
+    } else {
+      el.classList.add('btn-metallic', 'is-metallic');
+    }
 
     let isHovered = false;
     let isPressed = false;
     let clickBoostTimer = null;
     let reducedMotion = prefersReducedMotion();
 
-    const isDisabled = () => !!el.disabled || el.getAttribute('aria-disabled') === 'true';
+    const isDisabled = () => !isStatus && (!!el.disabled || el.getAttribute('aria-disabled') === 'true');
 
     const mount = new MetallicShaderMount(
       canvasHost,
@@ -772,7 +779,7 @@ void main() {
         mount.setSpeed(reducedMotion ? 0 : (isHovered ? cfg.hoverSpeed : cfg.idleSpeed));
       }
     };
-    syncDisabled();
+    if (!isStatus) syncDisabled();
 
     const onEnter = () => {
       if (isDisabled()) return;
@@ -825,16 +832,19 @@ void main() {
       }
     };
 
-    el.addEventListener('pointerenter', onEnter);
-    el.addEventListener('pointerleave', onLeave);
-    el.addEventListener('pointerdown', onDown);
-    el.addEventListener('pointerup', onUp);
-    el.addEventListener('pointercancel', onUp);
-    el.addEventListener('blur', onUp);
-    el.addEventListener('click', onClick);
+    let mo = null;
+    if (!isStatus) {
+      el.addEventListener('pointerenter', onEnter);
+      el.addEventListener('pointerleave', onLeave);
+      el.addEventListener('pointerdown', onDown);
+      el.addEventListener('pointerup', onUp);
+      el.addEventListener('pointercancel', onUp);
+      el.addEventListener('blur', onUp);
+      el.addEventListener('click', onClick);
 
-    const mo = new MutationObserver(syncDisabled);
-    mo.observe(el, { attributes: true, attributeFilter: ['disabled', 'aria-disabled'] });
+      mo = new MutationObserver(syncDisabled);
+      mo.observe(el, { attributes: true, attributeFilter: ['disabled', 'aria-disabled'] });
+    }
 
     let mql = null;
     const onMotionChange = () => {
@@ -858,17 +868,19 @@ void main() {
       setUniforms(u) { mount.setUniforms(u); },
       dispose() {
         clearTimeout(clickBoostTimer);
-        mo.disconnect();
+        if (mo) mo.disconnect();
         if (mql && typeof mql.removeEventListener === 'function') {
           mql.removeEventListener('change', onMotionChange);
         }
-        el.removeEventListener('pointerenter', onEnter);
-        el.removeEventListener('pointerleave', onLeave);
-        el.removeEventListener('pointerdown', onDown);
-        el.removeEventListener('pointerup', onUp);
-        el.removeEventListener('pointercancel', onUp);
-        el.removeEventListener('blur', onUp);
-        el.removeEventListener('click', onClick);
+        if (!isStatus) {
+          el.removeEventListener('pointerenter', onEnter);
+          el.removeEventListener('pointerleave', onLeave);
+          el.removeEventListener('pointerdown', onDown);
+          el.removeEventListener('pointerup', onUp);
+          el.removeEventListener('pointercancel', onUp);
+          el.removeEventListener('blur', onUp);
+          el.removeEventListener('click', onClick);
+        }
         mount.dispose();
         delete el._metallic;
       },
@@ -879,7 +891,7 @@ void main() {
         api.dispose();
         if (wrap.parentNode) wrap.parentNode.insertBefore(el, wrap);
         wrap.remove();
-        el.classList.remove('is-metallic');
+        el.classList.remove('is-metallic', 'is-metallic-status');
         if (!hadMetallicClass) el.classList.remove('btn-metallic');
       },
     };
@@ -898,7 +910,15 @@ void main() {
     return list;
   }
 
-  window.CrucibleMetallic = { enhance, enhanceAll, parseColor };
+  function disposeAll(root = document) {
+    if (!root) return;
+    const nodes = root.querySelectorAll('[data-metallic]');
+    for (const el of nodes) {
+      if (el._metallic) el._metallic.dispose();
+    }
+  }
+
+  window.CrucibleMetallic = { enhance, enhanceAll, disposeAll, parseColor };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => enhanceAll(document), { once: true });

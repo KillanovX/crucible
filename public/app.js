@@ -818,6 +818,52 @@ function syncParallelField() {
 }
 
 // ---------------- LISTA LATERAL ----------------
+// 20 spinning verbs exibidos aleatoriamente a cada benchmark rodando na sidebar (sem repetir até esgotar o baralho).
+const SPINNING_VERBS = [
+  'Forjando…', 'Fundindo…', 'Templando…', 'Destilando…', 'Calibrando…',
+  'Lapidando…', 'Aquecendo…', 'Refinando…', 'Afiando…', 'Moldando…',
+  'Sinterizando…', 'Catalisando…', 'Cristalizando…', 'Alquimizando…', 'Peneirando…',
+  'Aferindo…', 'Ponderando…', 'Sintetizando…', 'Decantando…', 'Incubando…',
+];
+const _spinVerbState = (() => {
+  try {
+    return {
+      map: JSON.parse(sessionStorage.getItem('mm.spinVerbs') || '{}'),
+      deck: JSON.parse(sessionStorage.getItem('mm.spinDeck') || '[]'),
+      last: sessionStorage.getItem('mm.spinLast') || '',
+    };
+  } catch {
+    return { map: {}, deck: [], last: '' };
+  }
+})();
+function spinVerbFor(id) {
+  if (_spinVerbState.map[id]) return _spinVerbState.map[id];
+  if (!_spinVerbState.deck.length) {
+    const next = [...SPINNING_VERBS];
+    for (let i = next.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [next[i], next[j]] = [next[j], next[i]];
+    }
+    if (next.length > 1 && next[next.length - 1] === _spinVerbState.last) {
+      [next[0], next[next.length - 1]] = [next[next.length - 1], next[0]];
+    }
+    _spinVerbState.deck = next;
+  }
+  const verb = _spinVerbState.deck.pop();
+  _spinVerbState.last = verb;
+  _spinVerbState.map[id] = verb;
+  const keys = Object.keys(_spinVerbState.map);
+  if (keys.length > 200) {
+    for (const k of keys.slice(0, keys.length - 200)) delete _spinVerbState.map[k];
+  }
+  try {
+    sessionStorage.setItem('mm.spinVerbs', JSON.stringify(_spinVerbState.map));
+    sessionStorage.setItem('mm.spinDeck', JSON.stringify(_spinVerbState.deck));
+    sessionStorage.setItem('mm.spinLast', _spinVerbState.last);
+  } catch { /* ignore storage errors */ }
+  return verb;
+}
+
 // Benchmarks avulsos e suítes, do mais recente para o mais antigo. Os benchmarks de uma suíte ficam dentro da página da suíte.
 // Pastas (data/folders.json, no servidor) vêm primeiro e mantêm a mesma ordem por dentro; depois os itens soltos.
 // Recolhida/expandida fica no store, por pasta. Mover: arrastar e soltar, ou o botão "Mover" do item (também no clique direito / Shift+F10).
@@ -858,12 +904,12 @@ function drawSidebar() {
       const running = r.instances.some((i) => i.status === 'running' || i.status === 'queued');
       const key = sideKey('run', r.id), name = runName(r, 5);
       return { key, at: r.createdAt, running, html: itemHtml(key, name, `<a href="#/run/${r.id}" data-id="${r.id}" draggable="true" title="${esc(r.prompt.slice(0, 200))}"><div class="h-prompt">${esc(name)}</div>
-        <div class="h-meta">${running ? '<span class="st run">Rodando</span>' : `${fmtDateTime(r.createdAt)} · ${r.instances.length} instâncias`}</div></a>`) };
+        <div class="h-meta">${running ? `<span class="st run metallic-status" data-metallic="status">${esc(spinVerbFor(r.id))}</span>` : `${fmtDateTime(r.createdAt)} · ${r.instances.length} instâncias`}</div></a>`) };
     }),
     ...suites.map((s) => {
       const key = sideKey('suite', s.id);
       return { key, at: s.createdAt, running: !!s.running, html: itemHtml(key, s.name, `<a href="#/suite/${s.id}" data-suite="${s.id}" draggable="true"><div class="h-prompt">${esc(s.name)}</div>
-        <div class="h-meta">${s.running ? '<span class="st run">Rodando</span> · ' : ''}Suíte · ${s.finished} de ${s.count} prompts</div></a>`) };
+        <div class="h-meta">${s.running ? `<span class="st run metallic-status" data-metallic="status">${esc(spinVerbFor('suite:' + s.id))}</span> · ` : ''}Suíte · ${s.finished} de ${s.count} prompts</div></a>`) };
     }),
   ].sort((a, b) => b.at.localeCompare(a.at));
   const placed = new Set();
@@ -885,7 +931,10 @@ function drawSidebar() {
   }).join('');
   const loose = items.filter((x) => !placed.has(x.key));
   const rootDrop = canMove ? '<div class="h-rootdrop" aria-hidden="true">Solte aqui para tirar da pasta</div>' : '';
-  $('#history').innerHTML = (folderHtml + rootDrop + loose.map((x) => x.html).join('')) || '<span class="hint" style="padding: 0 var(--s2)">Nenhum benchmark ainda.</span>';
+  const historyEl = $('#history');
+  window.CrucibleMetallic?.disposeAll(historyEl);
+  historyEl.innerHTML = (folderHtml + rootDrop + loose.map((x) => x.html).join('')) || '<span class="hint" style="padding: 0 var(--s2)">Nenhum benchmark ainda.</span>';
+  window.CrucibleMetallic?.enhanceAll(historyEl);
   markHistory();
 }
 function markHistory() {
