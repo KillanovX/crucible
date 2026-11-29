@@ -257,8 +257,8 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .menu [role="menuitem"].is-danger { color: var(--danger); }
 .menu [role="menuitem"].is-danger.is-active, .menu [role="menuitem"].is-danger:hover { color: var(--danger); }
 
-.side-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: 4px 2px 0; }
-.quota { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; flex: 1; }
+.side-foot { margin-top: auto; display: flex; flex-direction: column; align-items: stretch; gap: var(--s2); padding: 4px 2px 0; }
+.quota { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; width: 100%; }
 /* Os anéis ficam numa linha; sem espaço ao lado, o "Atualizar" desce para a linha de baixo em vez de quebrar os anéis. */
 .side-foot:has(.quota-refresh:not([hidden])) { flex-wrap: wrap; row-gap: var(--s1); }
 .side-foot:has(.quota-refresh:not([hidden])) .quota { flex: 1 1 auto; }
@@ -1090,13 +1090,13 @@ html.is-desktop .modal, html.is-desktop .dialog-backdrop { top: 36px; }
 .update-progress { width: 100%; height: 6px; border-radius: var(--r-pill); background: var(--field); overflow: hidden; }
 .update-progress > i { display: block; height: 100%; width: 0%; background: var(--text); transition: width 180ms ease; }
 .update-banner {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--s2);
-  padding: 10px 12px; margin-bottom: var(--s2); border-radius: var(--r-md);
+  display: flex; flex-direction: column; align-items: stretch; gap: var(--s2);
+  width: 100%; padding: 10px 12px; border-radius: var(--r-md);
   background: var(--field); border: 1px solid var(--border);
 }
-.update-banner-text { display: flex; flex-direction: column; min-width: 0; font-size: var(--caption-size); line-height: var(--caption-lh); }
-.update-banner-text .strong-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-update-btn { height: 28px; padding: 0 10px; font-size: var(--caption-size); flex-shrink: 0; }
+.update-banner-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; font-size: var(--caption-size); line-height: var(--caption-lh); }
+.update-banner-text .strong-text, .update-banner-text .c3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-update-btn { width: 100%; height: 30px; padding: 0 12px; font-size: var(--caption-size); }
 
 /* ---------- onboarding + ChromeArcs ---------- */
 body.ob-open .sidebar, body.ob-open main { visibility: hidden; pointer-events: none; }
