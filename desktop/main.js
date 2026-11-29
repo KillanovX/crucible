@@ -1,0 +1,534 @@
+// Processo principal do Crucible Desktop (Electron).
+const fs = require('fs');
+const path = require('path');
+const {
+  app,
+  BrowserWindow,
+  Tray,
+  Menu,
+  Notification,
+  dialog,
+  ipcMain,
+  shell,
+  screen,
+  nativeTheme,
+  nativeImage,
+} = require('electron');
+
+const { enrichWindowsPath } = require('./path-env');
+const { createSecretStore } = require('./secrets');
+const { createServer } = require('../server');
+const { integrityCheck } = require('../lib/db');
+
+let createUpdater = null;
+try { ({ createUpdater } = require('./updater')); } catch {}
+
+app.setName('Crucible');
+if (process.platform === 'win32') app.setAppUserModelId('com.killanovx.crucible');
+
+const IS_SMOKE = !!process.env.CRUCIBLE_DESKTOP_SMOKE_OUT;
+if (!IS_SMOKE && !app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
+enrichWindowsPath();
+
+const bootstrapDir = app.getPath('userData');
+const bootstrapFile = path.join(bootstrapDir, 'bootstrap.json');
+const customDataDirEnv = process.env.CRUCIBLE_DATA_DIR ? path.resolve(process.env.CRUCIBLE_DATA_DIR) : null;
+
+function readBootstrap() {
+  if (customDataDirEnv) return { dataDir: customDataDirEnv };
+  try {
+    const raw = JSON.parse(fs.readFileSync(bootstrapFile, 'utf8'));
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeBootstrap(patch) {
+  if (customDataDirEnv) return; // testes E2E isolados nunca gravam no bootstrap real do usuário
+  const cur = readBootstrap();
+  const next = { ...cur, ...patch };
+  fs.mkdirSync(bootstrapDir, { recursive: true });
+  const tmp = `${bootstrapFile}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
+  fs.renameSync(tmp, bootstrapFile);
+}
+
+function loadBuildInfo(rootDir, resourcesDir) {
+  const candidates = [
+    path.join(resourcesDir, 'desktop', 'build-info.json'),
+    path.join(rootDir, 'desktop', 'build-info.json'),
+  ];
+  for (const f of candidates) {
+    try {
+      if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
+    } catch {}
+  }
+  return { version: app.getVersion(), commitSha: null, shortSha: app.isPackaged ? 'release' : 'dev', builtAt: null };
+}
+
+function validBounds(b) {
+  if (!b || !Number.isFinite(b.width) || !Number.isFinite(b.height)) return null;
+  const w = Math.max(1024, Math.round(b.width));
+  const h = Math.max(680, Math.round(b.height));
+  if (Number.isFinite(b.x) && Number.isFinite(b.y)) {
+    const displays = screen.getAllDisplays();
+    const visible = displays.some((d) => {
+      const a = d.workArea;
+      return b.x < a.x + a.width - 80 && b.x + w > a.x + 80 && b.y < a.y + a.height - 60 && b.y + h > a.y + 40;
+    });
+    if (visible) return { x: Math.round(b.x), y: Math.round(b.y), width: w, height: h, maximized: !!b.maximized };
+  }
+  return { width: w, height: h, maximized: !!b.maximized };
+}
+
+const TITLEBAR_THEMES = {
+  light: { color: '#F3F3F5', symbolColor: '#111111' },
+  dark: { color: '#09090B', symbolColor: '#EDEDED' },
+};
+
+let mainWindow = null;
+let tray = null;
+let srv = null;
+let updater = null;
+let isQuitting = false;
+let activeCount = 0;
+let notifiedBgHide = false;
+let dataDir = customDataDirEnv || readBootstrap().dataDir || bootstrapDir;
+
+const rootDir = app.getAppPath();
+const resourcesDir = app.isPackaged ? process.resourcesPath : rootDir;
+const buildInfo = loadBuildInfo(rootDir, resourcesDir);
+
+function resolveAppIcon() {
+  const candidates = [
+    path.join(resourcesDir, 'desktop', 'assets', 'icon.ico'),
+    path.join(rootDir, 'desktop', 'assets', 'icon.ico'),
+    path.join(rootDir, 'public', 'apple-touch-icon.png'),
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) {
+      const img = nativeImage.createFromPath(c);
+      if (!img.isEmpty()) return img;
+    }
+  }
+  return undefined;
+}
+
+function resolveTrayIcon() {
+  const candidates = [
+    path.join(resourcesDir, 'desktop', 'assets', 'tray.ico'),
+    path.join(rootDir, 'desktop', 'assets', 'tray.ico'),
+    path.join(rootDir, 'public', 'apple-touch-icon.png'),
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) {
+      const img = nativeImage.createFromPath(c);
+      if (!img.isEmpty()) return img.resize({ width: 16, height: 16 });
+    }
+  }
+  return nativeImage.createEmpty();
+}
+
+function showWindow(hash = null) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (hash) {
+    mainWindow.webContents.executeJavaScript(`location.hash = ${JSON.stringify(hash)};`).catch(() => {});
+  }
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
+  const statusLabel = activeCount > 0
+    ? `${activeCount} execução${activeCount > 1 ? 'ões' : ''} ativa${activeCount > 1 ? 's' : ''}`
+    : 'Ocioso';
+  const menu = Menu.buildFromTemplate([
+    { label: 'Abrir Crucible', click: () => showWindow() },
+    { label: statusLabel, enabled: false },
+    { type: 'separator' },
+    {
+      label: 'Verificar atualizações',
+      click: () => {
+        showWindow('#/settings');
+        updater?.checkNow?.();
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Sair',
+      click: async () => {
+        if (srv?.hasActiveRuns()) {
+          showWindow();
+          const res = await dialog.showMessageBox(mainWindow, {
+            type: 'warning',
+            buttons: ['Continuar rodando', 'Cancelar e sair'],
+            defaultId: 0,
+            cancelId: 0,
+            title: 'Benchmarks em andamento',
+            message: 'Há benchmarks em execução no momento.',
+            detail: 'Se você sair agora, os processos ativos serão interrompidos e marcados para retomada posterior.',
+          });
+          if (res.response !== 1) return;
+        }
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]);
+  tray.setContextMenu(menu);
+  tray.setToolTip(activeCount > 0 ? `Crucible — ${statusLabel}` : 'Crucible');
+}
+
+function handleServerEvent(evt) {
+  if (!evt || typeof evt !== 'object') return;
+  if (evt.type === 'active_changed') {
+    activeCount = Number(evt.count) || 0;
+    updateTrayMenu();
+    if (activeCount === 0 && !srv?.hasActiveRuns()) updater?.notifyRunsIdle?.();
+    return;
+  }
+  if (evt.type === 'run_finished' && evt.run) {
+    if (Notification.isSupported() && (!mainWindow || !mainWindow.isVisible() || !mainWindow.isFocused())) {
+      const done = (evt.run.instances || []).filter((i) => i.status === 'done').length;
+      const total = (evt.run.instances || []).length;
+      const n = new Notification({
+        title: 'Benchmark concluído',
+        body: `${evt.run.name || evt.run.promptRef?.title || 'Execução'} (${done}/${total} concluídas)`,
+        icon: resolveAppIcon(),
+      });
+      n.on('click', () => showWindow(`#/run/${encodeURIComponent(evt.run.id)}`));
+      n.show();
+    }
+  }
+  if (evt.type === 'suite_finished' && evt.suite) {
+    if (Notification.isSupported() && (!mainWindow || !mainWindow.isVisible() || !mainWindow.isFocused())) {
+      const n = new Notification({
+        title: 'Suíte concluída',
+        body: evt.suite.name || 'Todos os prompts da suíte terminaram.',
+        icon: resolveAppIcon(),
+      });
+      n.on('click', () => showWindow(`#/suite/${encodeURIComponent(evt.suite.id)}`));
+      n.show();
+    }
+  }
+}
+
+async function startBackend(targetDataDir) {
+  dataDir = path.resolve(targetDataDir);
+  const secretStore = createSecretStore(dataDir);
+  const server = createServer({
+    rootDir,
+    resourcesDir,
+    dataDir,
+    port: 0,
+    previewPort: 0,
+    isDesktop: true,
+    secretStore,
+    buildInfo,
+    onEvent: handleServerEvent,
+  });
+  await server.start();
+  return server;
+}
+
+function applyTitleBarTheme(resolved) {
+  if (!mainWindow || mainWindow.isDestroyed() || typeof mainWindow.setTitleBarOverlay !== 'function') return;
+  const t = resolved === 'light' ? TITLEBAR_THEMES.light : TITLEBAR_THEMES.dark;
+  try {
+    mainWindow.setTitleBarOverlay({ ...t, height: 36 });
+  } catch {}
+}
+
+function initialTheme() {
+  const stored = srv?.store?.getSetting('ui.theme', 'system');
+  if (stored === 'light' || stored === 'dark') return stored;
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+}
+
+function createMainWindow(appOrigin) {
+  const savedBounds = validBounds(readBootstrap().windowBounds);
+  const theme = initialTheme();
+  const win = new BrowserWindow({
+    width: savedBounds?.width || 1380,
+    height: savedBounds?.height || 860,
+    ...(savedBounds?.x !== undefined ? { x: savedBounds.x, y: savedBounds.y } : {}),
+    minWidth: 1024,
+    minHeight: 680,
+    show: false,
+    backgroundColor: theme === 'light' ? '#F3F3F5' : '#09090B',
+    icon: resolveAppIcon(),
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { ...(theme === 'light' ? TITLEBAR_THEMES.light : TITLEBAR_THEMES.dark), height: 36 },
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      sandbox: true,
+    },
+  });
+
+  if (savedBounds?.maximized) win.maximize();
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('http://') || url.startsWith('https://')) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith(appOrigin)) {
+      e.preventDefault();
+      if (url.startsWith('http://') || url.startsWith('https://')) shell.openExternal(url);
+    }
+  });
+
+  let saveTimer = null;
+  const saveBoundsSoon = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (win.isDestroyed()) return;
+      const maximized = win.isMaximized();
+      const b = maximized ? win.getNormalBounds() : win.getBounds();
+      writeBootstrap({ windowBounds: { ...b, maximized } });
+    }, 300);
+  };
+  win.on('resize', saveBoundsSoon);
+  win.on('move', saveBoundsSoon);
+
+  win.on('close', (e) => {
+    if (!isQuitting && srv?.hasActiveRuns()) {
+      e.preventDefault();
+      win.hide();
+      if (!notifiedBgHide && Notification.isSupported()) {
+        notifiedBgHide = true;
+        new Notification({
+          title: 'Crucible continua rodando',
+          body: 'Os benchmarks continuam em segundo plano na bandeja do sistema.',
+          icon: resolveAppIcon(),
+        }).show();
+      }
+      return;
+    }
+    if (!isQuitting) {
+      isQuitting = true;
+      app.quit();
+    }
+  });
+
+  win.once('ready-to-show', () => {
+    if (!IS_SMOKE) win.show();
+  });
+
+  win.loadURL(appOrigin);
+  return win;
+}
+
+function registerIpc() {
+  ipcMain.handle('desktop:get-info', () => ({
+    version: buildInfo.version || app.getVersion(),
+    buildInfo,
+    dataDir,
+    isPackaged: app.isPackaged,
+    port: srv?.getPort(),
+    previewPort: srv?.getPreviewPort(),
+  }));
+
+  ipcMain.handle('desktop:set-titlebar-theme', (_ev, resolved) => {
+    applyTitleBarTheme(resolved);
+    return true;
+  });
+
+  ipcMain.handle('desktop:open-data-dir', async () => {
+    fs.mkdirSync(dataDir, { recursive: true });
+    await shell.openPath(dataDir);
+    return { ok: true, dataDir };
+  });
+
+  ipcMain.handle('desktop:pick-folder', async (_ev, title) => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: title || 'Selecionar pasta',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (res.canceled || !res.filePaths?.[0]) return { cancelled: true };
+    return { cancelled: false, folderPath: res.filePaths[0] };
+  });
+
+  ipcMain.handle('desktop:pick-backup-file', async () => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Selecionar arquivo de backup do Crucible',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Backups do Crucible', extensions: ['db', 'zip'] },
+        { name: 'Todos os arquivos', extensions: ['*'] },
+      ],
+    });
+    if (res.canceled || !res.filePaths?.[0]) return { cancelled: true };
+    return { cancelled: false, filePath: res.filePaths[0] };
+  });
+
+  ipcMain.handle('desktop:save-backup-file', async (_ev, opts) => {
+    const inc = !!opts?.includeWorkspaces;
+    const stamp = new Date().toISOString().slice(0, 10);
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Salvar backup do Crucible',
+      defaultPath: path.join(app.getPath('documents') || dataDir, `crucible-backup-${stamp}.${inc ? 'zip' : 'db'}`),
+      filters: inc
+        ? [{ name: 'Pacote completo (.zip)', extensions: ['zip'] }]
+        : [{ name: 'Banco SQLite (.db)', extensions: ['db'] }],
+    });
+    if (res.canceled || !res.filePath) return { cancelled: true };
+    return { cancelled: false, filePath: res.filePath };
+  });
+
+  ipcMain.handle('desktop:change-data-dir', async () => {
+    if (srv?.hasActiveRuns()) {
+      return { error: 'Encerre os benchmarks em andamento antes de alterar a pasta de dados.' };
+    }
+    const pick = await dialog.showOpenDialog(mainWindow, {
+      title: 'Escolher nova pasta de dados do Crucible',
+      defaultPath: dataDir,
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (pick.canceled || !pick.filePaths?.[0]) return { cancelled: true };
+    const newDir = path.resolve(pick.filePaths[0]);
+    if (newDir === path.resolve(dataDir)) return { cancelled: true };
+
+    fs.mkdirSync(newDir, { recursive: true });
+    const newDbPath = path.join(newDir, 'crucible.db');
+    srv.db.backupTo(newDbPath);
+    const chk = integrityCheck(newDbPath);
+    if (!chk.ok) throw new Error(chk.error || 'Falha ao validar banco copiado.');
+
+    const copyIfExists = (name) => {
+      const src = path.join(dataDir, name);
+      const dst = path.join(newDir, name);
+      if (fs.existsSync(src)) fs.cpSync(src, dst, { recursive: true, force: true });
+    };
+    for (const sub of ['workspaces', 'logs', 'verify', 'shares', 'backups', 'skills', 'secrets.enc', 'cloudflare.json']) {
+      copyIfExists(sub);
+    }
+
+    writeBootstrap({ dataDir: newDir });
+    await srv.close();
+    srv = await startBackend(newDir);
+    const nextOrigin = `http://127.0.0.1:${srv.getPort()}`;
+    await mainWindow.loadURL(nextOrigin);
+    return { ok: true, dataDir: newDir };
+  });
+
+  ipcMain.handle('desktop:updates-get-state', () => updater?.getState?.() || { status: 'dev' });
+  ipcMain.handle('desktop:updates-check', () => updater?.checkNow?.() || { status: 'dev' });
+  ipcMain.handle('desktop:updates-download', () => updater?.download?.() || { ok: false });
+  ipcMain.handle('desktop:updates-install', () => updater?.installNow?.() || { ok: false });
+  ipcMain.handle('desktop:updates-install-on-idle', (_ev, v) => updater?.setInstallOnIdle?.(v) || { ok: false });
+}
+
+app.on('second-instance', () => {
+  showWindow();
+});
+
+app.whenReady().then(async () => {
+  try {
+    srv = await startBackend(dataDir);
+    const appOrigin = `http://127.0.0.1:${srv.getPort()}`;
+    registerIpc();
+    mainWindow = createMainWindow(appOrigin);
+
+    if (!IS_SMOKE) {
+      tray = new Tray(resolveTrayIcon());
+      tray.on('click', () => showWindow());
+      updateTrayMenu();
+    }
+
+    if (typeof createUpdater === 'function') {
+      updater = createUpdater({
+        isPackaged: app.isPackaged,
+        getSetting: (k, d) => srv?.store?.getSetting(k, d),
+        hasActiveRuns: () => !!srv?.hasActiveRuns(),
+        onStateChange: (st) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('desktop:update-state', st);
+          }
+        },
+        onBeforeInstall: async () => {
+          isQuitting = true;
+          await srv?.close();
+        },
+      });
+      if (!IS_SMOKE) updater.start();
+    }
+
+    if (IS_SMOKE) {
+      mainWindow.webContents.once('did-fail-load', (_e, code, desc) => {
+        try { fs.writeFileSync(process.env.CRUCIBLE_DESKTOP_SMOKE_OUT, JSON.stringify({ error: `load failed (${code}): ${desc}` })); } catch {}
+        isQuitting = true;
+        app.quit();
+      });
+      mainWindow.webContents.once('did-finish-load', async () => {
+        try {
+          await new Promise((r) => setTimeout(r, 700));
+          const check = await mainWindow.webContents.executeJavaScript(`(async () => {
+            const r = await fetch('/api/config');
+            const cfg = await r.json();
+            return {
+              status: r.status,
+              isDesktop: !!cfg.isDesktop,
+              hasDesktopClass: document.documentElement.classList.contains('is-desktop'),
+              hasBridge: !!window.crucibleDesktop?.isDesktop,
+              providers: Object.keys(cfg.providers || {}).length,
+              title: document.title,
+            };
+          })()`);
+          const report = {
+            ...check,
+            port: srv.getPort(),
+            previewPort: srv.getPreviewPort(),
+            dataDir,
+            dbExists: fs.existsSync(path.join(dataDir, 'crucible.db')),
+          };
+          fs.writeFileSync(process.env.CRUCIBLE_DESKTOP_SMOKE_OUT, JSON.stringify(report, null, 2));
+        } catch (err) {
+          fs.writeFileSync(process.env.CRUCIBLE_DESKTOP_SMOKE_OUT, JSON.stringify({ error: err.message }));
+        } finally {
+          isQuitting = true;
+          app.quit();
+        }
+      });
+    }
+  } catch (e) {
+    console.error('Falha ao iniciar Crucible Desktop:', e);
+    if (IS_SMOKE) {
+      try { fs.writeFileSync(process.env.CRUCIBLE_DESKTOP_SMOKE_OUT, JSON.stringify({ error: e.message })); } catch {}
+    } else {
+      dialog.showErrorBox('Erro ao iniciar o Crucible', e.message || String(e));
+    }
+    isQuitting = true;
+    app.quit();
+  }
+});
+
+let cleanedUp = false;
+app.on('before-quit', async (e) => {
+  if (cleanedUp) return;
+  e.preventDefault();
+  isQuitting = true;
+  cleanedUp = true;
+  try { await srv?.close(); } catch {}
+  try { tray?.destroy(); } catch {}
+  app.quit();
+});
+
+app.on('window-all-closed', () => {
+  // No Windows mantém o processo se estiver na bandeja com benchmark rodando; caso contrário encerra.
+  if (isQuitting || !srv?.hasActiveRuns()) {
+    isQuitting = true;
+    app.quit();
+  }
+});

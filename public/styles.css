@@ -1074,3 +1074,16 @@ input[type="radio"]:focus-visible { box-shadow: var(--ring); border-radius: 50%;
 .vote-line { font-size: var(--caption-size); line-height: var(--caption-lh); color: var(--text-secondary); }
 .text-success { color: var(--success); font-weight: 500; }
 td .st { font-family: var(--font-sans); }
+
+/* ---------- casca Electron desktop ---------- */
+.desktop-dragbar { display: none; }
+html.is-desktop .desktop-dragbar {
+  display: block; position: fixed; top: 0; left: 0; right: 0; height: 36px;
+  -webkit-app-region: drag; z-index: 150;
+}
+html.is-desktop body { padding-top: 36px; }
+html.is-desktop .sidebar { height: calc(100vh - 52px); }
+html.is-desktop .modal, html.is-desktop .dialog-backdrop { top: 36px; }
+@media (max-width: 900px) {
+  html.is-desktop .sidebar { height: auto; }
+}

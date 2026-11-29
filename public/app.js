@@ -2917,6 +2917,15 @@ function route() {
 }
 
 (async function init() {
+  if (window.crucibleDesktop?.isDesktop) {
+    document.documentElement.classList.add('is-desktop');
+    if (!$('.desktop-dragbar')) {
+      const bar = document.createElement('div');
+      bar.className = 'desktop-dragbar';
+      bar.setAttribute('aria-hidden', 'true');
+      document.body.prepend(bar);
+    }
+  }
   MMUI.enhanceSegmented($('#themeSeg'));
   renderThemeSeg(true);
   $$('#themeSeg button[data-theme-opt]').forEach((b) => b.onclick = () => {
@@ -2926,7 +2935,10 @@ function route() {
     toast('Tema atualizado');
   });
   document.addEventListener('mm-theme', () => renderThemeSeg());
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => renderThemeSeg());
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    renderThemeSeg();
+    window.crucibleDesktop?.setTitleBarTheme?.(MMUI.theme.effective());
+  });
 
   config = await api('/api/config');
   config.quota ||= {};
