@@ -39,6 +39,7 @@
   },
   "antigravity": {
     "label": "Antigravity (agy)",
+    "testedVersion": "1.5.19",
     "command": "agy",
     "shell": false,
     "promptVia": "arg",

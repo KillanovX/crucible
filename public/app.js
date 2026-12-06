@@ -61,15 +61,7 @@ const logTails = {};
 let openLog = null;
 
 // ---------------- FORMATAÇÃO ----------------
-const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-const fmtDate = (iso) => { const d = new Date(iso); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
-const fmtDateTime = (iso) => { const d = new Date(iso); return `${fmtDate(iso)}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-// Arredonda o total de segundos antes de separar minutos (senão 119,6 s vira "1m60s").
-const fmtDur = (ms) => { if (ms == null) return '—'; const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s`; };
-// Decimal com vírgula, como no DNA: 1,24M · $2,91
-const dec = (s) => String(s).replace('.', ',');
-const fmtTok = (n) => (n == null ? '—' : n >= 1e6 ? `${dec((n / 1e6).toFixed(2))}M` : n >= 1000 ? `${dec((n / 1000).toFixed(1))}k` : String(Math.round(n)));
-const fmtUsd = (v) => (v == null ? '—' : `$${dec(v < 0.01 ? v.toFixed(4) : v.toFixed(v < 1 ? 3 : 2))}`);
+const { MONTHS, dec, fmtDate, fmtDateTime, fmtDur, fmtElapsed, fmtClock, fmtTok, fmtUsd, pctN, pct, fromTo, fmtPctN, fmtScore, deltaPP, fmtReset, agoText, fmtBytes, codexWindowLabel } = window.MMFmt; // public/format.js
 const costOf = (i) => (i.costUsd != null ? { v: i.costUsd, exact: true } : i.costEstimate != null ? { v: i.costEstimate, exact: false } : null);
 function fmtCost(i) {
   const c = costOf(i);
@@ -81,18 +73,6 @@ function fmtCost(i) {
     (i.billing === 'subscription' ? '. Assinatura: equivalente em API, não cobrado' : '');
   return `<span title="${esc(title)}">${c.exact ? '' : '~'}${fmtUsd(c.v)}</span>`;
 }
-const pctN = (u) => (u == null ? '—' : String(Math.round(u * 100)));
-const pct = (u) => (u == null ? '—' : `${Math.round(u * 100)}%`);
-const fromTo = (a, b) => (a == null ? pct(b) : b == null ? pct(a) : `${pctN(a)} > ${pct(b)}`);
-const fmtReset = (ts) => {
-  if (!ts) return '';
-  const diff = new Date(ts * 1000) - Date.now();
-  if (diff <= 0) return 'Janela reiniciada';
-  const totalMin = Math.max(1, Math.round(diff / 60000));
-  const h = Math.floor(totalMin / 60), m = totalMin % 60;
-  return `Reinicia em ${h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${h}h${String(m).padStart(2, '0')}`}`;
-};
-const deltaPP = (a, b) => (a == null || b == null ? null : Math.round((b - a) * 100));
 const fmtDelta = (d, resetBetween) => (d == null ? '—' : resetBetween ? '<span title="A janela reiniciou no meio">reiniciou</span>' : `${d > 0 ? '+' : ''}${d} pp`);
 const statusHtml = (s) => `<span class="st ${STATUS_CLASS[s] ?? ''}">${STATUS_LABEL[s] || esc(s)}</span>`;
 function metricHtml(label, value, ctx, opts = {}) {
@@ -163,7 +143,7 @@ function renderThemeSeg(instant = false) {
 
 // ---------------- PREFERENCIAS ----------------
 const PREF_KEY = 'mm.prefs';
-const getPrefs = () => ({ previewRealtime: true, previewHover: false, runningGlyphAnim: true, ...store.get(PREF_KEY, {}) });
+const getPrefs = () => ({ previewRealtime: true, previewHover: false, runningGlyphAnim: true, showExperimental: false, ...store.get(PREF_KEY, {}) });
 const setPrefs = (patch) => { const next = { ...getPrefs(), ...patch }; store.set(PREF_KEY, next); return next; };
 
 // ---------------- COTA E ICONES (lateral) ----------------
@@ -194,13 +174,6 @@ function popBarRow(name, remFrac, note) {
   return `<div class="rp-row"><div class="rp-row-top"><span>${esc(name)}</span><span class="num c2">${esc(right)}</span></div><div class="rp-bar"><i style="background:${color};transform:scaleX(${scale})"></i></div>${note ? `<div class="c3 t-caption">${esc(note)}</div>` : ''}</div>`;
 }
 
-const agoText = (at) => { const ago = Math.round((Date.now() - new Date(at)) / 60000); return ago < 1 ? 'agora' : `há ${ago < 60 ? ago + ' min' : Math.round(ago / 60) + ' h'}`; };
-const codexWindowLabel = (mins) => {
-  if (!Number.isFinite(mins) || mins <= 0) return 'Janela';
-  if (mins % 1440 === 0) return `${mins / 1440} ${mins === 1440 ? 'dia' : 'dias'}`;
-  if (mins % 60 === 0) return `${mins / 60} ${mins === 60 ? 'hora' : 'horas'}`;
-  return `${mins} min`;
-};
 
 function providerRingHtml(key) {
   const p = config.providers?.[key];
@@ -308,15 +281,17 @@ function renderQuotaBox() {
 }
 
 // ---------------- NOVO BENCHMARK ----------------
+// CLIs experimentais (parsers não validados com o CLI real) só aparecem com a preferência ligada, ou se a linha já usa um deles.
 function providerOptions(sel) {
-  return Object.entries(config.providers).map(([k, p]) =>
+  const showExp = getPrefs().showExperimental;
+  return Object.entries(config.providers).filter(([k, p]) => !p.experimental || showExp || k === sel).map(([k, p]) =>
     `<option value="${k}" data-icon="${esc(k)}" ${k === sel ? 'selected' : ''}>${esc(p.label)}${config.availability[k] === false ? ' (não instalado)' : ''}</option>`).join('');
 }
 
 function addInstanceRow(inst = {}) {
   const node = $('#instRowTpl').content.firstElementChild.cloneNode(true);
   const prov = $('.f-provider', node), model = $('.f-model', node), effort = $('.f-effort', node), mode = $('.f-mode', node);
-  prov.innerHTML = providerOptions(inst.provider || Object.keys(config.providers)[0]);
+  prov.innerHTML = providerOptions(inst.provider || Object.keys(config.providers).find((k) => !config.providers[k].experimental));
   node.dataset.skills = JSON.stringify(inst.skills || []);
   node._opts = { ...(inst.options || {}) };
   node._plugins = Array.isArray(inst.plugins) ? [...inst.plugins] : [];
@@ -496,6 +471,8 @@ function addInstanceRow(inst = {}) {
     renderInstOpts();
     const notes = [];
     if (config.availability[prov.value] === false) notes.push(`"${p.command}" não foi encontrado no PATH.`);
+    if (config.cliVersions?.[prov.value]?.note) notes.push(config.cliVersions[prov.value].note);
+    if (p.experimental) notes.push('CLI experimental: a leitura da saída não foi validada com o CLI real.');
     if (p.note) notes.push(p.note);
     $('.inst-note', node).textContent = notes.join(' ');
     renderNeutrality();
@@ -881,11 +858,7 @@ const LS_PATTERNS = {
   Orbit: { delays: LS_ORBIT, dur: 950, round: false },
 };
 let _lsTimerId = null;
-function fmtLoadingElapsed(startedAt) {
-  const total = Math.max(0, (Date.now() - startedAt) / 1000);
-  if (total < 60) return `${total.toFixed(1)}s`;
-  return `${Math.floor(total / 60)}m ${(total % 60).toFixed(1)}s`;
-}
+const fmtLoadingElapsed = (startedAt) => fmtElapsed(Date.now() - startedAt);
 function loadingStateHtml(label, startedAt, variant = 'Drive') {
   const p = LS_PATTERNS[variant] || LS_PATTERNS.Drive;
   const t0 = Number.isFinite(startedAt) ? startedAt : Date.now();
@@ -1328,8 +1301,6 @@ function stats(vals, better = 'high') {
 const ckFrac = (i, total) => (i.checkScore != null && total ? i.checkScore / total : null);
 const fmtStat = (s, f) => (s ? `${f(s.mean)}${s.sd != null ? ` <span class="c3">±${f(s.sd)}</span>` : ''}` : '—');
 const fmtRange = (s, f) => (s && s.n > 1 ? `${f(s.best)} / ${f(s.worst)}` : '—');
-const fmtScore = (x) => dec(x.toFixed(1));
-const fmtPctN = (x) => `${Math.round(x * 100)}%`;
 
 function renderRepeats() {
   const panel = $('#repeatsPanel');
@@ -2420,10 +2391,17 @@ function renderPerfPrefs() {
   $('#prefPreviewHover').disabled = !prefs.previewRealtime;
   $('#prefPreviewHoverRow').classList.toggle('is-disabled', !prefs.previewRealtime);
   $('#prefRunningGlyph').checked = prefs.runningGlyphAnim;
+  $('#prefShowExperimental').checked = prefs.showExperimental;
 }
 $('#prefPreviewRealtime').onchange = (e) => { setPrefs({ previewRealtime: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
 $('#prefPreviewHover').onchange = (e) => { setPrefs({ previewHover: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
 $('#prefRunningGlyph').onchange = (e) => { setPrefs({ runningGlyphAnim: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
+$('#prefShowExperimental').onchange = (e) => {
+  setPrefs({ showExperimental: e.target.checked }); renderPerfPrefs();
+  // Atualiza as listas de CLI das linhas de instância já abertas, mantendo a escolha de cada uma.
+  for (const sel of $$('.f-provider')) { const v = sel.value; sel.innerHTML = providerOptions(v); sel.value = v; }
+  toast('Preferência salva');
+};
 async function showSettings() {
   showView('settings');
   currentRun = null; markHistory();
@@ -2456,13 +2434,6 @@ $('#pricingSyncBtn').onclick = async () => {
   finally { b.disabled = false; b.textContent = 'Atualizar preços agora'; }
 };
 
-function fmtBytes(b) {
-  const n = Number(b) || 0;
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${dec((n / 1024).toFixed(1))} KB`;
-  if (n < 1024 * 1024 * 1024) return `${dec((n / (1024 * 1024)).toFixed(1))} MB`;
-  return `${dec((n / (1024 * 1024 * 1024)).toFixed(2))} GB`;
-}
 
 async function loadStorageInfo() {
   const summary = $('#storageSummary');
@@ -2780,7 +2751,6 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#shareM
 // ---------------- LINHA DO TEMPO ----------------
 // Cada chamada de ferramenta com início, fim e categoria (leitura, escrita, shell...). O tempo "do modelo" é o que sobra fora das ferramentas.
 const CAT_LABEL = { leitura: 'Leitura', escrita: 'Escrita', shell: 'Shell', web: 'Web', subagente: 'Subagente', planejamento: 'Planejamento', skill: 'Skill', outras: 'Outras' };
-const fmtClock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 async function openTimeline(inst) {
   $('#timelineTitle').textContent = `Linha do tempo · ${instTitle(inst)}`;
   $('#timelineBody').innerHTML = '<p class="hint">Carregando…</p>';
@@ -3305,6 +3275,7 @@ $('#obRecheckBtn')?.addEventListener('click', async () => {
   try {
     const res = await api('/api/providers/recheck', { method: 'POST', body: {} });
     config.availability = res.availability || config.availability;
+    config.cliVersions = res.cliVersions || config.cliVersions;
     config.diagnostics = res.diagnostics || config.diagnostics;
     renderObClis();
     renderQuotaBox();

@@ -19,7 +19,7 @@ resultados por link. Idioma da interface e da documentação: português do Bras
 - **Armazenamento e limpeza:** `POST /api/runs/:id/purge-workspace` apaga `workspaces/<runId>` e `logs/<runId>` preservando métricas/custos/notas no SQLite; `GET /api/storage`, `POST /api/storage/backup` (`VACUUM INTO` / `.zip`), `POST /api/storage/restore` (valida integridade e cria `backups/pre-restore-*.db`) e `POST /api/storage/migrate-legacy` gerenciam os dados.
 - **Auto-update contínuo:** `.github/workflows/release-desktop.yml` gera nova release Windows NSIS (`0.2.<run_number>`) a cada push na `main` (repositório público, sem necessidade de PAT para `electron-updater`).
 - `lib/` (sem estado): `parsers.js` (saída de cada CLI; contrato no topo), `timeline.js` (linha do tempo), `pricing.js`, `estimate.js` (custo e cota antes de rodar), `util.js`.
-- `providers.json`: ferramentas, modelos, flags por modo, `continue` (como retomar a sessão nos turnos seguintes). OpenCode, Cursor e Aider são `experimental` (parsers não validados com o CLI real).
+- `providers.json`: ferramentas, modelos, flags por modo, `continue` (como retomar a sessão nos turnos seguintes). Cursor e Aider são `experimental` (parsers não validados com o CLI real) e só aparecem com a preferência "Mostrar CLIs experimentais".
   Guia em `docs/providers.md`. `pricing.json`: preços por 1M tokens, com vigência por data.
 - `public/`: interface (`app.js`, `ui.js` com select/combobox próprios, `styles.css`, `index.html`, favicon/logo).
 - `share-viewer/`: página estática de visualização dos pacotes compartilhados (copiada para cada pacote).
@@ -27,6 +27,11 @@ resultados por link. Idioma da interface e da documentação: português do Bras
   calc, image, video, repo) decide a visualização. `prompts/<id>/fixtures/` vai para cada workspace; `prompts/<id>/verify.js` (+ gabarito)
   roda ao fim de cada instância e nunca vai ao modelo. Kit dos verificadores: `prompts/_lib/kit.js`.
 - `public/outputs.js`: miniatura e preview por tipo de saída, usado pelo app e pela página compartilhada.
+- `public/format.js` (`window.MMFmt` / `require`): **toda** formatação de tempo, tokens, dólares, bytes e cota, para o app, a página
+  compartilhada e os testes (`ft15`). Não recrie formatadores em outro arquivo. Regra: arredondar o total antes de separar unidades.
+- `lib/versions.js` + `testedVersion` no `providers.json`: versão do CLI da última amostra real testada; versão instalada mais nova
+  gera aviso na linha da instância e no log. Amostras em `scripts/tests/amostras/` (teste `ft16`), gravadas e anonimizadas com
+  `node scripts/tests/_capturar-amostra.js <.raw.log> <provider>` (atualiza o `testedVersion`). Confira o `.jsonl` antes de commitar.
 - `cloudflare/` + `cloudflare-publish.js`: publicação no Pages, validade e revogação dos links. Cada usuário conecta a **própria**
   conta (token, conta e projeto em `data/cloudflare.json`, pela tela Configurações; o Compartilhar só aponta para lá). Nunca fixe conta, projeto ou URL `*.pages.dev`
   no código: o endereço vem do `subdomain` que a API da Cloudflare devolve. Configuração usa a API REST; o wrangler só faz o deploy.

@@ -78,6 +78,8 @@ const INSTS = [mk('claude', 'Claude Code', 'Sonnet X', 0), mk('antigravity', 'An
       await b.ev(`(() => { const s = document.querySelector('.inst-row .f-provider'); s.value = 'codex'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
       await b.sleep(150);
       t.ok(`${scheme}: escolher Codex mostra o ícone da OpenAI no valor`, await b.ev(`!!document.querySelector('.inst-row .select:has(.f-provider) .select-value .harness-ico') && /Codex/.test(document.querySelector('.inst-row .select:has(.f-provider) .select-value').textContent)`));
+      await b.ev(`(() => { const sw = document.querySelector('#prefShowExperimental'); sw.checked = true; sw.dispatchEvent(new Event('change')); })()`);
+      t.ok(`${scheme}: Cursor só aparece com "Mostrar CLIs experimentais"`, await b.ev(`[...document.querySelector('.inst-row .f-provider').options].some((o) => o.value === 'cursor')`));
       await b.ev(`(() => { const s = document.querySelector('.inst-row .f-provider'); s.value = 'cursor'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
       await b.sleep(150);
       t.ok(`${scheme}: provider sem ícone (Cursor) não mostra nada`, await b.ev(`!document.querySelector('.inst-row .select:has(.f-provider) .select-value .harness-ico') && /Cursor/.test(document.querySelector('.inst-row .select:has(.f-provider) .select-value').textContent)`));

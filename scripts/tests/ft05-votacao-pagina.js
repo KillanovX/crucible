@@ -11,7 +11,7 @@ const REPO = path.resolve(__dirname, '..', '..');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-share-'));
   fs.mkdirSync(path.join(dir, 'assets'));
   fs.copyFileSync(path.join(REPO, 'share-viewer', 'index.html'), path.join(dir, 'index.html'));
-  for (const [src, name] of [['share-viewer/viewer.js', 'viewer.js'], ['share-viewer/viewer.css', 'viewer.css'], ['public/styles.css', 'styles.css'], ['public/ui.js', 'ui.js'], ['public/outputs.js', 'outputs.js'], ['public/favicon.svg', 'favicon.svg']]) {
+  for (const [src, name] of [['share-viewer/viewer.js', 'viewer.js'], ['share-viewer/viewer.css', 'viewer.css'], ['public/styles.css', 'styles.css'], ['public/ui.js', 'ui.js'], ['public/outputs.js', 'outputs.js'], ['public/format.js', 'format.js'], ['public/favicon.svg', 'favicon.svg']]) {
     fs.copyFileSync(path.join(REPO, src), path.join(dir, 'assets', name));
   }
   const data = { format: 'modelmark-share', version: 1, shareId: 'ab12cd34', blind: true, voting: true, name: 'Pacote de teste', createdAt: new Date().toISOString(), sharedAt: new Date().toISOString(), prompt: 'Faça algo',

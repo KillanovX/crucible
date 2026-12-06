@@ -7,6 +7,7 @@ const path = require('path');
 const { spawn, spawnSync, execFile, exec } = require('child_process');
 const crypto = require('crypto');
 const { expandHome, short, readJson, slug, shuffle } = require('./lib/util');
+const { untestedVersionNote } = require('./lib/versions');
 const { loadPricing, estimateCost, refreshRemotePricing, configurePricing } = require('./lib/pricing');
 const { PARSERS, parseClaudeRateLimit, computeClaudeLeaks: computeClaudeLeaksBase } = require('./lib/parsers');
 const { makeTimeline: makeTimelineFile, readTimeline: readTimelineFile, summarizeTimeline } = require('./lib/timeline');
@@ -135,6 +136,9 @@ function createServer(options = {}) {
     return ps;
   };
   const availability = {};
+  const installedVersions = {}; // saída de `<cli> --version`, lida junto com a disponibilidade
+  const cliVersionInfo = () => Object.fromEntries(Object.entries(loadProviders()).filter(([k]) => installedVersions[k]).map(([k, p]) =>
+    [k, { installed: installedVersions[k], tested: p.testedVersion || null, note: untestedVersionNote(p, installedVersions[k]) }]));
 
   let agyModelsInFlight = false;
   let agyModelsAt = 0;
@@ -878,6 +882,8 @@ function createServer(options = {}) {
     }
     const activeOpts = Object.entries(inst.options || {}).filter(([, v]) => v).map(([k, v]) => (v === true ? k : `${k}=${v}`));
     writeLog(`· modo: ${inst.mode}${inst.skills.length ? ` (${inst.skills.join(', ')})` : ''}${activeOpts.length ? ` · flags: ${activeOpts.join(', ')}` : ''} · isolamento: ${inst.isolation} · permissões: ${run.settings.permissions} · CLI ${inst.cliVersion}`);
+    const versionNote = untestedVersionNote(p, inst.cliVersion);
+    if (versionNote) writeLog(`aviso: ${versionNote}`);
     emitEvent({ type: 'active_changed', count: procs.size + verifying.size + 1 });
     runTurn(0);
 
@@ -1537,6 +1543,7 @@ function createServer(options = {}) {
     fs.copyFileSync(path.join(publicDir, 'favicon.svg'), path.join(dir, 'assets', 'favicon.svg'));
     fs.copyFileSync(path.join(publicDir, 'ui.js'), path.join(dir, 'assets', 'ui.js'));
     fs.copyFileSync(path.join(publicDir, 'outputs.js'), path.join(dir, 'assets', 'outputs.js'));
+    fs.copyFileSync(path.join(publicDir, 'format.js'), path.join(dir, 'assets', 'format.js'));
     fs.writeFileSync(path.join(dir, 'LEIA-ME.txt'), [
       `Crucible · ${data.name}`, '',
       '1. Descompacte esta pasta.',
@@ -1678,13 +1685,13 @@ function createServer(options = {}) {
       }
       if (p === '/api/providers/recheck' && req.method === 'POST') {
         await probeProviderAvailability({ startup: false });
-        return send(res, 200, { availability, diagnostics: diagnostics() });
+        return send(res, 200, { availability, cliVersions: cliVersionInfo(), diagnostics: diagnostics() });
       }
       if (p === '/api/config' && req.method === 'GET') {
         if (availability.antigravity && Date.now() - agyModelsAt > 60000) refreshAgyModels();
         refreshRemotePricing().catch(() => {});
         return send(res, 200, {
-          providers: loadProviders(), availability, diagnostics: diagnostics(), skills: listSkills(), plugins: listClaudePlugins(),
+          providers: loadProviders(), availability, cliVersions: cliVersionInfo(), diagnostics: diagnostics(), skills: listSkills(), plugins: listClaudePlugins(),
           pricing: loadPricing(), types: TYPES, tools: toolAvailability,
           quota: latestQuota, providerStats, providerSummary: localProviderSummary(),
           rules: fs.readFileSync(path.join(resourcesDir, 'rules.default.md'), 'utf8'), previewOrigin,
@@ -2062,7 +2069,8 @@ function createServer(options = {}) {
         }
         if (!err && key === 'codex' && startup && startupQuotaEnabled()) refreshCodexQuota({ startup: true });
         if (!err && key === 'claude' && startup) startupClaudeQuota();
-        resolve();
+        if (err) { delete installedVersions[key]; return resolve(); }
+        cliVersion(p).then((v) => { if (/\d+\.\d+/.test(v)) installedVersions[key] = v; resolve(); });
       });
     })));
   }

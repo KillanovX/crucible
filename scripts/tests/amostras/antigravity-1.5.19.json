@@ -1,0 +1,22 @@
+{
+  "provider": "antigravity",
+  "parser": "agy-stream",
+  "cliVersion": "1.5.19",
+  "capturedAt": "2026-12-06",
+  "expect": {
+    "session": "493935af-9fc8-4015-9722-1f86ca8ee33f",
+    "usage": {
+      "input": 8201,
+      "cacheRead": 38816,
+      "cacheWrite5m": 0,
+      "cacheWrite1h": 0,
+      "output": 8397,
+      "thinking": 380
+    },
+    "turns": 1,
+    "costUsd": null,
+    "texts": 2,
+    "tools": 1,
+    "warnings": 0
+  }
+}

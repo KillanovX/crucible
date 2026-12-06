@@ -2,7 +2,7 @@
 //   node _fake-quota-cli.js claude ...   sonda do Claude: --version imprime a versão; o resto vai para o _fake-cli.js (rate_limit_event + result)
 //   node _fake-quota-cli.js agy ...      `agy models` (lista curta) e `agy -p "/quota" --output-format json` (pools gemini-5h e gemini-weekly)
 //   node _fake-quota-cli.js codex app-server   JSON-RPC por stdio: initialize e account/rateLimits/read
-// FAKE_QUOTA_LOG=<arquivo> grava uma linha por chamada ("claude", "agy quota", "codex app-server"...). FAKE_QUOTA_SLEEP=<ms> atrasa a sonda do Claude.
+// FAKE_QUOTA_LOG=<arquivo> grava uma linha por chamada ("claude", "agy quota", "codex app-server", "<cli> --version"...). FAKE_QUOTA_SLEEP=<ms> atrasa a sonda do Claude.
 const fs = require('fs');
 const path = require('path');
 const [tool, ...rest] = process.argv.slice(2);
@@ -15,6 +15,9 @@ if (tool === 'claude') {
   const wait = Number(process.env.FAKE_QUOTA_SLEEP || 0);
   // _fake-cli.js lê o stdin ao ser carregado; o atraso vem antes, o stdin fica no buffer.
   setTimeout(() => require(path.join(__dirname, '_fake-cli.js')), wait);
+} else if ((tool === 'agy' || tool === 'codex') && rest.includes('--version')) {
+  // O servidor lê a versão de cada CLI ao detectá-lo (aviso de versão não testada); não gasta nem lê cota.
+  log(`${tool} --version`); console.log(tool === 'agy' ? '1.0.0' : 'codex-cli 0.0.1'); process.exit(0);
 } else if (tool === 'agy') {
   if (rest.includes('models')) { log('agy models'); process.stdout.write('fake-agy\tAgy falso\n'); process.exit(0); }
   log('agy quota');

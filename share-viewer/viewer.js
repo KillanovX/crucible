@@ -7,13 +7,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   if (!D) { document.body.innerHTML = '<p style="padding:32px">Arquivo data.js não encontrado.</p>'; return; }
 
-  const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-  const fmtDate = (iso) => { const d = new Date(iso); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
-  const fmtDateTime = (iso) => { const d = new Date(iso); return `${fmtDate(iso)}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-  const dec = (s) => String(s).replace('.', ',');
-  const fmtDur = (ms) => (ms == null ? '—' : ms < 60000 ? `${(ms / 1000).toFixed(0)}s` : `${Math.floor(ms / 60000)}m${String(Math.round((ms % 60000) / 1000)).padStart(2, '0')}s`);
-  const fmtTok = (n) => (n == null ? '—' : n >= 1e6 ? `${dec((n / 1e6).toFixed(2))}M` : n >= 1000 ? `${dec((n / 1000).toFixed(1))}k` : String(Math.round(n)));
-  const fmtUsd = (v) => (v == null ? '—' : `$${dec(v < 0.01 ? v.toFixed(4) : v.toFixed(v < 1 ? 3 : 2))}`);
+  const { fmtDate, fmtDateTime, dec, fmtDur, fmtTok, fmtUsd } = window.MMFmt; // assets/format.js
   const cost = (m) => (m.costUsd != null ? fmtUsd(m.costUsd) : m.costEstimate != null ? '~' + fmtUsd(m.costEstimate) : '—');
   const fileUrl = (it, p) => `resultados/${encodeURIComponent(it.key)}/${p.split('/').map(encodeURIComponent).join('/')}`;
   // Textos vêm embutidos no data.js (no zip aberto via file:// o fetch é bloqueado); o fetch fica de reserva.

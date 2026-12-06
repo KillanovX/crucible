@@ -85,10 +85,11 @@ const claudeEntry = (atMs, resetsAtSec) => ({ provider: 'claude', at: new Date(a
 
     // 7. Leitura velha, sem data/quota.json, mas CRUCIBLE_STARTUP_QUOTA=0 (o que os testes usam): nenhuma leitura no início.
     fs.rmSync(path.join(app, 'data', 'quota.json'), { force: true });
-    const total = readLines(callLog).filter((l) => l !== 'agy models').length;
+    const notQuota = (l) => l !== 'agy models' && !/--version$/.test(l); // versão do CLI não é leitura de cota
+    const total = readLines(callLog).filter(notQuota).length;
     s = await startServer(app, env({ CRUCIBLE_STARTUP_QUOTA: '0' }));
     await sleep(3000);
-    const extra = readLines(callLog).filter((l) => l !== 'agy models').slice(total);
+    const extra = readLines(callLog).filter(notQuota).slice(total);
     t.ok('CRUCIBLE_STARTUP_QUOTA=0: nenhuma leitura de cota no início', extra.length === 0, extra.join(', '));
   } finally {
     if (s) await stopServer(s);
