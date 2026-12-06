@@ -64,7 +64,8 @@ let openLog = null;
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const fmtDate = (iso) => { const d = new Date(iso); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
 const fmtDateTime = (iso) => { const d = new Date(iso); return `${fmtDate(iso)}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const fmtDur = (ms) => (ms == null ? '—' : ms < 60000 ? `${(ms / 1000).toFixed(0)}s` : `${Math.floor(ms / 60000)}m${String(Math.round((ms % 60000) / 1000)).padStart(2, '0')}s`);
+// Arredonda o total de segundos antes de separar minutos (senão 119,6 s vira "1m60s").
+const fmtDur = (ms) => { if (ms == null) return '—'; const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s`; };
 // Decimal com vírgula, como no DNA: 1,24M · $2,91
 const dec = (s) => String(s).replace('.', ',');
 const fmtTok = (n) => (n == null ? '—' : n >= 1e6 ? `${dec((n / 1e6).toFixed(2))}M` : n >= 1000 ? `${dec((n / 1000).toFixed(1))}k` : String(Math.round(n)));
