@@ -514,8 +514,13 @@ function createServer(options = {}) {
   }
 
   function hasActiveRuns() {
+    if (shuttingDown) return false;
     if (procs.size > 0 || verifying.size > 0) return true;
-    return allRuns().some((r) => !r.held && r.instances.some((i) => ACTIVE.has(i.status)));
+    try {
+      return allRuns().some((r) => !r.held && r.instances.some((i) => ACTIVE.has(i.status)));
+    } catch {
+      return false;
+    }
   }
 
   // Seed automático idempotente apenas no modo Web/Testes (nunca no Desktop).
@@ -2371,7 +2376,10 @@ function createServer(options = {}) {
     start,
     close,
     hasActiveRuns,
-    isRemoteEnabled: () => !!remote?.isEnabled?.(),
+    isRemoteEnabled: () => {
+      if (shuttingDown) return false;
+      try { return !!remote?.isEnabled?.(); } catch { return false; }
+    },
     getRemoteStatus: () => remote?.getStatus?.() || { enabled: false, devices: [] },
     getPort: () => actualPort,
     getPreviewPort: () => actualPreviewPort,

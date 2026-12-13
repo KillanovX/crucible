@@ -294,6 +294,10 @@ function httpReq(baseUrl, method, reqPath, { headers = {}, body } = {}) {
       setTimeout(() => { try { ws2.close(); } catch {} resolve(null); }, 3000);
     });
     t.ok('reconexão no Relay com token revogado é recusada', reconnectErr?.code === 'revoked');
+
+    // 7. Regressão do encerramento durante auto-update: consultar estado após srv.close() não pode lançar "database is not open"
+    await srv.close();
+    t.ok('hasActiveRuns() e isRemoteEnabled() retornam false com segurança após srv.close()', srv.hasActiveRuns() === false && srv.isRemoteEnabled() === false);
   } finally {
     try { clientWs?.close(); } catch {}
     try { await srv?.close(); } catch {}

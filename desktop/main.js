@@ -343,15 +343,17 @@ function createMainWindow(appOrigin) {
   win.on('move', saveBoundsSoon);
 
   win.on('close', (e) => {
-    const keepInTray = srv?.hasActiveRuns() || srv?.isRemoteEnabled();
-    if (!isQuitting && keepInTray) {
+    if (isQuitting) return;
+    const hasActive = !!srv?.hasActiveRuns();
+    const keepInTray = hasActive || !!srv?.isRemoteEnabled();
+    if (keepInTray) {
       e.preventDefault();
       win.hide();
       if (!notifiedBgHide && Notification.isSupported()) {
         notifiedBgHide = true;
         new Notification({
           title: 'Crucible continua rodando',
-          body: srv?.hasActiveRuns()
+          body: hasActive
             ? 'Os benchmarks continuam em segundo plano na bandeja do sistema.'
             : 'O acesso remoto continua ativo em segundo plano na bandeja do sistema.',
           icon: resolveAppIcon(),
@@ -359,10 +361,8 @@ function createMainWindow(appOrigin) {
       }
       return;
     }
-    if (!isQuitting) {
-      isQuitting = true;
-      app.quit();
-    }
+    isQuitting = true;
+    app.quit();
   });
 
   win.once('ready-to-show', () => {
@@ -507,7 +507,13 @@ app.whenReady().then(async () => {
         },
         onBeforeInstall: async () => {
           isQuitting = true;
-          await srv?.close();
+          cleanedUp = true;
+          if (powerBlockerId !== null) {
+            try { if (powerSaveBlocker.isStarted(powerBlockerId)) powerSaveBlocker.stop(powerBlockerId); } catch {}
+            powerBlockerId = null;
+          }
+          try { await srv?.close(); } catch {}
+          try { tray?.destroy(); } catch {}
         },
       });
       if (!IS_SMOKE) updater.start();
