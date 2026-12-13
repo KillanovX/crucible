@@ -143,7 +143,11 @@ function renderThemeSeg(instant = false) {
 
 // ---------------- PREFERENCIAS ----------------
 const PREF_KEY = 'mm.prefs';
-const getPrefs = () => ({ previewRealtime: true, previewHover: false, runningGlyphAnim: true, showExperimental: false, ...store.get(PREF_KEY, {}) });
+const getPrefs = () => ({
+  previewRealtime: true, previewHover: false, runningGlyphAnim: true, showExperimental: false,
+  blindHideTime: false, blindHideTokens: false, blindHideActivity: false, blindHideInspect: false,
+  ...store.get(PREF_KEY, {}),
+});
 const setPrefs = (patch) => { const next = { ...getPrefs(), ...patch }; store.set(PREF_KEY, next); return next; };
 
 // ---------------- COTA E ICONES (lateral) ----------------
@@ -1129,6 +1133,49 @@ function runName(r, words = 6) {
 }
 // Às cegas é opcional e começa desligado (chave nova: ignora o padrão antigo, que ligava sozinho).
 const isBlind = () => currentRun && store.get(`mm.blindOn.${currentRun.id}`, false);
+function blindMask() {
+  if (!isBlind()) return { active: false, cost: false, time: false, tokens: false, activity: false, inspect: false };
+  const p = getPrefs();
+  return {
+    active: true,
+    cost: true,
+    time: !!p.blindHideTime,
+    tokens: !!p.blindHideTokens,
+    activity: !!p.blindHideActivity,
+    inspect: !!p.blindHideInspect,
+  };
+}
+const RUN_SORT_OPTS = [
+  ['', 'Original'],
+  ['tempo', 'Tempo'],
+  ['custo', 'Custo'],
+  ['nota', 'Nota'],
+  ['entrada', 'Entrada'],
+  ['saida', 'Saída'],
+  ['testes', 'Testes'],
+];
+function isSortAllowed(key, m = blindMask()) {
+  if (!key || !m.active) return true;
+  if (key === 'custo' || key === 'porTeste' || key === 'porItem') return !m.cost;
+  if (key === 'tempo') return !m.time;
+  if (key === 'entrada' || key === 'saida') return !m.tokens;
+  if (key === 'turnos' || key === 'ferramentas' || key === 'arquivos') return !m.activity;
+  return true;
+}
+function syncRunSort() {
+  const m = blindMask();
+  if (sortState && !isSortAllowed(sortState.key, m)) sortState = null;
+  const sel = $('#runSort');
+  if (!sel) return;
+  const allowed = RUN_SORT_OPTS.filter(([v]) => isSortAllowed(v, m));
+  const curKeys = [...sel.options].map((o) => o.value).join(',');
+  const nextKeys = allowed.map(([v]) => v).join(',');
+  if (curKeys !== nextKeys) {
+    sel.innerHTML = allowed.map(([v, label]) => `<option value="${v}">${label}</option>`).join('');
+  }
+  const want = sortState && allowed.some(([v]) => v === sortState.key) ? sortState.key : '';
+  if (sel.value !== want) sel.value = want;
+}
 const repTag = (i) => (i.repTotal > 1 ? ` #${i.rep}` : '');
 const instTitle = (i) => (isBlind() ? i.blindLabel : `${i.modelLabel}${i.effort ? ' · ' + i.effort : ''}${repTag(i)}`);
 const instSub = (i) => (isBlind() ? MODE_LABEL[i.mode] : `${i.providerLabel} · ${MODE_LABEL[i.mode]}`);
@@ -1202,7 +1249,8 @@ function renderBlindBtn(animate = false) {
 const orderedInstances = () => [...currentRun.instances].sort((a, b) => (isBlind() ? a.blindOrder - b.blindOrder : 0));
 function visibleRunInstances() {
   const q = ($('#runSearch')?.value || '').trim().toLowerCase();
-  const base = orderedInstances().filter((i) => !q || `${instTitle(i)} ${instSub(i)} ${i.model} ${i.providerLabel} ${MODE_LABEL[i.mode]}`.toLowerCase().includes(q));
+  const blind = isBlind();
+  const base = orderedInstances().filter((i) => !q || (blind ? `${instTitle(i)} ${instSub(i)} ${MODE_LABEL[i.mode]}` : `${instTitle(i)} ${instSub(i)} ${i.model} ${i.providerLabel} ${MODE_LABEL[i.mode]}`).toLowerCase().includes(q));
   return sortedRows(base);
 }
 const fileUrl = (i, p) => `/runs/${encodeURIComponent(currentRun.id)}/${encodeURIComponent(i.id)}/${p.split('/').map(encodeURIComponent).join('/')}`;
@@ -1392,7 +1440,7 @@ function renderRunTotals() {
     });
   }
 
-  const costGo = '<button type="button" class="metric-go" data-go-cost aria-label="Ver custo na tabela" title="Ver custo na tabela"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 10.5l5-5M6 5.5h4.5V10"/></svg></button>';
+  const costGo = blindMask().cost ? '' : '<button type="button" class="metric-go" data-go-cost aria-label="Ver custo na tabela" title="Ver custo na tabela"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 10.5l5-5M6 5.5h4.5V10"/></svg></button>';
   const doneCount = insts.filter((i) => i.status === 'done').length;
   const maxDur = Math.max(0, ...insts.map((i) => i.durationMs ?? (i.startedAt ? Date.now() - new Date(i.startedAt) : 0)));
   let fourthTile = '';
@@ -1451,6 +1499,9 @@ function thumbContentHtml(i, view, prefs) {
     if (currentRun?.workspacePurged) {
       return '<div class="thumb-placeholder"><strong>Arquivos do workspace limpos</strong><span>Métricas, custos e notas seguem preservados.</span></div>';
     }
+    if (blindMask().inspect) {
+      return `<div class="thumb-placeholder"><strong>${i.status === 'done' ? 'Nenhuma saída visualizável' : 'Aguardando…'}</strong><span>Log oculto no modo às cegas.</span></div>`;
+    }
     return `<div class="tail">${esc((logTails[i.id] || []).join('\n') || (i.status === 'done' ? 'Nenhuma saída visualizável. Veja os arquivos.' : 'Aguardando…'))}</div>`;
   }
   if (!prefs.previewRealtime) {
@@ -1464,6 +1515,7 @@ function thumbContentHtml(i, view, prefs) {
 function cardHtml(i, deltas) {
   const view = viewOf(i);
   const prefs = getPrefs();
+  const m = blindMask();
   const runningGlyph = i.status === 'running' && prefs.runningGlyphAnim;
   const showView = view && !runningGlyph;
   const lazyAttr = showView && prefs.previewRealtime && prefs.previewHover ? ' data-lazy-thumb="1"' : '';
@@ -1479,6 +1531,20 @@ function cardHtml(i, deltas) {
     i.askedQuestion ? '<div class="text-warning">Perguntou em vez de concluir</div>' : '',
     leaksHtml(i),
   ].join('');
+  const cacheTip = m.active ? '' : ` title="Inclui cache: ${fmtTok(i.usage?.cacheRead)} lidos, ${fmtTok((i.usage?.cacheWrite5m || 0) + (i.usage?.cacheWrite1h || 0))} gravados"`;
+  const statItems = [
+    !m.time ? `<div><span class="k">Tempo</span><span class="v" data-timer>${fmtDur(i.durationMs ?? (i.startedAt ? Date.now() - new Date(i.startedAt) : null))}</span></div>` : '',
+    !m.tokens ? `<div${cacheTip}><span class="k">Entrada</span><span class="v">${fmtTok(i.tokensIn)}</span></div>` : '',
+    !m.tokens ? `<div><span class="k">Saída</span><span class="v">${fmtTok(i.tokensOut)}</span></div>` : '',
+    !m.cost ? `<div><span class="k">Custo</span><span class="v">${fmtCost(i)}</span></div>` : '',
+    !m.activity ? `<div><span class="k">Turnos</span><span class="v">${i.turns ?? '—'}</span></div>` : '',
+    !m.activity ? `<div><span class="k">Arquivos</span><span class="v">${i.fileCount ?? '—'}</span></div>` : '',
+    !m.active && dq ? `<div><span class="k">Cota 5h</span><span class="v">${fmtDelta(dq.d, dq.reset)}</span></div>` : '',
+    ck ? `<div><span class="k">Checklist</span><span class="v">${i.checkScore ?? 0}/${ck}</span></div>` : '',
+    hasVerify() ? `<div><span class="k">Testes</span><span class="v">${testsText(i)}</span></div>` : '',
+    i.turnTotal > 1 ? `<div><span class="k">Conversa</span><span class="v">${running ? `turno ${i.turn}/${i.turnTotal}` : `${i.turnTotal} turnos`}</span></div>` : '',
+    !m.activity && i.toolStats ? `<div title="Chamadas de ferramenta registradas na linha do tempo"><span class="k">Ferramentas</span><span class="v">${i.toolStats.calls}</span></div>` : '',
+  ].filter(Boolean);
   return `<article class="panel icard" data-id="${i.id}">
     <div class="icard-head">
       <div><div class="icard-title">${instTitleHtml(i)}</div><div class="icard-sub">${esc(instSub(i))}</div></div>
@@ -1486,28 +1552,16 @@ function cardHtml(i, deltas) {
     </div>
     ${instTagsHtml(i)}
     <div class="thumb" data-act="preview" data-view="${esc(showView ? `${view.kind}|${view.path || ''}` : '')}"${lazyAttr}${glyphAttr}${showView ? ' role="button" aria-label="Abrir preview" tabindex="0"' : ''}>${thumb}${showView ? '<span class="thumb-cta" aria-hidden="true"><svg class="ico" viewBox="0 0 16 16"><path d="M9.5 3H13v3.5M6.5 13H3V9.5M13 3L8.5 7.5M3 13l4.5-4.5"/></svg>Expandir preview</span>' : ''}</div>
-    <div class="stats">
-      <div><span class="k">Tempo</span><span class="v" data-timer>${fmtDur(i.durationMs ?? (i.startedAt ? Date.now() - new Date(i.startedAt) : null))}</span></div>
-      <div title="Inclui cache: ${fmtTok(i.usage?.cacheRead)} lidos, ${fmtTok((i.usage?.cacheWrite5m || 0) + (i.usage?.cacheWrite1h || 0))} gravados"><span class="k">Entrada</span><span class="v">${fmtTok(i.tokensIn)}</span></div>
-      <div><span class="k">Saída</span><span class="v">${fmtTok(i.tokensOut)}</span></div>
-      <div><span class="k">Custo</span><span class="v">${fmtCost(i)}</span></div>
-      <div><span class="k">Turnos</span><span class="v">${i.turns ?? '—'}</span></div>
-      <div><span class="k">Arquivos</span><span class="v">${i.fileCount ?? '—'}</span></div>
-      ${dq ? `<div><span class="k">Cota 5h</span><span class="v">${fmtDelta(dq.d, dq.reset)}</span></div>` : ''}
-      ${ck ? `<div><span class="k">Checklist</span><span class="v">${i.checkScore ?? 0}/${ck}</span></div>` : ''}
-      ${hasVerify() ? `<div><span class="k">Testes</span><span class="v">${testsText(i)}</span></div>` : ''}
-      ${i.turnTotal > 1 ? `<div><span class="k">Conversa</span><span class="v">${running ? `turno ${i.turn}/${i.turnTotal}` : `${i.turnTotal} turnos`}</span></div>` : ''}
-      ${i.toolStats ? `<div title="Chamadas de ferramenta registradas na linha do tempo"><span class="k">Ferramentas</span><span class="v">${i.toolStats.calls}</span></div>` : ''}
-    </div>
+    ${statItems.length ? `<div class="stats">${statItems.join('')}</div>` : ''}
     ${flags ? `<div class="flags">${flags}</div>` : ''}
     <div class="icard-actions">
       ${tabPath ? `<a class="btn btn-text" href="${previewUrl(i, tabPath)}" target="_blank" rel="noopener">${ICON_EXT}Abrir aba</a>` : ''}
       ${i.verify && view?.kind !== 'report' ? '<button type="button" class="btn btn-text" data-act="tests">Ver testes</button>' : ''}
       ${ck ? '<button type="button" class="btn btn-text" data-act="checklist">Avaliar</button>' : ''}
-      <button type="button" class="btn btn-text" data-act="log"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Ver log</button>
-      <button type="button" class="btn btn-text" data-act="timeline"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Linha do tempo</button>
-      <button type="button" class="btn btn-text" data-act="files"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Ver arquivos</button>
-      <button type="button" class="btn btn-text" data-act="open"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Abrir pasta</button>
+      ${m.inspect ? '' : `<button type="button" class="btn btn-text" data-act="log"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Ver log</button>`}
+      ${m.inspect ? '' : `<button type="button" class="btn btn-text" data-act="timeline"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Linha do tempo</button>`}
+      ${m.inspect ? '' : `<button type="button" class="btn btn-text" data-act="files"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Ver arquivos</button>`}
+      ${m.inspect ? '' : `<button type="button" class="btn btn-text" data-act="open"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Abrir pasta</button>`}
       ${running ? '<button type="button" class="btn btn-text danger push" data-act="cancel">Cancelar</button>'
         : i.status === 'interrupted' ? '<button type="button" class="btn btn-text push" data-act="rerun" title="Roda esta instância do zero, na mesma pasta">Retomar</button>'
         : '<button type="button" class="btn btn-text push" data-act="retry" title="Nova repetição da mesma configuração. Esta execução fica guardada">Rodar de novo</button>'}
@@ -1521,6 +1575,7 @@ function cardHtml(i, deltas) {
 
 const STAGGER_MS = [0, 45, 80, 105, 125, 140];
 function renderCards(animate = false) {
+  syncRunSort();
   const deltas = quotaDeltas(currentRun);
   const list = visibleRunInstances();
   window.CrucibleGlyph?.disposeAll($('#cards'));
@@ -1618,7 +1673,7 @@ function costPerPoint(i, by) {
 const fmtPerPoint = (i, by) => { const v = costPerPoint(i, by); return v == null ? '—' : `${costOf(i).exact ? '' : '~'}${fmtUsd(v)}`; };
 let sortState = null; // { key, dir: 1 | -1 }
 function sortedRows(rows) {
-  if (!sortState) return rows;
+  if (!sortState || !isSortAllowed(sortState.key)) return rows;
   const { key, dir } = sortState, get = SORT_KEYS[key].get;
   const val = (i) => { const v = get(i); return typeof v === 'number' && Number.isFinite(v) ? v : null; };
   // Valores vazios ficam sempre no fim, em qualquer direção. sort() é estável: empates mantêm a ordem original.
@@ -1635,6 +1690,7 @@ function sortTh(key) {
 function renderCompareSide() {
   if (!currentRun) return;
   const list = visibleRunInstances();
+  const m = blindMask();
   const ck = currentRun.promptRef?.checklist?.length;
   $('#compareSideNote').textContent = `${list.length} ${list.length === 1 ? 'instância' : 'instâncias'}`;
   $('#compareSide').innerHTML = list.map((i) => {
@@ -1646,10 +1702,10 @@ function renderCompareSide() {
       </div>
       ${instTagsHtml(i)}
       <div class="cmp-kv">
-        <div><span class="k">Tempo</span><span class="v">${fmtDur(i.durationMs)}</span></div>
-        <div><span class="k">Custo</span><span class="v">${fmtCost(i)}</span></div>
-        <div><span class="k">Entrada</span><span class="v">${fmtTok(i.tokensIn)}</span></div>
-        <div><span class="k">Saída</span><span class="v">${fmtTok(i.tokensOut)}</span></div>
+        ${m.time ? '' : `<div><span class="k">Tempo</span><span class="v">${fmtDur(i.durationMs)}</span></div>`}
+        ${m.cost ? '' : `<div><span class="k">Custo</span><span class="v">${fmtCost(i)}</span></div>`}
+        ${m.tokens ? '' : `<div><span class="k">Entrada</span><span class="v">${fmtTok(i.tokensIn)}</span></div>`}
+        ${m.tokens ? '' : `<div><span class="k">Saída</span><span class="v">${fmtTok(i.tokensOut)}</span></div>`}
         ${hasVerify() ? `<div><span class="k">Testes</span><span class="v">${testsText(i)}</span></div>` : ''}
         ${ck ? `<div><span class="k">Checklist</span><span class="v">${i.checkScore ?? 0}/${ck}</span></div>` : ''}
         <div><span class="k">Nota</span><span class="v">${i.score ?? '—'}</span></div>
@@ -1668,26 +1724,28 @@ $('#compareSide').addEventListener('click', (e) => {
 });
 function renderCompare() {
   const rows = visibleRunInstances();
-  const blind = isBlind();
+  const m = blindMask();
+  const blind = m.active;
   const deltas = quotaDeltas(currentRun);
-  const hasDelta = Object.keys(deltas).length > 0;
+  const hasDelta = !blind && Object.keys(deltas).length > 0;
   const ckTotal = currentRun.promptRef?.checklist?.length;
   $('#compare').innerHTML = `<thead><tr>
       <th>Modelo</th>${blind ? '' : '<th>Ferramenta</th>'}<th>Modo</th><th>Status</th><th>Alertas</th>
-      ${hasVerify() ? sortTh('testes') : ''}${ckTotal ? '<th class="r">Checklist</th>' : ''}${sortTh('tempo')}${sortTh('entrada')}<th class="r">Cache lido</th>${sortTh('saida')}${sortTh('custo')}
-      ${hasVerify() ? sortTh('porTeste') : ''}${ckTotal ? sortTh('porItem') : ''}${hasDelta ? '<th class="r">Cota 5h</th>' : ''}
-      ${sortTh('turnos')}${sortTh('ferramentas')}${sortTh('arquivos')}${sortTh('nota')}<th>Isolamento</th>${blind ? '' : '<th>CLI</th>'}
+      ${hasVerify() ? sortTh('testes') : ''}${ckTotal ? '<th class="r">Checklist</th>' : ''}
+      ${m.time ? '' : sortTh('tempo')}${m.tokens ? '' : sortTh('entrada')}${blind ? '' : '<th class="r">Cache lido</th>'}${m.tokens ? '' : sortTh('saida')}${m.cost ? '' : sortTh('custo')}
+      ${!m.cost && hasVerify() ? sortTh('porTeste') : ''}${!m.cost && ckTotal ? sortTh('porItem') : ''}${hasDelta ? '<th class="r">Cota 5h</th>' : ''}
+      ${m.activity ? '' : sortTh('turnos')}${m.activity ? '' : sortTh('ferramentas')}${m.activity ? '' : sortTh('arquivos')}${sortTh('nota')}<th>Isolamento</th>${blind ? '' : '<th>CLI</th>'}
     </tr></thead><tbody>${rows.map((i) => `<tr>
       <td class="strong">${instTitleHtml(i)}</td>
       ${blind ? '' : `<td>${esc(i.providerLabel)}</td>`}
       <td class="c2">${MODE_LABEL[i.mode]}</td><td>${statusHtml(i.status)}</td><td>${alertsText(i)}</td>
       ${hasVerify() ? `<td class="r">${testsText(i)}</td>` : ''}${ckTotal ? `<td class="r">${i.checkScore != null ? `${i.checkScore}/${ckTotal}` : '—'}</td>` : ''}
-      <td class="r">${fmtDur(i.durationMs)}</td><td class="r">${fmtTok(i.tokensIn)}</td><td class="r">${fmtTok(i.usage?.cacheRead)}</td>
-      <td class="r">${fmtTok(i.tokensOut)}</td><td class="r">${fmtCost(i)}</td>
-      ${hasVerify() ? `<td class="r">${fmtPerPoint(i, 'tests')}</td>` : ''}${ckTotal ? `<td class="r">${fmtPerPoint(i, 'check')}</td>` : ''}
+      ${m.time ? '' : `<td class="r">${fmtDur(i.durationMs)}</td>`}${m.tokens ? '' : `<td class="r">${fmtTok(i.tokensIn)}</td>`}${blind ? '' : `<td class="r">${fmtTok(i.usage?.cacheRead)}</td>`}
+      ${m.tokens ? '' : `<td class="r">${fmtTok(i.tokensOut)}</td>`}${m.cost ? '' : `<td class="r">${fmtCost(i)}</td>`}
+      ${!m.cost && hasVerify() ? `<td class="r">${fmtPerPoint(i, 'tests')}</td>` : ''}${!m.cost && ckTotal ? `<td class="r">${fmtPerPoint(i, 'check')}</td>` : ''}
       ${hasDelta ? `<td class="r">${deltas[i.id] ? fmtDelta(deltas[i.id].d, deltas[i.id].reset) : '—'}</td>` : ''}
-      <td class="r">${i.turns ?? '—'}</td><td class="r">${i.toolStats?.calls ?? '—'}</td><td class="r">${i.fileCount ?? '—'}</td><td class="r">${i.score ?? '—'}</td>
-      <td class="c2" title="${esc(i.leaks?.join(', ') || '')}">${ISO_LABEL[i.isolation] || esc(i.isolation)}${i.mode === 'full' ? '' : i.isolationVerified ? ', verificado' : ', não verificável'}</td>
+      ${m.activity ? '' : `<td class="r">${i.turns ?? '—'}</td>`}${m.activity ? '' : `<td class="r">${i.toolStats?.calls ?? '—'}</td>`}${m.activity ? '' : `<td class="r">${i.fileCount ?? '—'}</td>`}<td class="r">${i.score ?? '—'}</td>
+      <td class="c2" title="${blind ? '' : esc(i.leaks?.join(', ') || '')}">${ISO_LABEL[i.isolation] || esc(i.isolation)}${i.mode === 'full' ? '' : i.isolationVerified ? ', verificado' : ', não verificável'}</td>
       ${blind ? '' : `<td class="c3">${esc(i.cliVersion || '')}</td>`}
     </tr>`).join('')}</tbody>`;
 }
@@ -1900,9 +1958,15 @@ $('#reuseBtn').onclick = () => {
 };
 $('#runCsvBtn').onclick = () => {
   if (!currentRun) return;
-  const blind = isBlind();
-  const cols = blind
-    ? ['label', 'mode', 'status', 'durationMs', 'turns', 'tokensIn', 'tokensOut', 'verifyPassed', 'verifyTotal', 'checkScore', 'score']
+  const m = blindMask();
+  const cols = m.active
+    ? [
+        'label', 'mode', 'status',
+        ...(m.time ? [] : ['durationMs']),
+        ...(m.activity ? [] : ['turns']),
+        ...(m.tokens ? [] : ['tokensIn', 'tokensOut']),
+        'verifyPassed', 'verifyTotal', 'checkScore', 'score',
+      ]
     : ['provider', 'model', 'effort', 'mode', 'status', 'durationMs', 'turns', 'tokensIn', 'cacheRead', 'tokensOut', 'costUsd', 'costEstimate', 'verifyPassed', 'verifyTotal', 'checkScore', 'score', 'cliVersion'];
   const val = (i, c) => c === 'label' ? instTitle(i)
     : c === 'cacheRead' ? i.usage?.cacheRead
@@ -1933,7 +1997,7 @@ $('#runTotals').addEventListener('click', (e) => {
     }
     return;
   }
-  if (!e.target.closest('[data-go-cost]')) return;
+  if (!e.target.closest('[data-go-cost]') || blindMask().cost) return;
   runViewMode = 'table';
   sortState = { key: 'custo', dir: 1 };
   if ($('#runSort')) $('#runSort').value = 'custo';
@@ -1944,7 +2008,7 @@ $('#runTotals').addEventListener('click', (e) => {
 $('#runSearch').addEventListener('input', renderCards);
 $('#runSort').addEventListener('change', (e) => {
   const key = e.target.value;
-  sortState = key ? { key, dir: key === 'nota' || key === 'testes' ? -1 : 1 } : null;
+  sortState = key && isSortAllowed(key) ? { key, dir: key === 'nota' || key === 'testes' ? -1 : 1 } : null;
   renderCards(true);
 });
 $$('#runViewSeg button[data-run-view]').forEach((b) => b.onclick = () => {
@@ -2392,6 +2456,10 @@ function renderPerfPrefs() {
   $('#prefPreviewHoverRow').classList.toggle('is-disabled', !prefs.previewRealtime);
   $('#prefRunningGlyph').checked = prefs.runningGlyphAnim;
   $('#prefShowExperimental').checked = prefs.showExperimental;
+  $('#prefBlindHideTime').checked = !!prefs.blindHideTime;
+  $('#prefBlindHideTokens').checked = !!prefs.blindHideTokens;
+  $('#prefBlindHideActivity').checked = !!prefs.blindHideActivity;
+  $('#prefBlindHideInspect').checked = !!prefs.blindHideInspect;
 }
 $('#prefPreviewRealtime').onchange = (e) => { setPrefs({ previewRealtime: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
 $('#prefPreviewHover').onchange = (e) => { setPrefs({ previewHover: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
@@ -2402,6 +2470,14 @@ $('#prefShowExperimental').onchange = (e) => {
   for (const sel of $$('.f-provider')) { const v = sel.value; sel.innerHTML = providerOptions(v); sel.value = v; }
   toast('Preferência salva');
 };
+for (const [id, key] of [
+  ['#prefBlindHideTime', 'blindHideTime'],
+  ['#prefBlindHideTokens', 'blindHideTokens'],
+  ['#prefBlindHideActivity', 'blindHideActivity'],
+  ['#prefBlindHideInspect', 'blindHideInspect'],
+]) {
+  $(id).onchange = (e) => { setPrefs({ [key]: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
+}
 async function showSettings() {
   showView('settings');
   currentRun = null; markHistory();

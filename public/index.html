@@ -341,6 +341,28 @@
           </label>
         </div>
       </section>
+      <section class="panel settings-panel" aria-labelledby="blindPrefsTitle">
+        <div class="panel-head"><h2 id="blindPrefsTitle">Avaliação às cegas</h2></div>
+        <div class="stack form-narrow">
+          <p class="t-small c3">No modo às cegas, nomes, harnesses, custo, cota e cache já ficam ocultos por padrão. Ative as opções abaixo se quiser ocultar também elementos extras que podem dar pistas do modelo.</p>
+          <label class="pref-row">
+            <span><span class="strong-text">Ocultar tempo de execução</span><br><span class="c3 t-small">Esconde a duração nos cards, na tabela, na comparação lado a lado, na ordenação e no CSV.</span></span>
+            <input type="checkbox" role="switch" class="switch" id="prefBlindHideTime">
+          </label>
+          <label class="pref-row">
+            <span><span class="strong-text">Ocultar tokens de entrada e saída</span><br><span class="c3 t-small">Esconde a contagem de tokens nos cards, na tabela, na comparação lado a lado, na ordenação e no CSV.</span></span>
+            <input type="checkbox" role="switch" class="switch" id="prefBlindHideTokens">
+          </label>
+          <label class="pref-row">
+            <span><span class="strong-text">Ocultar turnos, ferramentas e arquivos</span><br><span class="c3 t-small">Esconde turnos, chamadas de ferramentas e arquivos alterados nos cards, na tabela e no CSV.</span></span>
+            <input type="checkbox" role="switch" class="switch" id="prefBlindHideActivity">
+          </label>
+          <label class="pref-row">
+            <span><span class="strong-text">Ocultar log, linha do tempo e pasta</span><br><span class="c3 t-small">Esconde os botões Ver log, Linha do tempo, Ver arquivos e Abrir pasta nos cards e evita exibir trechos do log na miniatura.</span></span>
+            <input type="checkbox" role="switch" class="switch" id="prefBlindHideInspect">
+          </label>
+        </div>
+      </section>
       <section class="panel settings-panel" aria-labelledby="pricingTitle">
         <div class="panel-head"><h2 id="pricingTitle">Preços de modelos</h2></div>
         <div class="stack form-narrow">
