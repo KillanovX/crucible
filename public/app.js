@@ -458,13 +458,21 @@ function addInstanceRow(inst = {}) {
     isoEl.textContent = iso === 'strict' ? 'Verificável' : iso === 'partial' ? 'Parcial' : 'Livre';
     isoEl.title = iso === 'strict' ? 'Flags de isolamento aplicadas; o app confere na sessão o que de fato carregou' : iso === 'partial' ? 'Esta ferramenta não tem flags para bloquear contexto global' : 'Usa tudo que o usuário tem instalado';
   };
+  const syncEfforts = (preserve = true) => {
+    const p = config.providers[prov.value];
+    const m = (p.models || []).find((x) => x.id === model.value.trim());
+    const list = m?.efforts?.length ? m.efforts : p.efforts;
+    const prev = preserve ? effort.value : '';
+    effort.innerHTML = list?.length
+      ? `<option value="">Padrão</option>` + list.map((e) => `<option>${esc(e)}</option>`).join('')
+      : `<option value="">No modelo</option>`;
+    effort.disabled = !list?.length;
+    effort.value = list?.includes(prev) ? prev : '';
+  };
   const refresh = () => {
     const p = config.providers[prov.value];
     model.value = p.models?.[0]?.id || '';
-    effort.innerHTML = p.efforts?.length
-      ? `<option value="">Padrão</option>` + p.efforts.map((e) => `<option>${e}</option>`).join('')
-      : `<option value="">No modelo</option>`;
-    effort.disabled = !p.efforts?.length;
+    syncEfforts(false);
     if (prov.value !== 'claude' && node._openPanel === 'plugins') node._openPanel = null;
     refreshMode();
   };
@@ -488,11 +496,17 @@ function addInstanceRow(inst = {}) {
     refresh();
   };
   mode.onchange = refreshMode;
-  model.oninput = () => { renderInstOpts(); renderNeutrality(); };
+  model.oninput = () => { syncEfforts(true); renderInstOpts(); renderNeutrality(); };
+  node._syncModels = () => {
+    const p = config.providers[prov.value];
+    if (!model.value.trim() && p?.models?.[0]?.id) model.value = p.models[0].id;
+    syncEfforts(true);
+    renderInstOpts();
+  };
   $('.f-remove', node).onclick = () => { node.remove(); renderNeutrality(); };
 
   refresh();
-  if (inst.model != null) model.value = inst.model;
+  if (inst.model != null) { model.value = inst.model; syncEfforts(false); }
   if (inst.effort != null) effort.value = inst.effort;
   if (inst.mode) mode.value = inst.mode;
   refreshMode();
@@ -2279,6 +2293,14 @@ function connectEvents() {
       if (currentRun?.id === msg.runId) { currentRun.quota = msg.quota; if (msg.agyQuota !== undefined) currentRun.agyQuota = msg.agyQuota; currentRun.probe = msg.probe; renderCards(); }
     } else if (msg.type === 'quota') {
       config.quota[msg.provider] = msg.quota; renderQuotaBox();
+    } else if (msg.type === 'models') {
+      if (config?.providers?.[msg.provider] && Array.isArray(msg.models) && msg.models.length) {
+        config.providers[msg.provider].models = msg.models;
+        if (Array.isArray(msg.efforts) && msg.efforts.length) config.providers[msg.provider].efforts = msg.efforts;
+        for (const row of $$('#instances .inst-row')) {
+          if ($('.f-provider', row)?.value === msg.provider) row._syncModels?.();
+        }
+      }
     } else if (msg.type === 'reload') {
       api('/api/config').then((c) => {
         config = { ...c, prompts: config.prompts };

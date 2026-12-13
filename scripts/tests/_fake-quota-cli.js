@@ -29,7 +29,6 @@ if (tool === 'claude') {
   process.stdout.write(JSON.stringify({ command: { data: { groups: [{ name: 'Gemini Models', description: '', buckets }] } } }));
   process.exit(0);
 } else if (tool === 'codex' && rest[0] === 'app-server') {
-  log('codex app-server');
   let buf = '';
   const send = (o) => process.stdout.write(JSON.stringify(o) + '\n');
   process.stdin.setEncoding('utf8');
@@ -40,8 +39,22 @@ if (tool === 'claude') {
       let m; try { m = JSON.parse(l); } catch { continue; }
       if (m.method === 'initialize') send({ id: m.id, result: { userAgent: 'fake', codexHome: '', platformFamily: 'fake', platformOs: 'fake' } });
       else if (m.method === 'account/rateLimits/read') {
+        log('codex app-server');
         const snap = { limitId: 'codex', limitName: null, primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: now + 3600 }, secondary: { usedPercent: 30, windowDurationMins: 10080, resetsAt: now + 86400 * 4 }, planType: 'plus' };
         send({ id: m.id, result: { ordinaryUsageAllowed: true, rateLimits: snap, rateLimitsByLimitId: { codex: snap } } });
+      } else if (m.method === 'model/list') {
+        log('codex models');
+        send({
+          id: m.id,
+          result: {
+            data: [
+              { id: 'gpt-6.3-astra', model: 'gpt-6.3-astra', displayName: 'GPT-6.3-Astra', hidden: false, supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'medium' }, { reasoningEffort: 'high' }, { reasoningEffort: 'xhigh' }, { reasoningEffort: 'max' }] },
+              { id: 'gpt-6.2-sol', model: 'gpt-6.2-sol', displayName: 'GPT-6.2-Sol', hidden: false, supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'medium' }, { reasoningEffort: 'high' }] },
+              { id: 'gpt-hidden-internal', model: 'gpt-hidden-internal', displayName: 'Hidden', hidden: true },
+            ],
+            nextCursor: null,
+          },
+        });
       }
     }
   });

@@ -85,9 +85,22 @@ const claudeEntry = (atMs, resetsAtSec) => ({ provider: 'claude', at: new Date(a
 
     // 7. Leitura velha, sem data/quota.json, mas CRUCIBLE_STARTUP_QUOTA=0 (o que os testes usam): nenhuma leitura no início.
     fs.rmSync(path.join(app, 'data', 'quota.json'), { force: true });
-    const notQuota = (l) => l !== 'agy models' && !/--version$/.test(l); // versão do CLI não é leitura de cota
+    const notQuota = (l) => l !== 'agy models' && l !== 'codex models' && !/--version$/.test(l); // versão/modelos do CLI não é leitura de cota
     const total = readLines(callLog).filter(notQuota).length;
     s = await startServer(app, env({ CRUCIBLE_STARTUP_QUOTA: '0' }));
+    const codexCfg = await waitFor(async () => {
+      const c = (await api('GET', '/api/config')).data;
+      const ms = c?.providers?.codex?.models || [];
+      return ms.length === 2 && ms[0]?.id === 'gpt-6.3-astra' && c.providers.codex;
+    }, 10000);
+    t.ok('modelos do Codex descobertos dinamicamente via model/list (sem ocultos e com efforts)',
+      codexCfg?.models?.length === 2
+      && codexCfg.models[0].id === 'gpt-6.3-astra'
+      && codexCfg.models[0].label === 'GPT-6.3-Astra'
+      && codexCfg.models[0].efforts?.includes('xhigh')
+      && !codexCfg.models.some((m) => m.id === 'gpt-hidden-internal')
+      && codexCfg.efforts?.includes('max'),
+      JSON.stringify(codexCfg?.models));
     await sleep(3000);
     const extra = readLines(callLog).filter(notQuota).slice(total);
     t.ok('CRUCIBLE_STARTUP_QUOTA=0: nenhuma leitura de cota no início', extra.length === 0, extra.join(', '));

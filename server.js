@@ -119,6 +119,7 @@ function createServer(options = {}) {
 
   // ---------- providers ----------
   const dynamicModels = {};
+  const dynamicEfforts = {};
   const providerStats = {};
   function cleanChildEnv() {
     const env = { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' };
@@ -129,6 +130,13 @@ function createServer(options = {}) {
     const ps = readJson(path.join(resourcesDir, 'providers.json'));
     if (ps.antigravity && dynamicModels.antigravity?.length) {
       ps.antigravity = { ...ps.antigravity, models: dynamicModels.antigravity };
+    }
+    if (ps.codex && dynamicModels.codex?.length) {
+      ps.codex = {
+        ...ps.codex,
+        models: dynamicModels.codex,
+        ...(dynamicEfforts.codex?.length ? { efforts: dynamicEfforts.codex } : {}),
+      };
     }
     if (ps.opencode && !ps.opencode.models?.length && dynamicModels.opencode?.length) {
       ps.opencode = { ...ps.opencode, models: dynamicModels.opencode };
@@ -156,7 +164,11 @@ function createServer(options = {}) {
         seen.add(m[1]);
         list.push({ id: m[1], label: m[2].trim() });
       }
-      if (list.length) { dynamicModels.antigravity = list; agyModelsAt = Date.now(); }
+      if (list.length) {
+        dynamicModels.antigravity = list;
+        agyModelsAt = Date.now();
+        broadcast({ type: 'models', provider: 'antigravity', models: list });
+      }
     });
   }
 
@@ -211,7 +223,10 @@ function createServer(options = {}) {
         list.push({ id, label: id });
         if (list.length >= 60) break;
       }
-      if (list.length) dynamicModels.opencode = list;
+      if (list.length) {
+        dynamicModels.opencode = list;
+        broadcast({ type: 'models', provider: 'opencode', models: list });
+      }
     });
   }
 
@@ -1222,6 +1237,85 @@ function createServer(options = {}) {
     send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'crucible', version: '1.0' } } });
   }
 
+  let codexModelsInFlight = false;
+  let codexModelsAt = 0;
+  function refreshCodexModels() {
+    if (codexModelsInFlight) return;
+    codexModelsInFlight = true;
+    let child, timer, buf = '', settled = false, reqId = 2, pages = 0;
+    const list = [];
+    const seen = new Set();
+    const effortSet = new Set();
+    const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+    const settle = () => {
+      if (settled) return;
+      settled = true; codexModelsInFlight = false;
+      clearTimeout(timer);
+      if (child && child.exitCode === null && child.signalCode === null) {
+        try { child.stdin.end(); } catch {}
+        setTimeout(() => { if (child.exitCode === null && child.signalCode === null) killTree(child); }, 3000).unref();
+      }
+    };
+    try { child = spawn(loadProviders().codex?.command || 'codex', ['app-server'], { shell: true, windowsHide: true, detached: !IS_WIN, env: cleanChildEnv() }); }
+    catch { settle(); return; }
+    probes.add(child);
+    timer = setTimeout(settle, 20000);
+    const send = (o) => { try { child.stdin.write(JSON.stringify(o) + '\n'); } catch {} };
+    child.stdin.on('error', () => {});
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (c) => {
+      buf += c; let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const l = buf.slice(0, i); buf = buf.slice(i + 1);
+        let m; try { m = JSON.parse(l); } catch { continue; }
+        if (m.id === 1) {
+          if (m.error) return settle();
+          send({ method: 'initialized', params: {} });
+          send({ id: reqId, method: 'model/list', params: { limit: 100 } });
+        } else if (m.id === reqId) {
+          if (m.error) return settle();
+          const items = Array.isArray(m.result?.data) ? m.result.data : [];
+          for (const it of items) {
+            if (!it || it.hidden === true) continue;
+            const id = String(it.model || it.id || '').trim();
+            if (!id || seen.has(id)) continue;
+            seen.add(id);
+            const label = String(it.displayName || id).trim();
+            const efforts = Array.isArray(it.supportedReasoningEfforts)
+              ? [...new Set(it.supportedReasoningEfforts.map((e) => (typeof e === 'string' ? e : e?.reasoningEffort)).filter(Boolean))]
+              : [];
+            for (const ef of efforts) effortSet.add(ef);
+            list.push(efforts.length ? { id, label, efforts } : { id, label });
+          }
+          const cursor = m.result?.nextCursor;
+          if (cursor && pages < 5) {
+            pages++;
+            reqId++;
+            send({ id: reqId, method: 'model/list', params: { limit: 100, cursor } });
+          } else {
+            if (list.length) {
+              dynamicModels.codex = list;
+              const sortedEfforts = [...effortSet].sort((a, b) => {
+                const ia = EFFORT_ORDER.indexOf(a), ib = EFFORT_ORDER.indexOf(b);
+                if (ia >= 0 && ib >= 0) return ia - ib;
+                if (ia >= 0) return -1;
+                if (ib >= 0) return 1;
+                return a.localeCompare(b);
+              });
+              if (sortedEfforts.length) dynamicEfforts.codex = sortedEfforts;
+              codexModelsAt = Date.now();
+              broadcast({ type: 'models', provider: 'codex', models: list, ...(sortedEfforts.length ? { efforts: sortedEfforts } : {}) });
+            }
+            return settle();
+          }
+        }
+      }
+    });
+    child.on('error', settle);
+    child.on('close', () => { probes.delete(child); settle(); });
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'crucible', version: '1.0' } } });
+  }
+
   function onRunFinished(run) {
     if (run.finishedAt) return;
     const wsBytes = run.workspacePurged ? 0 : dirSizeBytes(runBaseDir(run.id)) + (logsRoot ? dirSizeBytes(runLogsDir(run.id)) : 0);
@@ -1689,6 +1783,7 @@ function createServer(options = {}) {
       }
       if (p === '/api/config' && req.method === 'GET') {
         if (availability.antigravity && Date.now() - agyModelsAt > 60000) refreshAgyModels();
+        if (availability.codex && Date.now() - codexModelsAt > 60000) refreshCodexModels();
         refreshRemotePricing().catch(() => {});
         return send(res, 200, {
           providers: loadProviders(), availability, cliVersions: cliVersionInfo(), diagnostics: diagnostics(), skills: listSkills(), plugins: listClaudePlugins(),
@@ -2067,7 +2162,10 @@ function createServer(options = {}) {
           if (startup && startupQuotaEnabled()) refreshAgyQuota({ startup: true });
           refreshAgyModels();
         }
-        if (!err && key === 'codex' && startup && startupQuotaEnabled()) refreshCodexQuota({ startup: true });
+        if (!err && key === 'codex') {
+          if (startup && startupQuotaEnabled()) refreshCodexQuota({ startup: true });
+          refreshCodexModels();
+        }
         if (!err && key === 'claude' && startup) startupClaudeQuota();
         if (err) { delete installedVersions[key]; return resolve(); }
         cliVersion(p).then((v) => { if (/\d+\.\d+/.test(v)) installedVersions[key] = v; resolve(); });
