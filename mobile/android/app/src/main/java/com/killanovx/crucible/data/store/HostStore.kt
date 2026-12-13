@@ -7,6 +7,7 @@ import com.killanovx.crucible.data.crypto.E2eCrypto
 import com.killanovx.crucible.data.model.HostProfile
 import com.killanovx.crucible.data.model.ThemePreference
 import com.killanovx.crucible.data.model.TransportPreference
+import com.killanovx.crucible.data.model.UiPrefs
 import kotlinx.serialization.encodeToString
 import java.security.KeyStore
 import java.util.Base64
@@ -16,8 +17,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Armazenamento criptografado em Android Keystore (AES-256-GCM) para tokens, chaves E2E e hosts pareados.
- * Sem dependências alpha externas; funciona em todas as APIs >= 26.
+ * Armazenamento criptografado em Android Keystore (AES-256-GCM) para tokens, chaves E2E e hosts pareados,
+ * além das preferências locais do app (tema, rota de rede, notificações, auto-update e fallback de UiPrefs).
  */
 class HostStore(context: Context) {
     private val prefs = context.getSharedPreferences("crucible_secure_store", Context.MODE_PRIVATE)
@@ -32,6 +33,8 @@ class HostStore(context: Context) {
         private const val PREF_THEME = "theme_pref"
         private const val PREF_NOTIFY_FINISH = "notify_finish"
         private const val PREF_BG_MONITOR = "bg_monitor"
+        private const val PREF_AUTO_CHECK_UPDATES = "auto_check_updates"
+        private const val PREF_UI_PREFS_JSON = "ui_prefs_json"
     }
 
     private fun getOrCreateKey(): SecretKey {
@@ -140,4 +143,16 @@ class HostStore(context: Context) {
 
     fun getBgMonitor(): Boolean = prefs.getBoolean(PREF_BG_MONITOR, true)
     fun setBgMonitor(enabled: Boolean) = prefs.edit().putBoolean(PREF_BG_MONITOR, enabled).apply()
+
+    fun getAutoCheckUpdates(): Boolean = prefs.getBoolean(PREF_AUTO_CHECK_UPDATES, true)
+    fun setAutoCheckUpdates(enabled: Boolean) = prefs.edit().putBoolean(PREF_AUTO_CHECK_UPDATES, enabled).apply()
+
+    fun getUiPrefs(): UiPrefs {
+        val raw = prefs.getString(PREF_UI_PREFS_JSON, null) ?: return UiPrefs()
+        return runCatching { json.decodeFromString<UiPrefs>(raw) }.getOrDefault(UiPrefs())
+    }
+
+    fun setUiPrefs(uiPrefs: UiPrefs) {
+        prefs.edit().putString(PREF_UI_PREFS_JSON, json.encodeToString(uiPrefs)).apply()
+    }
 }

@@ -6,13 +6,21 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,10 +29,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.killanovx.crucible.data.CrucibleRepository
-import com.killanovx.crucible.ui.components.DnaTextButton
 import com.killanovx.crucible.ui.theme.CrucibleDimens
 import com.killanovx.crucible.ui.theme.CrucibleType
 import com.killanovx.crucible.ui.theme.LocalCrucibleColors
@@ -61,26 +70,55 @@ fun PreviewScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(c.surface)
-                .padding(horizontal = CrucibleDimens.s3, vertical = CrucibleDimens.s2),
+                .background(c.bg)
+                .padding(horizontal = CrucibleDimens.s4, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DnaTextButton("Voltar", onClick = onBack)
-            Text(
-                text = "Preview · $title",
-                style = CrucibleType.h3,
-                color = c.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(horizontal = CrucibleDimens.s2),
-            )
-            DnaTextButton("Recarregar", onClick = { webViewRef?.reload() })
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(CrucibleDimens.rPill))
+                        .background(c.surface)
+                        .border(1.dp, c.surfaceBorder, RoundedCornerShape(CrucibleDimens.rPill))
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar", tint = c.text, modifier = Modifier.size(18.dp))
+                }
+                Text(
+                    text = "Preview · $title",
+                    style = CrucibleType.h2,
+                    color = c.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(CrucibleDimens.rPill))
+                    .background(c.surface)
+                    .border(1.dp, c.surfaceBorder, RoundedCornerShape(CrucibleDimens.rPill))
+                    .clickable { webViewRef?.reload() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Refresh, contentDescription = "Recarregar", tint = c.textSecondary, modifier = Modifier.size(18.dp))
+            }
         }
-        HorizontalDivider(color = c.border)
 
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = CrucibleDimens.s3)
+                .padding(bottom = CrucibleDimens.s3)
+                .clip(RoundedCornerShape(CrucibleDimens.rLg))
+                .border(1.dp, c.surfaceBorder, RoundedCornerShape(CrucibleDimens.rLg)),
             factory = { ctx ->
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true

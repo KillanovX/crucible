@@ -1,6 +1,7 @@
 package com.killanovx.crucible.data
 
 import android.content.Context
+import com.killanovx.crucible.data.model.CloudStatus
 import com.killanovx.crucible.data.model.ConfigResponse
 import com.killanovx.crucible.data.model.ConnectionMode
 import com.killanovx.crucible.data.model.ConnectionState
@@ -11,6 +12,7 @@ import com.killanovx.crucible.data.model.FileEntry
 import com.killanovx.crucible.data.model.FolderInfo
 import com.killanovx.crucible.data.model.HistoryRow
 import com.killanovx.crucible.data.model.HostProfile
+import com.killanovx.crucible.data.model.PricingSyncResponse
 import com.killanovx.crucible.data.model.PromptItem
 import com.killanovx.crucible.data.model.RateRequest
 import com.killanovx.crucible.data.model.RealtimeEvent
@@ -18,15 +20,21 @@ import com.killanovx.crucible.data.model.RunDetail
 import com.killanovx.crucible.data.model.RunSummary
 import com.killanovx.crucible.data.model.ShareInfo
 import com.killanovx.crucible.data.model.ShareRequest
+import com.killanovx.crucible.data.model.StorageStats
 import com.killanovx.crucible.data.model.SuiteDetail
 import com.killanovx.crucible.data.model.SuiteSummary
 import com.killanovx.crucible.data.model.ThemePreference
 import com.killanovx.crucible.data.model.TimelineResponse
 import com.killanovx.crucible.data.model.TransportPreference
+import com.killanovx.crucible.data.model.UiPrefs
 import com.killanovx.crucible.data.store.HostStore
 import com.killanovx.crucible.data.transport.CrucibleApi
 import com.killanovx.crucible.data.transport.CrucibleTransport
 import com.killanovx.crucible.data.transport.TransportResponse
+import com.killanovx.crucible.data.updater.AndroidReleaseInfo
+import com.killanovx.crucible.data.updater.AppUpdater
+import com.killanovx.crucible.data.updater.InstallLaunchResult
+import com.killanovx.crucible.data.updater.UpdateState
 import com.killanovx.crucible.service.CrucibleMonitorService
 import com.killanovx.crucible.service.NotificationHelper
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +49,9 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * Repositório central reativo do Crucible Mobile.
- * Mantém estado sincronizado em tempo real via SSE (LAN) ou Relay E2E (5G) e dispara notificações Android.
+ * Mantém estado sincronizado em tempo real via SSE (LAN) ou Relay E2E (5G),
+ * preferências sincronizadas com o Desktop (`mm.prefs`), storage/cloud status,
+ * notificações Android e atualizações via GitHub Releases.
  */
 class CrucibleRepository(context: Context) {
     private val appContext = context.applicationContext
@@ -50,8 +60,10 @@ class CrucibleRepository(context: Context) {
     val hostStore = HostStore(appContext)
     val transport = CrucibleTransport(appContext)
     val api = CrucibleApi(transport)
+    val updater = AppUpdater(appContext)
 
     val connectionState: StateFlow<ConnectionState> = transport.connectionState
+    val updateState: StateFlow<UpdateState> = updater.state
 
     private val _hosts = MutableStateFlow(hostStore.listHosts())
     val hosts: StateFlow<List<HostProfile>> = _hosts.asStateFlow()
@@ -71,8 +83,20 @@ class CrucibleRepository(context: Context) {
     private val _bgMonitor = MutableStateFlow(hostStore.getBgMonitor())
     val bgMonitor: StateFlow<Boolean> = _bgMonitor.asStateFlow()
 
+    private val _autoCheckUpdates = MutableStateFlow(hostStore.getAutoCheckUpdates())
+    val autoCheckUpdates: StateFlow<Boolean> = _autoCheckUpdates.asStateFlow()
+
+    private val _uiPrefs = MutableStateFlow(hostStore.getUiPrefs())
+    val uiPrefs: StateFlow<UiPrefs> = _uiPrefs.asStateFlow()
+
     private val _config = MutableStateFlow<ConfigResponse?>(null)
     val config: StateFlow<ConfigResponse?> = _config.asStateFlow()
+
+    private val _storageStats = MutableStateFlow<StorageStats?>(null)
+    val storageStats: StateFlow<StorageStats?> = _storageStats.asStateFlow()
+
+    private val _cloudStatus = MutableStateFlow<CloudStatus?>(null)
+    val cloudStatus: StateFlow<CloudStatus?> = _cloudStatus.asStateFlow()
 
     private val _prompts = MutableStateFlow<List<PromptItem>>(emptyList())
     val prompts: StateFlow<List<PromptItem>> = _prompts.asStateFlow()
@@ -132,6 +156,11 @@ class CrucibleRepository(context: Context) {
         // Conecta automaticamente se já houver PC pareado
         _activeHost.value?.let { host ->
             transport.connect(host, _transportPref.value)
+        }
+
+        // Verifica atualizações do app Android nas GitHub Releases ao abrir
+        if (_autoCheckUpdates.value) {
+            scope.launch { runCatching { updater.checkForUpdates() } }
         }
     }
 
@@ -241,7 +270,7 @@ class CrucibleRepository(context: Context) {
         }
     }
 
-    // ---------------- HOSTS & PREFERÊNCIAS ----------------
+    // ---------------- HOSTS, PREFERÊNCIAS & ATUALIZAÇÕES ----------------
 
     suspend fun pairWithCode(code: String, deviceName: String? = null): HostProfile {
         val profile = transport.pairWithCode(code, deviceName)
@@ -300,12 +329,32 @@ class CrucibleRepository(context: Context) {
         syncMonitorService()
     }
 
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        hostStore.setAutoCheckUpdates(enabled)
+        _autoCheckUpdates.value = enabled
+    }
+
+    fun updateUiPrefs(transform: (UiPrefs) -> UiPrefs) {
+        val next = transform(_uiPrefs.value)
+        _uiPrefs.value = next
+        hostStore.setUiPrefs(next)
+        if (connectionState.value.isConnected) {
+            scope.launch { runCatching { api.patchUiPrefs(next) } }
+        }
+    }
+
+    suspend fun checkAppUpdates(): UpdateState = updater.checkForUpdates()
+    suspend fun downloadAppUpdate(release: AndroidReleaseInfo): UpdateState = updater.downloadUpdate(release)
+    fun installAppUpdate(apkPath: String): InstallLaunchResult = updater.launchInstall(apkPath)
+
     fun setReuseDraft(run: RunDetail?) {
         _reuseDraft.value = run
     }
 
     private fun clearCachedRemoteData() {
         _config.value = null
+        _storageStats.value = null
+        _cloudStatus.value = null
         _prompts.value = emptyList()
         _quota.value = JsonObject(emptyMap())
         _runs.value = emptyList()
@@ -326,6 +375,11 @@ class CrucibleRepository(context: Context) {
             runCatching { api.getConfig() }.onSuccess { cfg ->
                 _config.value = cfg
                 _quota.value = cfg.quota
+                if (cfg.settings.containsKey("mm.prefs")) {
+                    val synced = UiPrefs.fromSettingsMap(cfg.settings)
+                    _uiPrefs.value = synced
+                    hostStore.setUiPrefs(synced)
+                }
             }
             runCatching { api.getPrompts() }.onSuccess { _prompts.value = it }
             refreshRunsAndSuites()
@@ -333,6 +387,27 @@ class CrucibleRepository(context: Context) {
         } finally {
             _isRefreshing.value = false
         }
+    }
+
+    suspend fun refreshSettingsData() {
+        if (!connectionState.value.isConnected) return
+        runCatching { api.getConfig() }.onSuccess { cfg ->
+            _config.value = cfg
+            _quota.value = cfg.quota
+            if (cfg.settings.containsKey("mm.prefs")) {
+                val synced = UiPrefs.fromSettingsMap(cfg.settings)
+                _uiPrefs.value = synced
+                hostStore.setUiPrefs(synced)
+            }
+        }
+        runCatching { api.getStorage() }.onSuccess { _storageStats.value = it }
+        runCatching { api.getCloudStatus() }.onSuccess { _cloudStatus.value = it }
+    }
+
+    suspend fun syncPricing(): PricingSyncResponse {
+        val res = api.syncPricing()
+        _config.update { cfg -> cfg?.copy(pricing = res.pricing ?: cfg.pricing) }
+        return res
     }
 
     suspend fun refreshRunsAndSuites() {
@@ -345,7 +420,7 @@ class CrucibleRepository(context: Context) {
     suspend fun refreshHistory() {
         if (!connectionState.value.isConnected) return
         runCatching { api.getQuota() }.onSuccess { _quota.value = it }
-        runCatching { api.getHistory() }.onSuccess { _history.value = it }
+        runCatching { api.getHistory() }.onSuccess { _history.value = it.rows }
     }
 
     suspend fun loadRunDetail(runId: String): RunDetail {

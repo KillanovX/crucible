@@ -1,18 +1,27 @@
 package com.killanovx.crucible.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,26 +30,40 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.killanovx.crucible.BuildConfig
 import com.killanovx.crucible.data.CrucibleRepository
 import com.killanovx.crucible.data.model.ThemePreference
 import com.killanovx.crucible.data.model.TransportPreference
+import com.killanovx.crucible.data.updater.InstallLaunchResult
+import com.killanovx.crucible.data.updater.UpdateState
 import com.killanovx.crucible.ui.components.DnaPanel
+import com.killanovx.crucible.ui.components.DnaPrimaryButton
+import com.killanovx.crucible.ui.components.DnaProgressBar
 import com.killanovx.crucible.ui.components.DnaSecondaryButton
 import com.killanovx.crucible.ui.components.DnaSegmentedControl
 import com.killanovx.crucible.ui.components.DnaSwitchRow
 import com.killanovx.crucible.ui.components.DnaTextButton
+import com.killanovx.crucible.ui.components.MetallicPillButton
 import com.killanovx.crucible.ui.theme.CrucibleDimens
 import com.killanovx.crucible.ui.theme.CrucibleType
 import com.killanovx.crucible.ui.theme.LocalCrucibleColors
+import com.killanovx.crucible.util.Formatters
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     repo: CrucibleRepository,
     onPairAnother: () -> Unit,
 ) {
     val c = LocalCrucibleColors.current
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+
     val connState by repo.connectionState.collectAsState()
     val hosts by repo.hosts.collectAsState()
     val activeHost by repo.activeHost.collectAsState()
@@ -48,10 +71,22 @@ fun SettingsScreen(
     val themePref by repo.themePref.collectAsState()
     val notifyFinish by repo.notifyOnFinish.collectAsState()
     val bgMonitor by repo.bgMonitor.collectAsState()
+    val autoCheckUpdates by repo.autoCheckUpdates.collectAsState()
+    val uiPrefs by repo.uiPrefs.collectAsState()
     val config by repo.config.collectAsState()
+    val storage by repo.storageStats.collectAsState()
+    val cloud by repo.cloudStatus.collectAsState()
+    val updateState by repo.updateState.collectAsState()
 
     var rechecking by remember { mutableStateOf(false) }
+    var syncingPricing by remember { mutableStateOf(false) }
+    var pricingMessage by remember { mutableStateOf<String?>(null) }
+    var installNotice by remember { mutableStateOf<String?>(null) }
     var confirmRemoveId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(connState.isConnected) {
+        if (connState.isConnected) repo.refreshSettingsData()
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -60,56 +95,381 @@ fun SettingsScreen(
         contentPadding = PaddingValues(CrucibleDimens.s4),
         verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s4),
     ) {
+        // CABEÇALHO
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s1)) {
-                Text("Conexão e ajustes", style = CrucibleType.h1, color = c.text)
-                Text(connState.summaryText(), style = CrucibleType.small, color = c.textMuted)
+            Column(
+                modifier = Modifier.padding(horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("Configurações", style = CrucibleType.h1, color = c.text)
+                Text(
+                    text = "Crucible Mobile v${BuildConfig.VERSION_NAME} · ${connState.summaryText()}",
+                    style = CrucibleType.small,
+                    color = c.textMuted,
+                )
             }
         }
 
-        // STATUS DA CONEXÃO ATUAL
+        // 1. APARÊNCIA (idêntico ao Desktop #themeTitle)
         item {
             DnaPanel {
                 Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
-                    Text("Computador conectado", style = CrucibleType.h2, color = c.text)
-                    activeHost?.let { host ->
-                        InfoRow("Computador", host.hostName)
-                        InfoRow("Estado", connState.summaryText())
-                        if (host.lanUrls.isNotEmpty()) {
-                            InfoRow("Wi-Fi / LAN", host.lanUrls.joinToString("\n"), mono = true)
-                        }
-                        InfoRow("Relay 5G", host.relayUrl.ifBlank { "Não configurado no QR" }, mono = host.relayUrl.isNotBlank())
-                        InfoRow("Criptografia", "AES-256-GCM ponta a ponta")
-                        config?.buildInfo?.version?.let { InfoRow("Crucible PC", "v$it", mono = true) }
+                    Text("Aparência", style = CrucibleType.h2, color = c.text)
+                    Text(
+                        "Escolha o tema da interface ou acompanhe a preferência do sistema.",
+                        style = CrucibleType.small,
+                        color = c.textMuted,
+                    )
+                    DnaSegmentedControl(
+                        options = ThemePreference.entries.map { it.id to it.label },
+                        selectedKey = themePref.id,
+                        onSelect = { key ->
+                            ThemePreference.entries.firstOrNull { it.id == key }?.let { repo.setThemePref(it) }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+
+        // 2. ATUALIZAÇÕES (idêntico ao Desktop #updatesPanel — busca e instala APKs das GitHub Releases)
+        item {
+            DnaPanel {
+                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Atualizações", style = CrucibleType.h2, color = c.text)
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            style = CrucibleType.numCaption,
+                            color = c.textMuted,
+                        )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
-                        DnaSecondaryButton("Reconectar", onClick = { repo.reconnectNow() })
-                        DnaTextButton(
-                            text = if (rechecking) "Verificando CLIs…" else "Reverificar CLIs",
-                            enabled = connState.isConnected && !rechecking,
+
+                    DnaSwitchRow(
+                        title = "Verificar atualizações automaticamente",
+                        subtitle = "Busca novas releases Android no GitHub ao abrir o aplicativo.",
+                        checked = autoCheckUpdates,
+                        onCheckedChange = { repo.setAutoCheckUpdates(it) },
+                    )
+
+                    val statusLine = when (val st = updateState) {
+                        is UpdateState.Idle -> "Versão instalada: v${BuildConfig.VERSION_NAME}. Toque em Verificar agora para consultar as releases."
+                        is UpdateState.Checking -> "Verificando releases no GitHub…"
+                        is UpdateState.UpToDate -> "Você já está na versão mais recente (v${BuildConfig.VERSION_NAME})."
+                        is UpdateState.Available -> "Nova versão v${st.release.version} disponível (${Formatters.fmtBytes(st.release.apkSizeBytes)})."
+                        is UpdateState.Downloading -> {
+                            val progressTxt = if (st.totalBytes > 0L) {
+                                "${st.progressPercent}% · ${Formatters.fmtBytes(st.bytesRead)} / ${Formatters.fmtBytes(st.totalBytes)}"
+                            } else {
+                                Formatters.fmtBytes(st.bytesRead)
+                            }
+                            "Baixando Crucible Mobile v${st.release.version} ($progressTxt)…"
+                        }
+                        is UpdateState.ReadyToInstall -> "Atualização v${st.release.version} baixada e pronta para instalar."
+                        is UpdateState.Error -> st.message
+                    }
+                    val statusColor = when (updateState) {
+                        is UpdateState.Error -> c.danger
+                        is UpdateState.Available, is UpdateState.ReadyToInstall -> c.text
+                        else -> c.textSecondary
+                    }
+                    Text(statusLine, style = CrucibleType.small, color = statusColor)
+
+                    if (updateState is UpdateState.Downloading) {
+                        val dl = updateState as UpdateState.Downloading
+                        DnaProgressBar(fraction = dl.progressPercent / 100f, dangerThreshold = 2f)
+                    }
+
+                    val relNotes = when (val st = updateState) {
+                        is UpdateState.Available -> st.release
+                        is UpdateState.Downloading -> st.release
+                        is UpdateState.ReadyToInstall -> st.release
+                        else -> null
+                    }
+                    if (relNotes != null && relNotes.notes.isNotBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(CrucibleDimens.rMd))
+                                .background(c.elevated)
+                                .border(1.dp, c.surfaceBorder, RoundedCornerShape(CrucibleDimens.rMd))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(relNotes.title, style = CrucibleType.caption, color = c.text)
+                            Text(relNotes.notes.take(420), style = CrucibleType.small, color = c.textSecondary)
+                        }
+                    }
+
+                    if (!installNotice.isNullOrBlank()) {
+                        Text(installNotice!!, style = CrucibleType.small, color = c.warning)
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s2),
+                        verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2),
+                    ) {
+                        val busy = updateState is UpdateState.Checking || updateState is UpdateState.Downloading
+                        DnaSecondaryButton(
+                            text = if (updateState is UpdateState.Checking) "Verificando…" else "Verificar agora",
+                            enabled = !busy,
                             onClick = {
-                                rechecking = true
-                                scope.launch {
-                                    runCatching { repo.recheckProviders() }
-                                    rechecking = false
-                                }
+                                installNotice = null
+                                scope.launch { repo.checkAppUpdates() }
                             },
+                        )
+
+                        when (val st = updateState) {
+                            is UpdateState.Available -> {
+                                MetallicPillButton(
+                                    text = "Baixar v${st.release.version}",
+                                    onClick = {
+                                        installNotice = null
+                                        scope.launch { repo.downloadAppUpdate(st.release) }
+                                    },
+                                )
+                            }
+                            is UpdateState.ReadyToInstall -> {
+                                MetallicPillButton(
+                                    text = "Instalar atualização",
+                                    onClick = {
+                                        installNotice = null
+                                        when (val res = repo.installAppUpdate(st.apkPath)) {
+                                            is InstallLaunchResult.Launched -> {
+                                                installNotice = "Instalador do Android aberto."
+                                            }
+                                            is InstallLaunchResult.NeedsUnknownSourcesPermission -> {
+                                                installNotice = "Permita a instalação de apps desconhecidos para o Crucible e toque em Instalar atualização novamente."
+                                                runCatching { ctx.startActivity(res.settingsIntent) }
+                                            }
+                                            is InstallLaunchResult.Failed -> {
+                                                installNotice = res.message
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                            else -> Unit
+                        }
+
+                        if (relNotes != null && relNotes.htmlUrl.isNotBlank()) {
+                            DnaTextButton("Ver no GitHub", onClick = {
+                                runCatching {
+                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(relNotes.htmlUrl)))
+                                }
+                            })
+                        }
+                    }
+
+                    Text(
+                        text = "Fonte: github.com/KillanovX/crucible (releases android-v*).",
+                        style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal),
+                        color = c.textMuted,
+                    )
+                }
+            }
+        }
+
+        // 3. DESEMPENHO E PREVIEWS (idêntico ao Desktop #perfTitle — sincronizado com o PC)
+        item {
+            DnaPanel {
+                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
+                    Text("Desempenho e previews", style = CrucibleType.h2, color = c.text)
+                    Text(
+                        "Miniaturas em tempo real carregam páginas dentro dos cards. Em aparelhos mais simples ou em 5G, limitar esse carregamento economiza dados, memória e bateria.",
+                        style = CrucibleType.small,
+                        color = c.textMuted,
+                    )
+                    DnaSwitchRow(
+                        title = "Preview em tempo real nos cards",
+                        subtitle = "Exibe as páginas geradas diretamente nas miniaturas 16:10 da tela do benchmark.",
+                        checked = uiPrefs.previewRealtime,
+                        onCheckedChange = { v -> repo.updateUiPrefs { it.copy(previewRealtime = v) } },
+                    )
+                    DnaSwitchRow(
+                        title = "Carregar preview apenas ao tocar na miniatura",
+                        subtitle = "Mantém o card leve até você tocar para carregar a prévia embutida.",
+                        checked = uiPrefs.previewHover,
+                        enabled = uiPrefs.previewRealtime,
+                        indented = true,
+                        onCheckedChange = { v -> repo.updateUiPrefs { it.copy(previewHover = v) } },
+                    )
+                    DnaSwitchRow(
+                        title = "Animação de glifos nos cards em execução",
+                        subtitle = "Exibe a matriz animada na área de preview enquanto a instância está rodando.",
+                        checked = uiPrefs.runningGlyphAnim,
+                        onCheckedChange = { v -> repo.updateUiPrefs { it.copy(runningGlyphAnim = v) } },
+                    )
+                    DnaSwitchRow(
+                        title = "Mostrar CLIs experimentais",
+                        subtitle = "Cursor e Aider aparecem na escolha de instâncias ao criar novos benchmarks.",
+                        checked = uiPrefs.showExperimental,
+                        onCheckedChange = { v -> repo.updateUiPrefs { it.copy(showExperimental = v) } },
+                    )
+                }
+            }
+        }
+
+        // 4. AVALIAÇÃO ÀS CEGAS (idêntico ao Desktop #blindPrefsTitle — sincronizado com o PC)
+        item {
+            DnaPanel {
+                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
+                    Text("Avaliação às cegas", style = CrucibleType.h2, color = c.text)
+                    Text(
+                        "No modo às cegas, nomes, harnesses, custo, cota e cache já ficam ocultos por padrão. Ative as opções abaixo para ocultar pistas extras do modelo.",
+                        style = CrucibleType.small,
+                        color = c.textMuted,
+                    )
+                    DnaSwitchRow(
+                        title = "Ocultar tempo de execução",
+                        subtitle = "Esconde a duração nos cards e na tabela comparativa.",
+                        checked = uiPrefs.blindHideTime,
+                        onCheckedChange = { v -> repo.updateUiPrefs { it.copy(blindHideTime = v) } },
+                    )
+                    DnaSwitchRow(
+                        title = "Ocultar tokens de entrada e saída",
+                        subtitle = "Esconde a contagem de tokens nos cards e na tabela.",
+                        checked = uiPrefs.blindHideTokens,
+                        onCheckedChange = { v -> repo.updateUiPrefs { it.copy(blindHideTokens = v) } },
+                    )
+                    DnaSwitchRow(
+                        title = "Ocultar turnos, ferramentas e arquivos",
+                        subtitle = "Esconde turnos, chamadas de ferramentas e arquivos alterados nos cards.",
+                        checked = uiPrefs.blindHideActivity,
+                        onCheckedChange = { v -> repo.updateUiPrefs { it.copy(blindHideActivity = v) } },
+                    )
+                    DnaSwitchRow(
+                        title = "Ocultar log, linha do tempo e arquivos",
+                        subtitle = "Esconde os botões Ver log, Linha do tempo e Ver arquivos e evita trechos do log na miniatura.",
+                        checked = uiPrefs.blindHideInspect,
+                        onCheckedChange = { v -> repo.updateUiPrefs { it.copy(blindHideInspect = v) } },
+                    )
+                }
+            }
+        }
+
+        // 5. PREÇOS DE MODELOS (idêntico ao Desktop #pricingTitle)
+        item {
+            DnaPanel {
+                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
+                    Text("Preços de modelos", style = CrucibleType.h2, color = c.text)
+                    Text(
+                        "O arquivo local pricing.json do PC tem prioridade. Modelos novos são preenchidos automaticamente pelo catálogo público.",
+                        style = CrucibleType.small,
+                        color = c.textMuted,
+                    )
+                    val sync = config?.pricing?.sync
+                    val syncLabel = if (sync?.syncedAt != null) {
+                        "Última sincronização: ${Formatters.fmtDateTime(sync.syncedAt)} · ${sync.count} entradas em cache."
+                    } else if (!connState.isConnected) {
+                        "Conecte-se ao PC para ver o estado da tabela de preços."
+                    } else {
+                        "Nenhuma sincronização realizada ainda."
+                    }
+                    Text(syncLabel, style = CrucibleType.small, color = c.textSecondary)
+                    if (!pricingMessage.isNullOrBlank()) {
+                        Text(pricingMessage!!, style = CrucibleType.small, color = c.text)
+                    }
+                    DnaSecondaryButton(
+                        text = if (syncingPricing) "Atualizando…" else "Atualizar preços agora",
+                        enabled = connState.isConnected && !syncingPricing,
+                        onClick = {
+                            syncingPricing = true
+                            pricingMessage = null
+                            scope.launch {
+                                runCatching { repo.syncPricing() }
+                                    .onSuccess { res ->
+                                        pricingMessage = "Preços atualizados (${res.synced?.count ?: 0} entradas)."
+                                    }
+                                    .onFailure { err ->
+                                        pricingMessage = err.message ?: "Não foi possível atualizar preços."
+                                    }
+                                syncingPricing = false
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        // 6. ARMAZENAMENTO E DADOS DO PC (idêntico ao Desktop #storageTitle)
+        item {
+            DnaPanel {
+                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
+                    Text("Armazenamento e dados do PC", style = CrucibleType.h2, color = c.text)
+                    Text(
+                        "Benchmarks, notas, custos, histórico e preferências ficam no banco SQLite do seu computador.",
+                        style = CrucibleType.small,
+                        color = c.textMuted,
+                    )
+                    val st = storage
+                    if (st != null) {
+                        ConfigKeyValue("Pasta ativa", st.dataDir, mono = true)
+                        ConfigKeyValue(
+                            "Banco SQLite",
+                            "${Formatters.fmtBytes(st.sizes.db)} · ${st.counts.runs} benchmarks (${st.counts.purgedRuns} com arquivos limpos)",
+                            mono = true,
+                        )
+                        ConfigKeyValue(
+                            "Workspaces e logs",
+                            Formatters.fmtBytes(st.sizes.workspaces + st.sizes.logs),
+                            mono = true,
+                        )
+                        ConfigKeyValue(
+                            "Shares, verify e backups",
+                            Formatters.fmtBytes(st.sizes.shares + st.sizes.verify + st.sizes.backups),
+                            mono = true,
+                        )
+                        ConfigKeyValue(
+                            "Total em disco",
+                            Formatters.fmtBytes(st.sizes.total),
+                            mono = true,
+                            emphasize = true,
+                        )
+                    } else {
+                        Text(
+                            if (connState.isConnected) "Carregando uso de disco do PC…" else "Conecte-se ao PC para ver o uso de armazenamento.",
+                            style = CrucibleType.small,
+                            color = c.textMuted,
                         )
                     }
                 }
             }
         }
 
-        // MODO DE TRANSPORTE (WI-FI <-> 5G)
+        // 7. ACESSO REMOTO, ROTA DE REDE E NOTIFICAÇÕES
         item {
             DnaPanel {
                 Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
-                    Text("Rota de rede", style = CrucibleType.h2, color = c.text)
-                    Text(
-                        "No modo automático, o app usa Wi-Fi local em casa para velocidade máxima e troca sozinho para o Relay quando você sai para o 5G.",
-                        style = CrucibleType.small,
-                        color = c.textSecondary,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Acesso remoto e conexão", style = CrucibleType.h2, color = c.text)
+                        DnaTextButton("Parear outro PC", onClick = onPairAnother)
+                    }
+
+                    activeHost?.let { host ->
+                        ConfigKeyValue("Computador", host.hostName)
+                        ConfigKeyValue("Estado", connState.summaryText())
+                        if (host.lanUrls.isNotEmpty()) {
+                            ConfigKeyValue("Wi-Fi / LAN", host.lanUrls.joinToString("\n"), mono = true)
+                        }
+                        ConfigKeyValue(
+                            "Relay 5G",
+                            host.relayUrl.ifBlank { "Não configurado no QR" },
+                            mono = host.relayUrl.isNotBlank(),
+                        )
+                        ConfigKeyValue("Criptografia", "AES-256-GCM ponta a ponta")
+                        config?.buildInfo?.version?.let { ConfigKeyValue("Crucible PC", "v$it", mono = true) }
+                    }
+
+                    Text("Rota de rede (Wi-Fi ↔ 5G)", style = CrucibleType.caption, color = c.textSecondary)
                     DnaSegmentedControl(
                         options = listOf(
                             TransportPreference.AUTO.id to "Automático",
@@ -122,74 +482,25 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                }
-            }
-        }
 
-        // HOSTS PAREADOS
-        item {
-            DnaPanel {
-                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s2),
+                        verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2),
                     ) {
-                        Text("Computadores pareados", style = CrucibleType.h2, color = c.text)
-                        DnaTextButton("Parear outro PC", onClick = onPairAnother)
-                    }
-                    hosts.forEachIndexed { idx, h ->
-                        if (idx > 0) HorizontalDivider(color = c.border)
-                        val isActive = h.hostId == activeHost?.hostId
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(h.hostName, style = CrucibleType.h3, color = c.text)
-                                Text(
-                                    if (isActive) "Ativo" else "Pareado",
-                                    style = CrucibleType.caption,
-                                    color = if (isActive) c.text else c.textMuted,
-                                )
-                            }
-                            Row {
-                                if (!isActive) {
-                                    DnaTextButton("Usar", onClick = { repo.selectHost(h.hostId) })
+                        DnaSecondaryButton("Reconectar", onClick = { repo.reconnectNow() })
+                        DnaSecondaryButton(
+                            text = if (rechecking) "Verificando CLIs…" else "Reverificar CLIs",
+                            enabled = connState.isConnected && !rechecking,
+                            onClick = {
+                                rechecking = true
+                                scope.launch {
+                                    runCatching { repo.recheckProviders() }
+                                    rechecking = false
                                 }
-                                DnaTextButton(
-                                    text = if (confirmRemoveId == h.hostId) "Confirmar?" else "Remover",
-                                    danger = true,
-                                    onClick = {
-                                        if (confirmRemoveId == h.hostId) {
-                                            confirmRemoveId = null
-                                            repo.removeHost(h.hostId)
-                                        } else {
-                                            confirmRemoveId = h.hostId
-                                        }
-                                    },
-                                )
-                            }
-                        }
+                            },
+                        )
                     }
-                }
-            }
-        }
 
-        // APARÊNCIA E NOTIFICAÇÕES
-        item {
-            DnaPanel {
-                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
-                    Text("Aparência e notificações", style = CrucibleType.h2, color = c.text)
-                    DnaSegmentedControl(
-                        options = ThemePreference.entries.map { it.id to it.label },
-                        selectedKey = themePref.id,
-                        onSelect = { key ->
-                            ThemePreference.entries.firstOrNull { it.id == key }?.let { repo.setThemePref(it) }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                     DnaSwitchRow(
                         title = "Notificar ao concluir ou falhar",
                         subtitle = "Envia alerta no Android quando um benchmark ou suíte terminar no PC.",
@@ -202,6 +513,84 @@ fun SettingsScreen(
                         checked = bgMonitor,
                         onCheckedChange = { repo.setBgMonitor(it) },
                     )
+
+                    if (hosts.isNotEmpty()) {
+                        HorizontalDivider(color = c.border)
+                        Text("Computadores pareados", style = CrucibleType.h3, color = c.text)
+                        hosts.forEachIndexed { idx, h ->
+                            if (idx > 0) HorizontalDivider(color = c.border)
+                            val isActive = h.hostId == activeHost?.hostId
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(h.hostName, style = CrucibleType.h3, color = c.text)
+                                    Text(
+                                        if (isActive) "Ativo" else "Pareado",
+                                        style = CrucibleType.caption,
+                                        color = if (isActive) c.success else c.textMuted,
+                                    )
+                                }
+                                Row {
+                                    if (!isActive) {
+                                        DnaTextButton("Usar", onClick = { repo.selectHost(h.hostId) })
+                                    }
+                                    DnaTextButton(
+                                        text = if (confirmRemoveId == h.hostId) "Confirmar?" else "Remover",
+                                        danger = true,
+                                        onClick = {
+                                            if (confirmRemoveId == h.hostId) {
+                                                confirmRemoveId = null
+                                                repo.removeHost(h.hostId)
+                                            } else {
+                                                confirmRemoveId = h.hostId
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 8. LINKS PÚBLICOS NA CLOUDFLARE (idêntico ao Desktop #cfTitle)
+        item {
+            DnaPanel {
+                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
+                    Text("Links públicos na Cloudflare", style = CrucibleType.h2, color = c.text)
+                    Text(
+                        "O botão Compartilhar pode publicar benchmarks como link com validade e votação usando a conta Cloudflare configurada no seu PC.",
+                        style = CrucibleType.small,
+                        color = c.textMuted,
+                    )
+                    val cf = cloud
+                    if (cf != null && cf.configured) {
+                        ConfigKeyValue("Endereço", cf.baseUrl ?: "${cf.projectName}.pages.dev", mono = true)
+                        cf.accountName?.let { ConfigKeyValue("Conta", it) }
+                        ConfigKeyValue("Projeto Pages", cf.projectName, mono = true)
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(CrucibleDimens.rMd))
+                                .background(c.field)
+                                .padding(14.dp),
+                        ) {
+                            Text(
+                                text = if (!connState.isConnected) {
+                                    "Conecte-se ao PC para ver o status dos links públicos."
+                                } else {
+                                    "Não configurado ainda. Por segurança, o token da Cloudflare fica somente no PC: configure em Configurações > Links públicos no Crucible Desktop."
+                                },
+                                style = CrucibleType.small,
+                                color = c.textSecondary,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -211,10 +600,21 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun InfoRow(label: String, value: String, mono: Boolean = false) {
+private fun ConfigKeyValue(
+    label: String,
+    value: String,
+    mono: Boolean = false,
+    emphasize: Boolean = false,
+) {
     val c = LocalCrucibleColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s1)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = CrucibleType.caption, color = c.textMuted)
-        Text(value, style = if (mono) CrucibleType.numCaption else CrucibleType.small, color = c.text)
+        Text(
+            text = value,
+            style = (if (mono) CrucibleType.numCaption else CrucibleType.small).copy(
+                fontWeight = if (emphasize) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = c.text,
+        )
     }
 }

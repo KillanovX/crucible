@@ -1,7 +1,6 @@
 package com.killanovx.crucible.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,27 +24,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.killanovx.crucible.data.CrucibleRepository
+import com.killanovx.crucible.data.model.QuotaParser
+import com.killanovx.crucible.ui.components.DnaDropdown
 import com.killanovx.crucible.ui.components.DnaMetric
 import com.killanovx.crucible.ui.components.DnaPanel
-import com.killanovx.crucible.ui.components.DnaProgressBar
+import com.killanovx.crucible.ui.components.DnaSearchPill
+import com.killanovx.crucible.ui.components.DnaSecondaryButton
 import com.killanovx.crucible.ui.components.DnaSegmentedControl
 import com.killanovx.crucible.ui.components.DnaStatusText
-import com.killanovx.crucible.ui.components.DnaTextButton
-import com.killanovx.crucible.ui.components.DnaTextField
+import com.killanovx.crucible.ui.components.ProviderIcon
+import com.killanovx.crucible.ui.components.QuotaRingsSection
 import com.killanovx.crucible.ui.theme.CrucibleDimens
 import com.killanovx.crucible.ui.theme.CrucibleType
 import com.killanovx.crucible.ui.theme.LocalCrucibleColors
 import com.killanovx.crucible.util.Formatters
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import java.time.Instant
 
 @Composable
@@ -57,13 +54,24 @@ fun HistoryScreen(
     val scope = rememberCoroutineScope()
     val history by repo.history.collectAsState()
     val quota by repo.quota.collectAsState()
+    val config by repo.config.collectAsState()
     val connState by repo.connectionState.collectAsState()
 
     var search by remember { mutableStateOf("") }
     var periodDays by remember { mutableStateOf("all") } // all | 1 | 7 | 30
+    var rankBy by remember { mutableStateOf("score") } // score | tests | cost | time
 
     LaunchedEffect(connState.isConnected) {
         if (connState.isConnected) repo.refreshHistory()
+    }
+
+    val quotaCards = remember(quota, config) {
+        QuotaParser.parseProviderCards(
+            quota = quota,
+            config = config,
+            formatReset = { Formatters.fmtReset(it) },
+            formatCodexWindow = { Formatters.codexWindowLabel(it) },
+        )
     }
 
     val filtered = remember(history, search, periodDays) {
@@ -81,15 +89,16 @@ fun HistoryScreen(
     }
 
     val totalCost = remember(filtered) { filtered.mapNotNull { it.effectiveCost() }.sum() }
+    val totalTokens = remember(filtered) { filtered.sumOf { (it.tokensIn ?: 0L) + (it.tokensOut ?: 0L) } }
     val doneRows = remember(filtered) { filtered.filter { it.status == "done" } }
     val avgDur = remember(doneRows) {
         val ds = doneRows.mapNotNull { it.durationMs }
         if (ds.isEmpty()) null else ds.average().toLong()
     }
 
-    // Ranking por modelo
     data class ModelAgg(
         val key: String,
+        val providerKey: String,
         val label: String,
         val provider: String,
         val count: Int,
@@ -97,25 +106,39 @@ fun HistoryScreen(
         val avgCost: Double?,
         val avgDur: Long?,
         val avgScore: Double?,
+        val avgTestRate: Double?,
     )
 
-    val byModel = remember(filtered) {
-        filtered.groupBy { "${it.provider}/${it.model}" }.values.map { list ->
-            val first = list.first()
-            val costs = list.mapNotNull { it.effectiveCost() }
-            val durs = list.mapNotNull { it.durationMs }
-            val scores = list.mapNotNull { it.score }
+    val byModel = remember(filtered, rankBy) {
+        val list = filtered.groupBy { "${it.provider}/${it.model}" }.values.map { rows ->
+            val first = rows.first()
+            val costs = rows.mapNotNull { it.effectiveCost() }
+            val durs = rows.mapNotNull { it.durationMs }
+            val scores = rows.mapNotNull { it.score }
+            val testRates = rows.mapNotNull { r ->
+                val tot = r.verifyTotal
+                val pass = r.verifyPassed
+                if (tot != null && tot > 0 && pass != null) pass.toDouble() / tot.toDouble() else null
+            }
             ModelAgg(
                 key = "${first.provider}/${first.model}",
+                providerKey = first.provider,
                 label = first.modelLabel.ifBlank { first.model },
                 provider = first.providerLabel.ifBlank { first.provider },
-                count = list.size,
-                done = list.count { it.status == "done" },
+                count = rows.size,
+                done = rows.count { it.status == "done" },
                 avgCost = if (costs.isEmpty()) null else costs.average(),
                 avgDur = if (durs.isEmpty()) null else durs.average().toLong(),
                 avgScore = if (scores.isEmpty()) null else scores.average(),
+                avgTestRate = if (testRates.isEmpty()) null else testRates.average(),
             )
-        }.sortedByDescending { it.avgScore ?: -1.0 }
+        }
+        when (rankBy) {
+            "tests" -> list.sortedByDescending { it.avgTestRate ?: -1.0 }
+            "cost" -> list.sortedBy { it.avgCost ?: Double.MAX_VALUE }
+            "time" -> list.sortedBy { it.avgDur ?: Long.MAX_VALUE }
+            else -> list.sortedByDescending { it.avgScore ?: -1.0 }
+        }
     }
 
     LazyColumn(
@@ -127,67 +150,104 @@ fun HistoryScreen(
     ) {
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text("Histórico e uso", style = CrucibleType.h1, color = c.text)
                     Text("${filtered.size} instâncias registradas", style = CrucibleType.small, color = c.textMuted)
                 }
-                DnaTextButton("Atualizar", onClick = { scope.launch { repo.refreshHistory() } })
+                DnaSecondaryButton("Atualizar", onClick = { scope.launch { repo.refreshHistory() } })
             }
         }
 
-        // COTAS EM TEMPO REAL
-        item {
-            QuotaSection(quota = quota)
-        }
-
-        // MÉTRICAS CHAVE (sem caixa — DNA 1.2)
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s4),
-            ) {
-                DnaMetric(
-                    label = "Custo acumulado",
-                    value = Formatters.fmtUsd(totalCost),
-                    context = "${doneRows.size}/${filtered.size} concluídas",
-                    modifier = Modifier.weight(1f),
-                )
-                DnaMetric(
-                    label = "Tempo médio",
-                    value = Formatters.fmtDur(avgDur),
-                    context = "${byModel.size} modelos",
-                    modifier = Modifier.weight(1f),
-                )
+        // ANÉIS DE COTA + JANELAS EM TEMPO REAL (idêntico ao Desktop!)
+        if (quotaCards.isNotEmpty()) {
+            item {
+                QuotaRingsSection(cards = quotaCards)
             }
         }
 
-        // FILTROS
+        // MÉTRICAS BENTO 2x2
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
-                DnaTextField(
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    DnaMetric(
+                        label = "Custo acumulado",
+                        value = Formatters.fmtUsd(totalCost),
+                        context = "${doneRows.size}/${filtered.size} concluídas",
+                        modifier = Modifier.weight(1f),
+                    )
+                    DnaMetric(
+                        label = "Tempo médio",
+                        value = Formatters.fmtDur(avgDur),
+                        context = "${byModel.size} modelos",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    DnaMetric(
+                        label = "Tokens totais",
+                        value = Formatters.fmtTok(totalTokens),
+                        context = "Entrada + saída",
+                        modifier = Modifier.weight(1f),
+                    )
+                    val topModel = byModel.firstOrNull()
+                    DnaMetric(
+                        label = "Líder atual",
+                        value = topModel?.avgScore?.let { Formatters.fmtScore(it) }
+                            ?: topModel?.avgTestRate?.let { Formatters.fmtPct(it) }
+                            ?: "—",
+                        context = topModel?.label ?: "Sem dados",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        // FILTROS (search-pill + segmented pill)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DnaSearchPill(
                     value = search,
                     onValueChange = { search = it },
-                    placeholder = "Filtrar por prompt ou modelo",
+                    placeholder = "Buscar prompt ou modelo",
                 )
                 DnaSegmentedControl(
                     options = listOf("all" to "Tudo", "1" to "Hoje", "7" to "7 dias", "30" to "30 dias"),
                     selectedKey = periodDays,
                     onSelect = { periodDays = it },
+                    surfaceContainer = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
 
-        // POR MODELO
+        // RANKING POR MODELO
         if (byModel.isNotEmpty()) {
             item {
                 DnaPanel {
                     Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
-                        Text("Por modelo", style = CrucibleType.h2, color = c.text)
+                        Text("Ranking por modelo", style = CrucibleType.h2, color = c.text)
+                        DnaDropdown(
+                            options = listOf(
+                                "score" to "Ordenar por nota média",
+                                "tests" to "Ordenar por testes aprovados",
+                                "cost" to "Ordenar por menor custo médio",
+                                "time" to "Ordenar por menor tempo médio",
+                            ),
+                            selected = rankBy,
+                            onSelect = { rankBy = it },
+                        )
                         byModel.forEachIndexed { idx, m ->
                             if (idx > 0) HorizontalDivider(color = c.border)
                             Row(
@@ -195,14 +255,22 @@ fun HistoryScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = CrucibleDimens.s2)) {
-                                    Text(m.label, style = CrucibleType.h3, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${m.provider} · ${m.done}/${m.count} ok", style = CrucibleType.caption, color = c.textMuted)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                ) {
+                                    ProviderIcon(m.providerKey, size = 16.dp)
+                                    Column {
+                                        Text(m.label, style = CrucibleType.h3, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${m.provider} · ${m.done}/${m.count} ok", style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal), color = c.textMuted)
+                                    }
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
                                         text = buildString {
                                             m.avgScore?.let { append("Nota ${Formatters.fmtScore(it)} · ") }
+                                            m.avgTestRate?.let { append("${Formatters.fmtPct(it)} testes · ") }
                                             append(Formatters.fmtUsd(m.avgCost))
                                         },
                                         style = CrucibleType.numBody,
@@ -217,14 +285,22 @@ fun HistoryScreen(
             }
         }
 
-        // TODAS AS INSTÂNCIAS
+        // EXECUÇÕES RECENTES
         item {
-            Text("Execuções recentes", style = CrucibleType.h2, color = c.text)
+            Text(
+                text = "Todas as instâncias",
+                style = CrucibleType.h2,
+                color = c.text,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
 
-        items(filtered.take(60), key = { "${it.runId}/${it.instId}" }) { row ->
-            DnaPanel(onClick = { if (row.runId.isNotBlank()) onOpenRun(row.runId) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s1)) {
+        itemsIndexed(
+            items = filtered.take(80),
+            key = { idx, it -> "${it.runId}/${it.effectiveInstanceId()}/$idx" },
+        ) { _, row ->
+            DnaPanel(onClick = { if (row.runId.isNotBlank()) onOpenRun(row.runId) }, padding = 16.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -242,99 +318,33 @@ fun HistoryScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "${row.modelLabel.ifBlank { row.model }} · ${row.providerLabel.ifBlank { row.provider }}",
-                            style = CrucibleType.small,
-                            color = c.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        ) {
+                            ProviderIcon(row.provider, size = 14.dp)
+                            Text(
+                                text = "${row.modelLabel.ifBlank { row.model }} · ${row.providerLabel.ifBlank { row.provider }}",
+                                style = CrucibleType.small,
+                                color = c.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Text(
                             text = "${Formatters.fmtDur(row.durationMs)} · ${Formatters.fmtUsd(row.effectiveCost())}",
                             style = CrucibleType.numCaption,
                             color = c.textSecondary,
                         )
                     }
-                    Text(Formatters.fmtDateTime(row.createdAt), style = CrucibleType.caption, color = c.textMuted)
+                    Text(Formatters.fmtDateTime(row.createdAt), style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal), color = c.textMuted)
                 }
             }
         }
 
-        item { Spacer(Modifier.height(CrucibleDimens.s8)) }
+        item { Spacer(Modifier.height(CrucibleDimens.s4)) }
     }
-}
-
-@Composable
-private fun QuotaSection(quota: JsonObject) {
-    val c = LocalCrucibleColors.current
-    val items = remember(quota) { extractQuotaItems(quota) }
-    if (items.isEmpty()) return
-
-    DnaPanel {
-        Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
-            Text("Cotas dos provedores", style = CrucibleType.h2, color = c.text)
-            items.forEach { q ->
-                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s1)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(q.label, style = CrucibleType.small, color = c.text)
-                        Text(Formatters.fmtPct(q.utilization), style = CrucibleType.numBody, color = c.text)
-                    }
-                    DnaProgressBar(fraction = q.utilization.toFloat())
-                    if (q.sub.isNotBlank()) {
-                        Text(q.sub, style = CrucibleType.caption, color = c.textMuted)
-                    }
-                }
-            }
-        }
-    }
-}
-
-private data class QuotaBarItem(val label: String, val utilization: Double, val sub: String)
-
-private fun extractQuotaItems(quota: JsonObject): List<QuotaBarItem> {
-    val out = mutableListOf<QuotaBarItem>()
-    // Claude (five_hour / seven_day)
-    val claude = runCatching { quota["claude"]?.jsonObject }.getOrNull()
-    if (claude != null) {
-        val fh = runCatching { claude["five_hour"]?.jsonObject }.getOrNull()
-        val fhUtil = fh?.get("utilization")?.jsonPrimitive?.doubleOrNull
-        if (fhUtil != null) {
-            val reset = Formatters.fmtReset(fh["resetsAt"]?.jsonPrimitive?.longOrNull)
-            out.add(QuotaBarItem("Claude · janela 5 horas", fhUtil, reset))
-        }
-        val sd = runCatching { claude["seven_day"]?.jsonObject }.getOrNull()
-        val sdUtil = sd?.get("utilization")?.jsonPrimitive?.doubleOrNull
-        if (sdUtil != null) {
-            val reset = Formatters.fmtReset(sd["resetsAt"]?.jsonPrimitive?.longOrNull)
-            out.add(QuotaBarItem("Claude · janela 7 dias", sdUtil, reset))
-        }
-    }
-    // Codex
-    val codex = runCatching { quota["codex"]?.jsonObject }.getOrNull()
-    if (codex != null) {
-        for (key in listOf("primary", "secondary")) {
-            val w = runCatching { codex[key]?.jsonObject }.getOrNull() ?: continue
-            val u = w["utilization"]?.jsonPrimitive?.doubleOrNull ?: continue
-            val mins = w["windowMinutes"]?.jsonPrimitive?.intOrNull
-            val reset = Formatters.fmtReset(w["resetsAt"]?.jsonPrimitive?.longOrNull)
-            out.add(QuotaBarItem("Codex · ${Formatters.codexWindowLabel(mins)}", u, reset))
-        }
-    }
-    // Antigravity
-    val agy = runCatching { quota["antigravity"]?.jsonObject }.getOrNull()
-    val pools = runCatching { agy?.get("pools")?.jsonObject }.getOrNull()
-    if (pools != null) {
-        for ((name, el) in pools) {
-            val pool = runCatching { el.jsonObject }.getOrNull() ?: continue
-            val u = pool["utilization"]?.jsonPrimitive?.doubleOrNull ?: continue
-            val reset = pool["resetText"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            out.add(QuotaBarItem("Antigravity · $name", u, reset))
-        }
-    }
-    return out
 }

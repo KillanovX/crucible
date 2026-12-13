@@ -1,11 +1,13 @@
 package com.killanovx.crucible.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,12 +15,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -31,8 +37,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -41,6 +50,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.killanovx.crucible.data.CrucibleRepository
+import com.killanovx.crucible.data.updater.UpdateState
 import com.killanovx.crucible.ui.components.ConnectionBanner
 import com.killanovx.crucible.ui.screens.FilesScreen
 import com.killanovx.crucible.ui.screens.HistoryScreen
@@ -77,9 +87,11 @@ fun CrucibleRoot(
     val c = LocalCrucibleColors.current
     val activeHost by repo.activeHost.collectAsState()
     val connState by repo.connectionState.collectAsState()
+    val updateState by repo.updateState.collectAsState()
 
     var showAddHostPairing by remember { mutableStateOf(false) }
     var deepLinkPairCode by remember { mutableStateOf<String?>(null) }
+    var dismissedUpdateTag by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(pendingPairUri) {
         if (!pendingPairUri.isNullOrBlank()) {
@@ -137,63 +149,160 @@ fun CrucibleRoot(
             BottomTab("runs", "Benchmarks", Icons.AutoMirrored.Outlined.FormatListBulleted),
             BottomTab("new", "Novo", Icons.Outlined.Add),
             BottomTab("history", "Histórico", Icons.Outlined.BarChart),
-            BottomTab("settings", "Conexão", Icons.Outlined.Tune),
+            BottomTab("settings", "Config.", Icons.Outlined.Settings),
         )
     }
     val topLevelRoutes = remember { tabs.map { it.route }.toSet() }
     val isTopLevel = currentRoute in topLevelRoutes
 
+    val availableRelease = when (val st = updateState) {
+        is UpdateState.Available -> st.release
+        is UpdateState.ReadyToInstall -> st.release
+        else -> null
+    }
+    val hasUpdateBadge = availableRelease != null
+    val showUpdateBanner = isTopLevel &&
+        currentRoute != "settings" &&
+        availableRelease != null &&
+        dismissedUpdateTag != availableRelease.tagName
+
     Scaffold(
         containerColor = c.bg,
         topBar = {
             if (isTopLevel) {
-                Column(modifier = Modifier.background(c.surface).statusBarsPadding()) {
+                Column(modifier = Modifier.background(c.bg).statusBarsPadding()) {
                     ConnectionBanner(state = connState, onReconnect = { repo.reconnectNow() })
-                    HorizontalDivider(color = c.border)
+                    if (showUpdateBanner) {
+                        val rel = availableRelease!!
+                        val isReady = updateState is UpdateState.ReadyToInstall
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = CrucibleDimens.s4)
+                                .padding(bottom = 8.dp)
+                                .clip(RoundedCornerShape(CrucibleDimens.rMd))
+                                .background(c.surface)
+                                .border(1.dp, c.borderStrong, RoundedCornerShape(CrucibleDimens.rMd))
+                                .clickable {
+                                    nav.navigate("settings") {
+                                        popUpTo("runs") { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Outlined.SystemUpdate, contentDescription = null, tint = c.text, modifier = Modifier.size(18.dp))
+                                Column {
+                                    Text(
+                                        text = if (isReady) "Atualização v${rel.version} pronta" else "Nova versão v${rel.version} disponível",
+                                        style = CrucibleType.caption.copy(fontWeight = FontWeight.SemiBold),
+                                        color = c.text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = if (isReady) "Toque para instalar agora" else "Toque para ver e atualizar em Configurações",
+                                        style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal),
+                                        color = c.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Dispensar aviso",
+                                tint = c.textMuted,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { dismissedUpdateTag = rel.tagName },
+                            )
+                        }
+                    }
                 }
             } else {
-                Box(modifier = Modifier.fillMaxWidth().background(c.surface).statusBarsPadding())
+                Box(modifier = Modifier.fillMaxWidth().background(c.bg).statusBarsPadding())
             }
         },
         bottomBar = {
             if (isTopLevel) {
-                Column(modifier = Modifier.background(c.surface).navigationBarsPadding()) {
-                    HorizontalDivider(color = c.border)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(c.bg)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    val dockShape = RoundedCornerShape(CrucibleDimens.rPill)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(60.dp),
+                            .height(62.dp)
+                            .clip(dockShape)
+                            .background(c.dock)
+                            .border(1.dp, c.dockLine, dockShape)
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         tabs.forEach { tab ->
                             val selected = currentRoute == tab.route
-                            Column(
+                            val showDot = tab.route == "settings" && hasUpdateBadge
+                            Box(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .fillMaxSize()
+                                    .clip(dockShape)
+                                    .background(if (selected) c.fieldHover else Color.Transparent)
                                     .clickable {
                                         nav.navigate(tab.route) {
                                             popUpTo("runs") { saveState = true }
                                             launchSingleTop = true
                                             restoreState = true
                                         }
-                                    }
-                                    .padding(vertical = CrucibleDimens.s2),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    },
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.label,
-                                    tint = if (selected) c.text else c.textMuted,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Text(
-                                    text = tab.label,
-                                    style = CrucibleType.caption.copy(
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                    ),
-                                    color = if (selected) c.text else c.textMuted,
-                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Box {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = tab.label,
+                                            tint = if (selected) c.text else c.textMuted,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        if (showDot) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(c.success),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = tab.label,
+                                        style = CrucibleType.caption.copy(
+                                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
+                                        ),
+                                        color = if (selected) c.text else c.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -324,17 +433,15 @@ fun CrucibleRoot(
                     navArgument("title") { type = NavType.StringType },
                 ),
             ) { entry ->
-                val runId = decArg(entry.arguments?.getString("runId"))
-                val instId = decArg(entry.arguments?.getString("instId"))
-                val title = decArg(entry.arguments?.getString("title"))
+                val rId = decArg(entry.arguments?.getString("runId"))
+                val iId = decArg(entry.arguments?.getString("instId"))
+                val t = decArg(entry.arguments?.getString("title"))
                 FilesScreen(
                     repo = repo,
-                    runId = runId,
-                    instId = instId,
-                    title = title,
-                    onOpenPreview = { p ->
-                        nav.navigate("preview/${encArg(runId)}/${encArg(instId)}/${encArg(p)}/${encArg(title)}")
-                    },
+                    runId = rId,
+                    instId = iId,
+                    title = t,
+                    onOpenPreview = { path -> nav.navigate("preview/${encArg(rId)}/${encArg(iId)}/${encArg(path)}/${encArg(t)}") },
                     onBack = { nav.popBackStack() },
                 )
             }

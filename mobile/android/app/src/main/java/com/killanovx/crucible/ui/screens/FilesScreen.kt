@@ -1,19 +1,26 @@
 package com.killanovx.crucible.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,11 +31,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.killanovx.crucible.data.CrucibleRepository
 import com.killanovx.crucible.data.model.FileEntry
 import com.killanovx.crucible.ui.components.DnaPanel
-import com.killanovx.crucible.ui.components.DnaTextButton
 import com.killanovx.crucible.ui.theme.CrucibleDimens
 import com.killanovx.crucible.ui.theme.CrucibleType
 import com.killanovx.crucible.ui.theme.LocalCrucibleColors
@@ -90,39 +98,47 @@ fun FilesScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(c.surface)
-                .padding(horizontal = CrucibleDimens.s3, vertical = CrucibleDimens.s2),
+                .background(c.bg)
+                .padding(horizontal = CrucibleDimens.s4, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            DnaTextButton(
-                text = if (selectedPath != null) "Lista" else "Voltar",
-                onClick = { if (selectedPath != null) selectedPath = null else onBack() },
-            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(CrucibleDimens.rPill))
+                    .background(c.surface)
+                    .border(1.dp, c.surfaceBorder, RoundedCornerShape(CrucibleDimens.rPill))
+                    .clickable { if (selectedPath != null) selectedPath = null else onBack() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar", tint = c.text, modifier = Modifier.size(18.dp))
+            }
             Text(
                 text = selectedPath ?: "Arquivos · $title",
-                style = CrucibleType.h3,
+                style = CrucibleType.h2,
                 color = c.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(horizontal = CrucibleDimens.s2),
+                modifier = Modifier.weight(1f),
             )
         }
-        HorizontalDivider(color = c.border)
 
         if (selectedPath != null) {
             if (loadingFile) {
                 Text("Carregando arquivo…", style = CrucibleType.small, color = c.textMuted, modifier = Modifier.padding(CrucibleDimens.s4))
             } else {
-                Text(
-                    text = fileContent.orEmpty(),
-                    style = CrucibleType.code,
-                    color = c.text,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .horizontalScroll(rememberScrollState())
-                        .padding(CrucibleDimens.s4),
-                )
+                DnaPanel(modifier = Modifier.padding(CrucibleDimens.s4).weight(1f)) {
+                    Text(
+                        text = fileContent.orEmpty(),
+                        style = CrucibleType.code,
+                        color = c.text,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .horizontalScroll(rememberScrollState()),
+                    )
+                }
             }
             return
         }
@@ -146,7 +162,7 @@ fun FilesScreen(
             verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2),
         ) {
             items(files, key = { it.path }) { f ->
-                DnaPanel(onClick = { openFile(f) }) {
+                DnaPanel(onClick = { openFile(f) }, padding = 16.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

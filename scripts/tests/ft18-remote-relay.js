@@ -262,6 +262,18 @@ function httpReq(baseUrl, method, reqPath, { headers = {}, body } = {}) {
     const bigResp = await sendRelayReq('GET', `/runs/${createdRun.id}/${instId}/big.html`);
     t.ok('preview grande (>450KB) trafega em chunks E2E pelo Relay sem corrupção', bigResp.status === 200 && bigResp.buf.toString('utf8') === bigPayload, `bytes=${bigResp.buf.length}`);
 
+    // Testa sincronização segura de mm.prefs via PATCH /api/settings pelo Relay (filtra chaves perigosas)
+    const patchResp = await sendRelayReq('PATCH', '/api/settings', {
+      'mm.prefs': { previewRealtime: false, blindHideTime: true, evilKey: 'drop' },
+      'remote.enabled': false,
+    });
+    const patched = JSON.parse(patchResp.buf.toString('utf8'));
+    const savedPrefs = patched.settings?.['mm.prefs'] || {};
+    t.ok(
+      'PATCH /api/settings remoto aceita mm.prefs seguro e filtra chaves restritas',
+      patchResp.status === 200 && savedPrefs.previewRealtime === false && savedPrefs.blindHideTime === true && !('evilKey' in savedPrefs) && patched.settings?.['remote.enabled'] !== false
+    );
+
     // 6. Revogação imediata (derruba Relay WS e invalida LAN Bearer token)
     const revRes = await httpReq(localUrl, 'POST', `/api/remote/devices/${creds2.deviceId}/revoke`, { headers: localHeaders, body: {} });
     t.ok('POST /api/remote/devices/:id/revoke remove dispositivo da lista ativa', revRes.status === 200 && !revRes.json.devices.some((d) => d.id === creds2.deviceId));

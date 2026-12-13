@@ -3,16 +3,21 @@ package com.killanovx.crucible
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
+import com.killanovx.crucible.data.model.ThemePreference
 import com.killanovx.crucible.service.NotificationHelper
 import com.killanovx.crucible.ui.CrucibleRoot
 import com.killanovx.crucible.ui.theme.CrucibleTheme
@@ -38,6 +43,19 @@ class MainActivity : ComponentActivity() {
         val repo = (application as CrucibleApp).repository
         setContent {
             val themePref by repo.themePref.collectAsState()
+            val isDark = when (themePref) {
+                ThemePreference.DARK -> true
+                ThemePreference.LIGHT -> false
+                ThemePreference.SYSTEM -> isSystemInDarkTheme()
+            }
+            LaunchedEffect(isDark) {
+                val style = if (isDark) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
             CrucibleTheme(themePreference = themePref) {
                 CrucibleRoot(
                     repo = repo,

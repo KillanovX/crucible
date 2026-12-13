@@ -22,6 +22,18 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("CRUCIBLE_KEYSTORE_PATH")
+                ?: (project.findProperty("CRUCIBLE_KEYSTORE_PATH") as String?)
+                ?: rootProject.file("crucible-release.jks").absolutePath
+            storeFile = file(ksPath)
+            storePassword = System.getenv("CRUCIBLE_KEYSTORE_PASSWORD") ?: "crucible-community-release"
+            keyAlias = System.getenv("CRUCIBLE_KEY_ALIAS") ?: "crucible-release"
+            keyPassword = System.getenv("CRUCIBLE_KEY_PASSWORD") ?: "crucible-community-release"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -29,8 +41,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Usa chave de assinatura configurada no CI ou fallback de debug para instalação direta do APK
-            signingConfig = signingConfigs.getByName("debug")
+            // Usa chave estável do repositório (ou segredo de CI) para permitir atualizações in-place entre releases
+            signingConfig = if (signingConfigs.getByName("release").storeFile?.exists() == true) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

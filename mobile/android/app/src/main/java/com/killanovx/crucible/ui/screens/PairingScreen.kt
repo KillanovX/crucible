@@ -1,7 +1,9 @@
 package com.killanovx.crucible.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,8 +11,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,14 +26,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.killanovx.crucible.data.CrucibleRepository
 import com.killanovx.crucible.ui.components.CrucibleBrandMark
 import com.killanovx.crucible.ui.components.DnaPanel
-import com.killanovx.crucible.ui.components.DnaPrimaryButton
 import com.killanovx.crucible.ui.components.DnaSecondaryButton
 import com.killanovx.crucible.ui.components.DnaTextButton
 import com.killanovx.crucible.ui.components.DnaTextField
+import com.killanovx.crucible.ui.components.MetallicPillButton
 import com.killanovx.crucible.ui.qr.QrScannerScreen
 import com.killanovx.crucible.ui.theme.CrucibleDimens
 import com.killanovx.crucible.ui.theme.CrucibleType
@@ -99,18 +104,27 @@ fun PairingScreen(
             .background(c.bg)
             .verticalScroll(rememberScrollState())
             .padding(CrucibleDimens.s6),
-        verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s6),
+        verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s5),
     ) {
-        Spacer(Modifier.height(CrucibleDimens.s4))
+        Spacer(Modifier.height(CrucibleDimens.s2))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CrucibleBrandMark(size = 24.dp)
-                Spacer(Modifier.width(CrucibleDimens.s2))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(CrucibleDimens.rPill))
+                    .background(c.surface)
+                    .border(1.dp, c.surfaceBorder, RoundedCornerShape(CrucibleDimens.rPill))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                    CrucibleBrandMark(size = 18.dp)
+                }
+                Spacer(Modifier.width(8.dp))
                 Text("Crucible", style = CrucibleType.h2, color = c.text)
             }
             if (canCancel) {
@@ -135,7 +149,7 @@ fun PairingScreen(
                     style = CrucibleType.small,
                     color = c.textSecondary,
                 )
-                DnaPrimaryButton(
+                MetallicPillButton(
                     text = if (pairing) "Pareando…" else "Escanear QR code",
                     enabled = !pairing,
                     onClick = { showScanner = true },

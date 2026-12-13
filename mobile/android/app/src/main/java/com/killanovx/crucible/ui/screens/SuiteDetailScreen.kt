@@ -1,7 +1,10 @@
 package com.killanovx.crucible.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,9 +13,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,13 +33,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.killanovx.crucible.data.CrucibleRepository
 import com.killanovx.crucible.ui.components.DnaMetric
 import com.killanovx.crucible.ui.components.DnaPanel
 import com.killanovx.crucible.ui.components.DnaSecondaryButton
 import com.killanovx.crucible.ui.components.DnaStatusText
 import com.killanovx.crucible.ui.components.DnaTextButton
+import com.killanovx.crucible.ui.components.ProviderIcon
 import com.killanovx.crucible.ui.theme.CrucibleDimens
 import com.killanovx.crucible.ui.theme.CrucibleType
 import com.killanovx.crucible.ui.theme.LocalCrucibleColors
@@ -65,15 +78,34 @@ fun SuiteDetailScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(c.surface)
-                .padding(horizontal = CrucibleDimens.s3, vertical = CrucibleDimens.s2),
+                .background(c.bg)
+                .padding(horizontal = CrucibleDimens.s4, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DnaTextButton("Voltar", onClick = onBack)
-            DnaTextButton("Atualizar", onClick = { scope.launch { runCatching { repo.loadSuiteDetail(suiteId) } } })
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(CrucibleDimens.rPill))
+                    .background(c.surface)
+                    .border(1.dp, c.surfaceBorder, RoundedCornerShape(CrucibleDimens.rPill))
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Voltar", tint = c.text, modifier = Modifier.size(18.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(CrucibleDimens.rPill))
+                    .background(c.surface)
+                    .border(1.dp, c.surfaceBorder, RoundedCornerShape(CrucibleDimens.rPill))
+                    .clickable { scope.launch { runCatching { repo.loadSuiteDetail(suiteId) } } },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar", tint = c.textSecondary, modifier = Modifier.size(18.dp))
+            }
         }
-        HorizontalDivider(color = c.border)
 
         if (loading && suite == null) {
             Text("Carregando suíte…", style = CrucibleType.small, color = c.textMuted, modifier = Modifier.padding(CrucibleDimens.s4))
@@ -87,6 +119,7 @@ fun SuiteDetailScreen(
         val isRunning = suite.runs.any { it.isRunning }
         val finishedRuns = suite.runs.count { !it.isRunning && !it.held && it.finishedAt != null }
         val totalCost = suite.runs.flatMap { it.instances }.mapNotNull { it.effectiveCost() }.sum()
+        val board = remember(suite) { suite.effectiveBoard() }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -94,7 +127,7 @@ fun SuiteDetailScreen(
             verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s4),
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s1)) {
+                Column(modifier = Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(suite.name.ifBlank { suite.id }, style = CrucibleType.h1, color = c.text)
                     Text(Formatters.fmtDateTime(suite.createdAt), style = CrucibleType.small, color = c.textMuted)
                 }
@@ -103,10 +136,10 @@ fun SuiteDetailScreen(
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s4),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     DnaMetric("Prompts", "$finishedRuns/${suite.runs.size}", if (isRunning) "Rodando" else "Concluída", Modifier.weight(1f))
-                    DnaMetric("Custo total", Formatters.fmtUsd(totalCost), null, Modifier.weight(1f))
+                    DnaMetric("Custo total", Formatters.fmtUsd(totalCost), "${board.size} configurações", Modifier.weight(1f))
                 }
             }
 
@@ -137,20 +170,30 @@ fun SuiteDetailScreen(
                 }
             }
 
-            if (suite.board.isNotEmpty()) {
+            if (board.isNotEmpty()) {
                 item {
                     DnaPanel {
                         Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
                             Text("Placar por configuração", style = CrucibleType.h2, color = c.text)
-                            suite.board.forEachIndexed { idx, row ->
+                            board.forEachIndexed { idx, row ->
                                 if (idx > 0) HorizontalDivider(color = c.border)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Column(modifier = Modifier.weight(1f).padding(end = CrucibleDimens.s2)) {
-                                        Text(row.modelLabel.ifBlank { row.key }, style = CrucibleType.h3, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${row.providerLabel} · ${row.done}/${row.runs} ok", style = CrucibleType.caption, color = c.textMuted)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f).padding(end = CrucibleDimens.s2),
+                                    ) {
+                                        if (row.provider.isNotBlank()) {
+                                            ProviderIcon(row.provider, size = 16.dp)
+                                        }
+                                        Column {
+                                            Text(row.modelLabel.ifBlank { row.key }, style = CrucibleType.h3, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${row.providerLabel} · ${row.done}/${row.runs} ok", style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal), color = c.textMuted)
+                                        }
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
                                         Text(Formatters.fmtUsd(row.totalCostUsd), style = CrucibleType.numBody, color = c.text)
@@ -159,7 +202,9 @@ fun SuiteDetailScreen(
                                             row.verifyTotal?.takeIf { it > 0 }?.let { add("${row.verifyPassed ?: 0}/$it") }
                                             row.avgDurationMs?.let { add(Formatters.fmtDur(it)) }
                                         }.joinToString(" · ")
-                                        Text(sub, style = CrucibleType.numCaption, color = c.textMuted)
+                                        if (sub.isNotBlank()) {
+                                            Text(sub, style = CrucibleType.numCaption, color = c.textMuted)
+                                        }
                                     }
                                 }
                             }
@@ -168,7 +213,9 @@ fun SuiteDetailScreen(
                 }
             }
 
-            item { Text("Benchmarks da suíte", style = CrucibleType.h2, color = c.text) }
+            item {
+                Text("Benchmarks da suíte", style = CrucibleType.h2, color = c.text, modifier = Modifier.padding(horizontal = 4.dp))
+            }
 
             items(suite.runs, key = { it.id }) { run ->
                 val done = run.instances.count { it.status == "done" }
@@ -182,7 +229,7 @@ fun SuiteDetailScreen(
                     run.held -> "Na fila"
                     else -> "$done/${run.instances.size} concluídas"
                 }
-                DnaPanel(onClick = { onOpenRun(run.id) }) {
+                DnaPanel(onClick = { onOpenRun(run.id) }, padding = 16.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -201,7 +248,7 @@ fun SuiteDetailScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(CrucibleDimens.s8)) }
+            item { Spacer(Modifier.height(CrucibleDimens.s6)) }
         }
     }
 }

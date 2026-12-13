@@ -1,6 +1,7 @@
 package com.killanovx.crucible.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -30,15 +31,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.killanovx.crucible.data.CrucibleRepository
+import com.killanovx.crucible.data.model.QuotaParser
 import com.killanovx.crucible.data.model.RunSummary
 import com.killanovx.crucible.data.model.SuiteSummary
 import com.killanovx.crucible.ui.components.DnaPanel
 import com.killanovx.crucible.ui.components.DnaProgressBar
+import com.killanovx.crucible.ui.components.DnaSearchPill
+import com.killanovx.crucible.ui.components.DnaSecondaryButton
 import com.killanovx.crucible.ui.components.DnaSegmentedControl
 import com.killanovx.crucible.ui.components.DnaStatusText
-import com.killanovx.crucible.ui.components.DnaTextButton
-import com.killanovx.crucible.ui.components.DnaTextField
+import com.killanovx.crucible.ui.components.MetallicPillButton
+import com.killanovx.crucible.ui.components.QuotaRingsSection
+import com.killanovx.crucible.ui.components.RunningPixelGrid
 import com.killanovx.crucible.ui.theme.CrucibleDimens
 import com.killanovx.crucible.ui.theme.CrucibleType
 import com.killanovx.crucible.ui.theme.LocalCrucibleColors
@@ -57,11 +63,22 @@ fun RunsScreen(
     val runs by repo.runs.collectAsState()
     val suites by repo.suites.collectAsState()
     val folders by repo.folders.collectAsState()
+    val quota by repo.quota.collectAsState()
+    val config by repo.config.collectAsState()
     val refreshing by repo.isRefreshing.collectAsState()
 
     var tab by remember { mutableStateOf("runs") } // runs | suites
     var query by remember { mutableStateOf("") }
     var selectedFolderId by remember { mutableStateOf<String?>(null) }
+
+    val quotaCards = remember(quota, config) {
+        QuotaParser.parseProviderCards(
+            quota = quota,
+            config = config,
+            formatReset = { Formatters.fmtReset(it) },
+            formatCodexWindow = { Formatters.codexWindowLabel(it) },
+        )
+    }
 
     val folderItemIds = remember(folders, selectedFolderId, tab) {
         val f = folders.firstOrNull { it.id == selectedFolderId } ?: return@remember null
@@ -96,11 +113,13 @@ fun RunsScreen(
     ) {
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text("Benchmarks", style = CrucibleType.h1, color = c.text)
                     val totalRunning = activeRuns.size
                     val subtitle = if (totalRunning > 0) {
@@ -110,7 +129,7 @@ fun RunsScreen(
                     }
                     Text(subtitle, style = CrucibleType.small, color = c.textMuted)
                 }
-                DnaTextButton(
+                DnaSecondaryButton(
                     text = if (refreshing) "Atualizando…" else "Atualizar",
                     enabled = !refreshing,
                     onClick = { scope.launch { repo.refreshAll() } },
@@ -118,10 +137,17 @@ fun RunsScreen(
             }
         }
 
+        // Anéis de cota estilo barra lateral do Desktop
+        if (quotaCards.isNotEmpty()) {
+            item {
+                QuotaRingsSection(cards = quotaCards)
+            }
+        }
+
         if (activeRuns.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
-                    Text("Em andamento no PC", style = CrucibleType.h3, color = c.text)
+                    Text("Em andamento no PC", style = CrucibleType.h3, color = c.text, modifier = Modifier.padding(horizontal = 4.dp))
                     activeRuns.forEach { run ->
                         RunCard(run = run, onClick = { onOpenRun(run.id) })
                     }
@@ -134,12 +160,13 @@ fun RunsScreen(
                 options = listOf("runs" to "Benchmarks (${runs.size})", "suites" to "Suítes (${suites.size})"),
                 selectedKey = tab,
                 onSelect = { tab = it },
+                surfaceContainer = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
 
         item {
-            DnaTextField(
+            DnaSearchPill(
                 value = query,
                 onValueChange = { query = it },
                 placeholder = if (tab == "runs") "Buscar benchmark ou prompt" else "Buscar suíte",
@@ -174,9 +201,9 @@ fun RunsScreen(
             if (filteredRuns.isEmpty()) {
                 item {
                     DnaPanel {
-                        Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
                             Text("Nenhum benchmark encontrado.", style = CrucibleType.body, color = c.textSecondary)
-                            DnaTextButton("Criar novo benchmark", onClick = onNewBenchmark)
+                            MetallicPillButton("Novo benchmark", onClick = onNewBenchmark)
                         }
                     }
                 }
@@ -199,23 +226,25 @@ fun RunsScreen(
             }
         }
 
-        item { Spacer(Modifier.height(CrucibleDimens.s8)) }
+        item { Spacer(Modifier.height(CrucibleDimens.s4)) }
     }
 }
 
 @Composable
 private fun FolderChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val c = LocalCrucibleColors.current
+    val shape = RoundedCornerShape(CrucibleDimens.rPill)
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(CrucibleDimens.rSm))
-            .background(if (selected) c.primary else c.field)
+            .clip(shape)
+            .background(if (selected) c.primary else c.surface)
+            .border(1.dp, if (selected) c.primary else c.surfaceBorder, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = CrucibleDimens.s3, vertical = CrucibleDimens.s2),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         Text(
             text = label,
-            style = CrucibleType.caption.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+            style = CrucibleType.caption.copy(fontWeight = FontWeight.Medium),
             color = if (selected) c.onPrimary else c.textSecondary,
         )
     }
@@ -242,8 +271,8 @@ private fun RunCard(run: RunSummary, onClick: () -> Unit) {
         else -> "$done/$total concluídas"
     }
 
-    DnaPanel(onClick = onClick) {
-        Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+    DnaPanel(onClick = onClick, padding = 18.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -251,13 +280,21 @@ private fun RunCard(run: RunSummary, onClick: () -> Unit) {
             ) {
                 Text(
                     text = run.displayName(),
-                    style = CrucibleType.h3,
+                    style = CrucibleType.h2,
                     color = c.text,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(end = CrucibleDimens.s2),
                 )
-                DnaStatusText(status = statusCode, label = statusText)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (runningCount > 0) {
+                        RunningPixelGrid(cellSize = 3.dp, gap = 1.5.dp)
+                    }
+                    DnaStatusText(status = statusCode, label = statusText)
+                }
             }
             if (run.prompt.isNotBlank() && run.prompt.trim() != run.displayName().trim()) {
                 Text(
@@ -275,7 +312,7 @@ private fun RunCard(run: RunSummary, onClick: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(Formatters.fmtDateTime(run.createdAt), style = CrucibleType.caption, color = c.textMuted)
+                Text(Formatters.fmtDateTime(run.createdAt), style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal), color = c.textMuted)
                 Text(
                     text = buildString {
                         append("$total instância${if (total == 1) "" else "s"}")
@@ -302,8 +339,8 @@ private fun SuiteCard(suite: SuiteSummary, onClick: () -> Unit) {
         suite.cancelled -> "Cancelada · ${suite.finished}/${suite.count}"
         else -> "${suite.finished}/${suite.count} prompts"
     }
-    DnaPanel(onClick = onClick) {
-        Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+    DnaPanel(onClick = onClick, padding = 18.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -311,7 +348,7 @@ private fun SuiteCard(suite: SuiteSummary, onClick: () -> Unit) {
             ) {
                 Text(
                     text = suite.name.ifBlank { suite.id },
-                    style = CrucibleType.h3,
+                    style = CrucibleType.h2,
                     color = c.text,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -322,7 +359,7 @@ private fun SuiteCard(suite: SuiteSummary, onClick: () -> Unit) {
             if (suite.count > 0) {
                 DnaProgressBar(fraction = suite.finished.toFloat() / suite.count.toFloat())
             }
-            Text(Formatters.fmtDateTime(suite.createdAt), style = CrucibleType.caption, color = c.textMuted)
+            Text(Formatters.fmtDateTime(suite.createdAt), style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal), color = c.textMuted)
         }
     }
 }

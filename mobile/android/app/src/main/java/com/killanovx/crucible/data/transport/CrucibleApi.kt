@@ -1,26 +1,34 @@
 package com.killanovx.crucible.data.transport
 
 import com.killanovx.crucible.data.crypto.E2eCrypto
+import com.killanovx.crucible.data.model.CloudStatus
 import com.killanovx.crucible.data.model.ConfigResponse
 import com.killanovx.crucible.data.model.CreateRunRequest
 import com.killanovx.crucible.data.model.CreateSuiteRequest
 import com.killanovx.crucible.data.model.EstimateResponse
 import com.killanovx.crucible.data.model.FileEntry
 import com.killanovx.crucible.data.model.FoldersResponse
+import com.killanovx.crucible.data.model.HistoryResponse
 import com.killanovx.crucible.data.model.HistoryRow
+import com.killanovx.crucible.data.model.PricingSyncResponse
 import com.killanovx.crucible.data.model.PromptItem
 import com.killanovx.crucible.data.model.RateRequest
 import com.killanovx.crucible.data.model.RunDetail
 import com.killanovx.crucible.data.model.RunSummary
 import com.killanovx.crucible.data.model.ShareInfo
 import com.killanovx.crucible.data.model.ShareRequest
+import com.killanovx.crucible.data.model.StorageStats
 import com.killanovx.crucible.data.model.SuiteDetail
 import com.killanovx.crucible.data.model.SuiteSummary
 import com.killanovx.crucible.data.model.TimelineResponse
+import com.killanovx.crucible.data.model.UiPrefs
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.URLEncoder
@@ -53,6 +61,12 @@ class CrucibleApi(private val transport: CrucibleTransport) {
         return resp
     }
 
+    private suspend fun patchRaw(path: String, jsonBody: String): TransportResponse {
+        val resp = transport.request("PATCH", path, jsonBody)
+        checkOk(resp)
+        return resp
+    }
+
     private suspend fun deleteRaw(path: String): TransportResponse {
         val resp = transport.request("DELETE", path, "{}")
         checkOk(resp)
@@ -78,7 +92,32 @@ class CrucibleApi(private val transport: CrucibleTransport) {
     suspend fun getSuites(): List<SuiteSummary> = getJson("/api/suites")
     suspend fun getSuite(suiteId: String): SuiteDetail = getJson("/api/suites/${enc(suiteId)}")
     suspend fun getFolders(): FoldersResponse = getJson("/api/folders")
-    suspend fun getHistory(): List<HistoryRow> = getJson("/api/history")
+    suspend fun getStorage(): StorageStats = getJson("/api/storage")
+    suspend fun getCloudStatus(): CloudStatus = getJson("/api/cloud/status")
+    suspend fun getSettings(): Map<String, JsonElement> = getJson("/api/settings")
+
+    /**
+     * GET /api/history retorna `{"rows": [...], "runs": [...]}` (aceita também array direto por segurança).
+     */
+    suspend fun getHistory(): HistoryResponse {
+        val resp = transport.request("GET", "/api/history")
+        checkOk(resp)
+        val el = json.parseToJsonElement(resp.bodyUtf8())
+        return when (el) {
+            is JsonArray -> HistoryResponse(rows = json.decodeFromJsonElement<List<HistoryRow>>(el))
+            else -> json.decodeFromJsonElement<HistoryResponse>(el)
+        }
+    }
+
+    suspend fun patchUiPrefs(prefs: UiPrefs) {
+        val body = JsonObject(mapOf("mm.prefs" to prefs.toJsonObject())).toString()
+        patchRaw("/api/settings", body)
+    }
+
+    suspend fun syncPricing(): PricingSyncResponse {
+        val resp = postRaw("/api/pricing/sync")
+        return json.decodeFromString(resp.bodyUtf8())
+    }
 
     suspend fun getLog(runId: String, instId: String): String {
         val resp = transport.request("GET", "/api/runs/${enc(runId)}/${enc(instId)}/log")

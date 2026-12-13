@@ -1,6 +1,7 @@
 package com.killanovx.crucible.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -29,8 +31,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import com.killanovx.crucible.data.CrucibleRepository
 import com.killanovx.crucible.data.model.CreateRunRequest
 import com.killanovx.crucible.data.model.CreateSuiteRequest
@@ -39,18 +43,20 @@ import com.killanovx.crucible.data.model.NewInstanceSpec
 import com.killanovx.crucible.data.model.RunSettings
 import com.killanovx.crucible.ui.components.DnaDropdown
 import com.killanovx.crucible.ui.components.DnaPanel
-import com.killanovx.crucible.ui.components.DnaPrimaryButton
 import com.killanovx.crucible.ui.components.DnaSecondaryButton
 import com.killanovx.crucible.ui.components.DnaSegmentedControl
 import com.killanovx.crucible.ui.components.DnaSwitchRow
 import com.killanovx.crucible.ui.components.DnaTextButton
 import com.killanovx.crucible.ui.components.DnaTextField
+import com.killanovx.crucible.ui.components.MetallicPillButton
+import com.killanovx.crucible.ui.components.ProviderIcon
 import com.killanovx.crucible.ui.theme.CrucibleDimens
 import com.killanovx.crucible.ui.theme.CrucibleType
 import com.killanovx.crucible.ui.theme.LocalCrucibleColors
 import com.killanovx.crucible.util.Formatters
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private data class DraftInstance(
     val uid: Int,
@@ -72,11 +78,12 @@ fun NewBenchmarkScreen(
     val prompts by repo.prompts.collectAsState()
     val connState by repo.connectionState.collectAsState()
     val reuseDraft by repo.reuseDraft.collectAsState()
+    val uiPrefs by repo.uiPrefs.collectAsState()
 
-    val availableProviders = remember(config) {
+    val availableProviders = remember(config, uiPrefs.showExperimental) {
         val cfg = config ?: return@remember emptyList()
         cfg.providers.entries
-            .filter { (_, info) -> !info.experimental }
+            .filter { (_, info) -> !info.experimental || uiPrefs.showExperimental }
             .sortedByDescending { (key, _) -> cfg.availability[key] == true }
     }
 
@@ -103,8 +110,7 @@ fun NewBenchmarkScreen(
     var submitting by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    // Inicializa com 1 instância padrão disponível no PC
-    LaunchedEffect(config) {
+    LaunchedEffect(config, availableProviders) {
         val cfg = config ?: return@LaunchedEffect
         if (rulesText.isBlank() && cfg.rules.isNotBlank()) rulesText = cfg.rules
         if (instances.isEmpty() && availableProviders.isNotEmpty()) {
@@ -115,7 +121,6 @@ fun NewBenchmarkScreen(
         }
     }
 
-    // Aplica "Reusar configuração" se disparado de um benchmark existente
     LaunchedEffect(reuseDraft) {
         val draft = reuseDraft ?: return@LaunchedEffect
         isSuite = false
@@ -153,7 +158,6 @@ fun NewBenchmarkScreen(
         NewInstanceSpec(provider = it.provider, model = it.model, effort = it.effort, mode = it.mode)
     }
 
-    // Estima custo/tempo automaticamente ao alterar instâncias ou repetições
     LaunchedEffect(instances.toList(), repeatsText, selectedPromptId, connState.isConnected) {
         if (!connState.isConnected || instances.isEmpty()) {
             estimate = null
@@ -242,6 +246,19 @@ fun NewBenchmarkScreen(
         }
     }
 
+    val est = estimate
+    val estSummary = remember(est, isSuite, selectedSuitePrompts.size) {
+        if (est == null) return@remember ""
+        val mult = if (isSuite) selectedSuitePrompts.size.coerceAtLeast(1) else 1
+        buildList {
+            est.effectiveTotalCost()?.takeIf { it > 0.0 }?.let {
+                add("Estimativa ~${Formatters.fmtUsd(it * mult)}")
+            }
+            est.pp?.let { add("cota Claude ~+${(it * mult).roundToInt()} pp") }
+            est.current?.let { add("atual 5h: ${Formatters.fmtPct(it)}") }
+        }.joinToString(" · ")
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -250,19 +267,16 @@ fun NewBenchmarkScreen(
         verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s4),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+            Column(
+                modifier = Modifier.padding(horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text("Novo benchmark", style = CrucibleType.h1, color = c.text)
-                val est = estimate
-                val estSummary = buildList {
-                    est?.costUsd?.let { add("Estimativa ~${Formatters.fmtUsd(it)}") }
-                    est?.durationMs?.let { add(Formatters.fmtDur(it)) }
-                    est?.claudeFiveHourPct?.let { add("cota Claude ~${Formatters.fmtPct(it)}") }
-                }.joinToString(" · ")
-                if (estSummary.isNotBlank()) {
-                    Text(estSummary, style = CrucibleType.numCaption, color = c.textMuted)
-                } else {
-                    Text("Enviado para execução imediata no seu PC.", style = CrucibleType.small, color = c.textMuted)
-                }
+                Text(
+                    text = estSummary.ifBlank { "Enviado para execução imediata no seu PC." },
+                    style = if (estSummary.isNotBlank()) CrucibleType.numCaption else CrucibleType.small,
+                    color = c.textMuted,
+                )
             }
         }
 
@@ -271,6 +285,7 @@ fun NewBenchmarkScreen(
                 options = listOf("single" to "Benchmark único", "suite" to "Suíte de prompts"),
                 selectedKey = if (isSuite) "suite" else "single",
                 onSelect = { isSuite = (it == "suite") },
+                surfaceContainer = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -290,7 +305,8 @@ fun NewBenchmarkScreen(
                             selected = selectedPromptId,
                             onSelect = { id ->
                                 selectedPromptId = id
-                                prompts.firstOrNull { it.id == id }?.let { promptText = it.body }
+                                if (id.isBlank()) return@DnaDropdown
+                                prompts.firstOrNull { it.id == id }?.let { promptText = it.effectivePrompt() }
                             },
                         )
                         DnaTextField(
@@ -332,10 +348,11 @@ fun NewBenchmarkScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clip(RoundedCornerShape(CrucibleDimens.rSm))
                                     .clickable {
                                         if (checked) selectedSuitePrompts.remove(p.id) else selectedSuitePrompts.add(p.id)
                                     }
-                                    .padding(vertical = CrucibleDimens.s1),
+                                    .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Checkbox(
@@ -355,9 +372,10 @@ fun NewBenchmarkScreen(
                                     Text(
                                         text = listOfNotNull(
                                             p.category.takeIf { it.isNotBlank() },
-                                            if (p.verify) "com testes automáticos" else null,
+                                            p.difficulty.takeIf { it.isNotBlank() },
+                                            if (p.verify) "testes automáticos" else null,
                                         ).joinToString(" · "),
-                                        style = CrucibleType.caption,
+                                        style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal),
                                         color = c.textMuted,
                                     )
                                 }
@@ -365,7 +383,8 @@ fun NewBenchmarkScreen(
                         }
                     }
 
-                    // Turnos seguintes
+                    HorizontalDivider(color = c.border)
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -391,10 +410,12 @@ fun NewBenchmarkScreen(
             }
         }
 
-        // CABEÇALHO INSTÂNCIAS
+        // INSTÂNCIAS
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -443,6 +464,9 @@ fun NewBenchmarkScreen(
             val provOptions = availableProviders.map { (k, info) ->
                 val ok = avail[k] == true
                 k to (info.label.ifBlank { k } + if (!ok) " (não instalado)" else "")
+            }.let { list ->
+                if (list.any { it.first == inst.provider }) list
+                else list + (inst.provider to (provInfo?.label?.ifBlank { inst.provider } ?: inst.provider))
             }
             val modelOptions = (provInfo?.models.orEmpty()).map { it.id to it.displayLabel() }
             val effortOptions = listOf("" to "Padrão") + (provInfo?.efforts.orEmpty()).map { it to it }
@@ -455,7 +479,13 @@ fun NewBenchmarkScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Instância ${idx + 1}", style = CrucibleType.h3, color = c.text)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ProviderIcon(inst.provider, size = 16.dp)
+                            Text("Instância ${idx + 1}", style = CrucibleType.h3, color = c.text)
+                        }
                         if (instances.size > 1) {
                             DnaTextButton("Remover", danger = true, onClick = { instances.removeAt(idx) })
                         }
@@ -465,6 +495,7 @@ fun NewBenchmarkScreen(
                         label = "Ferramenta",
                         options = provOptions.ifEmpty { listOf(inst.provider to inst.provider) },
                         selected = inst.provider,
+                        leadingIcon = { ProviderIcon(inst.provider, size = 15.dp) },
                         onSelect = { newProv ->
                             val newInfo = provMap[newProv]
                             instances[idx] = inst.copy(
@@ -487,7 +518,7 @@ fun NewBenchmarkScreen(
                             value = inst.model,
                             onValueChange = { instances[idx] = inst.copy(model = it) },
                             label = "Modelo",
-                            placeholder = "ID do modelo",
+                            placeholder = "ID do modelo (ex.: anthropic/claude-sonnet-4-5)",
                         )
                     }
 
@@ -513,7 +544,7 @@ fun NewBenchmarkScreen(
             }
         }
 
-        // PADRONIZAÇÃO (recolhível)
+        // OPÇÕES DE EXECUÇÃO (RECOLHÍVEL)
         item {
             DnaPanel {
                 Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
@@ -525,75 +556,66 @@ fun NewBenchmarkScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column {
-                            Text("Padronização e regras", style = CrucibleType.h3, color = c.text)
+                            Text("Opções da execução", style = CrucibleType.h2, color = c.text)
                             Text(
-                                "${if (schedule == "parallel") "Paralela" else "Sequencial"} · ${timeoutMinText} min · ${repeatsText}x",
-                                style = CrucibleType.caption,
+                                "${if (schedule == "sequential") "Sequencial" else "Paralela"} · ${repeatsText}x · ${timeoutMinText} min",
+                                style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal),
                                 color = c.textMuted,
                             )
                         }
-                        Text(if (showStd) "Ocultar" else "Editar", style = CrucibleType.small.copy(fontWeight = FontWeight.Medium), color = c.textSecondary)
+                        Text(if (showStd) "Ocultar" else "Editar", style = CrucibleType.caption, color = c.textSecondary)
                     }
 
                     if (showStd) {
                         HorizontalDivider(color = c.border)
                         DnaDropdown(
-                            label = "Permissões",
-                            options = listOf(
-                                "full" to "Total, sem bloqueios (recomendado)",
-                                "edits" to "Só editar arquivos",
-                            ),
+                            label = "Permissões do agente",
+                            options = listOf("full" to "Total (sem bloqueios)", "edits" to "Somente edições"),
                             selected = permissions,
                             onSelect = { permissions = it },
                         )
                         DnaDropdown(
-                            label = "Execução",
-                            options = listOf(
-                                "parallel" to "Paralela, todas juntas",
-                                "sequential" to "Sequencial, ordem aleatória",
-                            ),
+                            label = "Ordem de execução",
+                            options = listOf("parallel" to "Paralela (mais rápida)", "sequential" to "Sequencial (uma por vez)"),
                             selected = schedule,
                             onSelect = { schedule = it },
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
                             DnaTextField(
                                 value = timeoutMinText,
-                                onValueChange = { timeoutMinText = it.filter { ch -> ch.isDigit() } },
+                                onValueChange = { timeoutMinText = it.filter(Char::isDigit) },
                                 label = "Tempo limite (min)",
-                                mono = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
                             )
                             DnaTextField(
                                 value = repeatsText,
-                                onValueChange = { repeatsText = it.filter { ch -> ch.isDigit() } },
+                                onValueChange = { repeatsText = it.filter(Char::isDigit) },
                                 label = "Repetições",
-                                mono = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
                             )
-                            if (schedule == "parallel") {
-                                DnaTextField(
-                                    value = maxParallelText,
-                                    onValueChange = { maxParallelText = it.filter { ch -> ch.isDigit() } },
-                                    label = "Máx. juntas",
-                                    mono = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
+                        }
+                        if (schedule == "parallel") {
+                            DnaTextField(
+                                value = maxParallelText,
+                                onValueChange = { maxParallelText = it.filter(Char::isDigit) },
+                                label = "Máximo em paralelo (0 = sem limite)",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            )
                         }
                         DnaSwitchRow(
-                            title = "Ler cota do Claude ao final",
+                            title = "Medir cota do Claude",
+                            subtitle = "Registra consumo nas janelas de 5h e 7d ao iniciar e concluir.",
                             checked = measureQuota,
                             onCheckedChange = { measureQuota = it },
                         )
                         DnaTextField(
                             value = rulesText,
                             onValueChange = { rulesText = it },
-                            label = "Regras do workspace (CLAUDE.md / AGENTS.md / GEMINI.md)",
+                            label = "Regras do workspace",
                             singleLine = false,
-                            minLines = 4,
+                            minLines = 3,
                             mono = true,
                         )
                     }
@@ -601,16 +623,21 @@ fun NewBenchmarkScreen(
             }
         }
 
-        // ERRO & BOTÃO ENVIAR
+        // ERRO E BOTÃO METÁLICO DE DISPARO (espelha o CTA Metallic Liquid Chrome do Desktop!)
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
+            Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
                 if (!errorMsg.isNullOrBlank()) {
-                    Text(errorMsg!!, style = CrucibleType.small, color = c.danger)
+                    Text(
+                        text = errorMsg!!,
+                        style = CrucibleType.small,
+                        color = c.danger,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                 }
-                DnaPrimaryButton(
+                MetallicPillButton(
                     text = when {
-                        submitting -> "Enviando ao PC…"
-                        isSuite -> "Rodar suíte no PC"
+                        submitting -> "Enviando para o PC…"
+                        isSuite -> "Rodar suíte (${selectedSuitePrompts.size} prompts)"
                         else -> "Rodar benchmark no PC"
                     },
                     enabled = !submitting && connState.isConnected,
@@ -620,6 +647,6 @@ fun NewBenchmarkScreen(
             }
         }
 
-        item { Spacer(Modifier.height(CrucibleDimens.s8)) }
+        item { Spacer(Modifier.height(CrucibleDimens.s4)) }
     }
 }
