@@ -59,10 +59,9 @@ jobs:
           cp "$APK" "$OUT"
           SHORT_SHA="${GITHUB_SHA::7}"
           COMMIT_MSG="$(git log -1 --pretty=%s)"
+          NOTES=$(printf 'Build automático da branch main (`%s`): %s\n\nAPK nativo Android (Kotlin + Jetpack Compose) com visual unificado ao Crucible Desktop, atualizador integrado via GitHub Releases, Wi-Fi local (LAN/Tailscale) e Relay 5G com criptografia E2E AES-256-GCM.' "$SHORT_SHA" "$COMMIT_MSG")
           gh release create "android-v${VER_NAME}" "$OUT" \
             --target "${{ github.sha }}" \
             --title "Crucible Mobile v${VER_NAME} (Android)" \
-            --notes "Build automático da branch main (\`${SHORT_SHA}\`): ${COMMIT_MSG}
-
-APK nativo Android (Kotlin + Jetpack Compose) com visual unificado ao Crucible Desktop, atualizador integrado via GitHub Releases, Wi-Fi local (LAN/Tailscale) e Relay 5G com criptografia E2E AES-256-GCM." \
+            --notes "$NOTES" \
             --latest=false
