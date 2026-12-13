@@ -1,0 +1,63 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/android/**'
+      - '.github/workflows/release-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-android-main
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Compute version
+        run: |
+          VER_NAME="0.2.${{ github.run_number }}"
+          echo "VER_NAME=$VER_NAME" >> "$GITHUB_ENV"
+          echo "VER_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - name: Run Android unit tests
+        working-directory: mobile/android
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Build Android APK
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease -PCRUCIBLE_VERSION_NAME="$VER_NAME" -PCRUCIBLE_VERSION_CODE="$VER_CODE" --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Crucible-Android-${{ env.VER_NAME }}
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Publish Android APK Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK="mobile/android/app/build/outputs/apk/release/app-release.apk"
+          OUT="Crucible-Android-v${VER_NAME}.apk"
+          cp "$APK" "$OUT"
+          gh release create "android-v${VER_NAME}" "$OUT" \
+            --target "${{ github.sha }}" \
+            --title "Crucible Mobile v${VER_NAME} (Android)" \
+            --notes "APK nativo Android (Kotlin + Jetpack Compose) com suporte a Wi-Fi local (LAN/Tailscale) e Relay 5G com criptografia E2E AES-256-GCM."

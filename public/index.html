@@ -429,6 +429,106 @@
           </div>
         </div>
       </section>
+      <section class="panel settings-panel" id="remotePanel" aria-labelledby="remoteTitle">
+        <div class="panel-head"><h2 id="remoteTitle">Acesso remoto e app mobile</h2><span class="t-caption c3" id="remoteHeadStatus"></span></div>
+        <div class="stack form-narrow">
+          <p class="t-small c3">Conecte o app Android do Crucible a este computador para consultar resultados, enviar benchmarks e acompanhar execuções em tempo real no Wi-Fi ou no 5G. Todo tráfego pelo relay usa criptografia ponta a ponta (AES-256-GCM).</p>
+          <label class="pref-row">
+            <span><span class="strong-text">Ativar acesso remoto</span><br><span class="c3 t-small">Aceita conexões autenticadas na rede local e pelo relay configurado.</span></span>
+            <input type="checkbox" role="switch" class="switch" id="remoteEnabled">
+          </label>
+
+          <div id="remoteBody" class="stack hidden">
+            <div class="field">
+              <label for="remoteMachineName">Nome deste computador</label>
+              <div class="row">
+                <input type="text" id="remoteMachineName" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Meu PC">
+                <button type="button" class="btn btn-secondary" id="remoteSaveNameBtn">Salvar nome</button>
+              </div>
+              <span class="hint">Exibido no app Android para identificar esta máquina.</span>
+            </div>
+
+            <div class="field hidden" id="remoteKeepAwakeField">
+              <label for="remoteKeepAwake">Manter computador acordado</label>
+              <select id="remoteKeepAwake">
+                <option value="always">Sempre com acesso remoto ativo</option>
+                <option value="when_active">Apenas durante benchmarks</option>
+                <option value="off">Desligado</option>
+              </select>
+              <span class="hint">Impede o sistema de suspender enquanto aguarda comandos do celular.</span>
+            </div>
+
+            <div class="field">
+              <label>Conexão fora de casa (5G)</label>
+              <div>
+                <div class="seg" id="remoteRelaySeg" role="group" aria-label="Modo de relay">
+                  <button type="button" data-relay-mode="none" aria-pressed="true">Só rede local</button>
+                  <button type="button" data-relay-mode="cloudflare" aria-pressed="false">Relay na Cloudflare</button>
+                  <button type="button" data-relay-mode="custom" aria-pressed="false">Relay personalizado</button>
+                </div>
+              </div>
+              <span class="hint" id="remoteRelayModeHint">Funciona no Wi-Fi de casa e via Tailscale sem precisar de relay na nuvem.</span>
+            </div>
+
+            <div id="remoteCfBox" class="stack hidden">
+              <div id="remoteCfDeployed" class="stack-sm hidden">
+                <dl class="config-list" id="remoteCfSummary"></dl>
+                <div class="row">
+                  <button type="button" class="btn btn-secondary" id="remoteCfRedeployBtn">Reconfigurar relay</button>
+                  <button type="button" class="btn btn-text danger" id="remoteCfResetBtn">Remover relay</button>
+                </div>
+              </div>
+              <div id="remoteCfForm" class="stack-sm hidden">
+                <ol class="steps t-small">
+                  <li>Crie ou reutilize um token da Cloudflare em <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener">dash.cloudflare.com/profile/api-tokens</a> com permissão <span class="strong-text">Workers Scripts: Edit</span>.</li>
+                  <li>O Crucible publica o Worker com Durable Object SQLite na sua própria conta gratuita da Cloudflare.</li>
+                </ol>
+                <div class="field">
+                  <label for="remoteCfToken">Token de API da Cloudflare</label>
+                  <input type="password" id="remoteCfToken" autocomplete="off" spellcheck="false" placeholder="Opcional se já conectou a Cloudflare abaixo">
+                </div>
+                <div class="field hidden" id="remoteCfAccountField">
+                  <label for="remoteCfAccount">Conta</label>
+                  <select id="remoteCfAccount"></select>
+                </div>
+                <div class="field">
+                  <label for="remoteCfWorker">Nome do Worker</label>
+                  <input type="text" id="remoteCfWorker" value="crucible-relay" autocomplete="off" spellcheck="false">
+                </div>
+                <div class="row">
+                  <button type="button" class="btn btn-primary" id="remoteCfDeployBtn">Publicar relay</button>
+                  <button type="button" class="btn btn-text hidden" id="remoteCfCancelBtn">Cancelar</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="remoteCustomBox" class="stack-sm hidden">
+              <div class="field">
+                <label for="remoteCustomUrl">Endereço do servidor relay</label>
+                <input type="text" id="remoteCustomUrl" placeholder="https://crucible-relay.sua-conta.workers.dev" autocomplete="off" spellcheck="false">
+                <span class="hint">Qualquer instância de Crucible Relay (Cloudflare Worker ou node lib/relay-server.js). Os dados passam cifrados ponta a ponta.</span>
+              </div>
+              <div class="row">
+                <button type="button" class="btn btn-secondary" id="remoteCustomSaveBtn">Salvar e conectar</button>
+                <button type="button" class="btn btn-text" id="remoteCustomTestBtn">Testar relay</button>
+              </div>
+            </div>
+
+            <dl class="config-list" id="remoteSummary"></dl>
+
+            <div class="row">
+              <button type="button" class="btn btn-primary" id="remotePairBtn">Parear celular</button>
+            </div>
+
+            <div class="stack-sm">
+              <h3>Dispositivos pareados</h3>
+              <ul id="remoteDevicesList" class="remote-device-list"></ul>
+            </div>
+          </div>
+
+          <p class="t-small" id="remoteResult" role="status"></p>
+        </div>
+      </section>
       <section class="panel settings-panel" aria-labelledby="cfTitle">
         <div class="panel-head"><h2 id="cfTitle">Links públicos na Cloudflare</h2></div>
         <div class="stack form-narrow">
@@ -598,6 +698,39 @@
       <div class="stack share-history">
         <h3>Pacotes gerados</h3>
         <ul id="shareList" class="share-list"></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- PAREAR CELULAR -->
+  <div id="remotePairModal" class="dialog-backdrop hidden">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="remotePairTitle">
+      <div class="panel-head"><h2 id="remotePairTitle">Parear celular Android</h2>
+        <button type="button" class="btn btn-text btn-icon" id="remotePairClose" aria-label="Fechar"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="stack">
+        <p class="t-small c3">Abra o app Crucible no Android, toque em Parear e aponte a câmera para o QR code abaixo. O código é de uso único e transfere a chave de criptografia direto para o aparelho.</p>
+        <div class="field hidden" id="remotePairLanField">
+          <label for="remotePairLanSelect">Endereço local preferido (Wi-Fi / Tailscale)</label>
+          <select id="remotePairLanSelect"></select>
+          <span class="hint">Usado automaticamente quando o celular está na mesma rede para previews mais rápidos.</span>
+        </div>
+        <div class="remote-qr-wrap">
+          <div id="remoteQrBox" class="remote-qr-box"></div>
+          <p class="t-caption c3 num" id="remotePairExpiry"></p>
+        </div>
+        <div class="field">
+          <label for="remotePairCode">Código de pareamento</label>
+          <div class="row">
+            <input type="text" id="remotePairCode" readonly spellcheck="false">
+            <button type="button" class="btn btn-secondary" id="remotePairCopyBtn">Copiar código</button>
+          </div>
+          <span class="hint">Guarde como segredo: quem ler este código antes da expiração pode parear com este PC.</span>
+        </div>
+        <div class="row">
+          <button type="button" class="btn btn-text" id="remotePairRegenBtn">Gerar novo código</button>
+          <span class="t-small c3" id="remotePairPathInfo"></span>
+        </div>
       </div>
     </div>
   </div>

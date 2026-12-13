@@ -1,18 +1,25 @@
 # Segredos e dados locais (nunca versionar)
-data/
-runs/
-shares/
-suites/
+/data/
+/runs/
+/shares/
+/suites/
 cloudflare/site/
 cloudflare/wrangler.toml
 cloudflare/.wrangler/
+cloudflare/relay/wrangler.toml
+cloudflare/relay/.wrangler/
 .wrangler/
 .env
 *.tmp
 
 node_modules/
-dist/
+/dist/
 desktop/build-info.json
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/local.properties
+mobile/android/.idea/
 *.db
 *.db-wal
 *.db-shm

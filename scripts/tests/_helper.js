@@ -16,7 +16,7 @@ const state = { port: 4399 }; // preferida: 4399; se estiver ocupada (outro agen
 const origin = () => `http://127.0.0.1:${state.port}`;
 function freePort(p) { return new Promise((res) => { const s = net.createServer(); s.once('error', () => res(freePort(p + 1))); s.listen(p, '127.0.0.1', () => s.close(() => res(p))); }); }
 const REPO = path.resolve(__dirname, '..', '..');
-const SKIP = new Set(['.git', 'data', 'runs', 'shares', 'suites', 'node_modules', 'dist']);
+const SKIP = new Set(['.git', 'data', 'runs', 'shares', 'suites', 'node_modules', 'dist', 'mobile']);
 
 function makeCopy() {
   const src = path.resolve(process.env.MM_SRC || REPO);

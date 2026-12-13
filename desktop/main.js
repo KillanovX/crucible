@@ -13,6 +13,7 @@ const {
   screen,
   nativeTheme,
   nativeImage,
+  powerSaveBlocker,
 } = require('electron');
 
 const { enrichWindowsPath } = require('./path-env');
@@ -97,12 +98,32 @@ let srv = null;
 let updater = null;
 let isQuitting = false;
 let activeCount = 0;
+let remoteSnapshot = { enabled: false, keepAwake: 'always', relayState: 'disabled', connectedCount: 0 };
+let powerBlockerId = null;
 let notifiedBgHide = false;
 let dataDir = customDataDirEnv || readBootstrap().dataDir || bootstrapDir;
 
 const rootDir = app.getAppPath();
 const resourcesDir = app.isPackaged ? process.resourcesPath : rootDir;
 const buildInfo = loadBuildInfo(rootDir, resourcesDir);
+
+function syncPowerSaveBlocker() {
+  const mode = remoteSnapshot?.keepAwake || 'always';
+  const remoteOn = !!remoteSnapshot?.enabled;
+  const busy = activeCount > 0 || !!srv?.hasActiveRuns();
+  const shouldKeepAwake = (mode === 'always' && remoteOn) || (mode === 'when_active' && busy);
+
+  if (shouldKeepAwake) {
+    if (powerBlockerId === null || !powerSaveBlocker.isStarted(powerBlockerId)) {
+      powerBlockerId = powerSaveBlocker.start('prevent-app-suspension');
+    }
+  } else if (powerBlockerId !== null) {
+    try {
+      if (powerSaveBlocker.isStarted(powerBlockerId)) powerSaveBlocker.stop(powerBlockerId);
+    } catch {}
+    powerBlockerId = null;
+  }
+}
 
 function resolveAppIcon() {
   const candidates = [
@@ -149,9 +170,17 @@ function updateTrayMenu() {
   const statusLabel = activeCount > 0
     ? `${activeCount} execução${activeCount > 1 ? 'ões' : ''} ativa${activeCount > 1 ? 's' : ''}`
     : 'Ocioso';
+  let remoteLabel = 'Acesso remoto: desligado';
+  if (remoteSnapshot?.enabled) {
+    const relayPart = remoteSnapshot.relayState === 'connected' ? ' + relay' : '';
+    const conn = Number(remoteSnapshot.connectedCount) || 0;
+    const devPart = conn > 0 ? ` · ${conn} conectado${conn > 1 ? 's' : ''}` : '';
+    remoteLabel = `Acesso remoto: LAN${relayPart}${devPart}`;
+  }
   const menu = Menu.buildFromTemplate([
     { label: 'Abrir Crucible', click: () => showWindow() },
     { label: statusLabel, enabled: false },
+    { label: remoteLabel, click: () => showWindow('#/settings') },
     { type: 'separator' },
     {
       label: 'Verificar atualizações',
@@ -183,13 +212,23 @@ function updateTrayMenu() {
     },
   ]);
   tray.setContextMenu(menu);
-  tray.setToolTip(activeCount > 0 ? `Crucible — ${statusLabel}` : 'Crucible');
+  const tipParts = ['Crucible'];
+  if (activeCount > 0) tipParts.push(statusLabel);
+  if (remoteSnapshot?.enabled) tipParts.push('Remoto ativo');
+  tray.setToolTip(tipParts.join(' — '));
 }
 
 function handleServerEvent(evt) {
   if (!evt || typeof evt !== 'object') return;
+  if (evt.type === 'remote_status' && evt.remote) {
+    remoteSnapshot = evt.remote;
+    syncPowerSaveBlocker();
+    updateTrayMenu();
+    return;
+  }
   if (evt.type === 'active_changed') {
     activeCount = Number(evt.count) || 0;
+    syncPowerSaveBlocker();
     updateTrayMenu();
     if (activeCount === 0 && !srv?.hasActiveRuns()) updater?.notifyRunsIdle?.();
     return;
@@ -304,14 +343,17 @@ function createMainWindow(appOrigin) {
   win.on('move', saveBoundsSoon);
 
   win.on('close', (e) => {
-    if (!isQuitting && srv?.hasActiveRuns()) {
+    const keepInTray = srv?.hasActiveRuns() || srv?.isRemoteEnabled();
+    if (!isQuitting && keepInTray) {
       e.preventDefault();
       win.hide();
       if (!notifiedBgHide && Notification.isSupported()) {
         notifiedBgHide = true;
         new Notification({
           title: 'Crucible continua rodando',
-          body: 'Os benchmarks continuam em segundo plano na bandeja do sistema.',
+          body: srv?.hasActiveRuns()
+            ? 'Os benchmarks continuam em segundo plano na bandeja do sistema.'
+            : 'O acesso remoto continua ativo em segundo plano na bandeja do sistema.',
           icon: resolveAppIcon(),
         }).show();
       }
@@ -412,13 +454,16 @@ function registerIpc() {
       const dst = path.join(newDir, name);
       if (fs.existsSync(src)) fs.cpSync(src, dst, { recursive: true, force: true });
     };
-    for (const sub of ['workspaces', 'logs', 'verify', 'shares', 'backups', 'skills', 'secrets.enc', 'cloudflare.json']) {
+    for (const sub of ['workspaces', 'logs', 'verify', 'shares', 'backups', 'skills', 'secrets.enc', 'cloudflare.json', 'cloudflare-relay.json', 'remote-host.json']) {
       copyIfExists(sub);
     }
 
     writeBootstrap({ dataDir: newDir });
     await srv.close();
     srv = await startBackend(newDir);
+    remoteSnapshot = srv.getRemoteStatus();
+    syncPowerSaveBlocker();
+    updateTrayMenu();
     const nextOrigin = `http://127.0.0.1:${srv.getPort()}`;
     await mainWindow.loadURL(nextOrigin);
     return { ok: true, dataDir: newDir };
@@ -438,6 +483,8 @@ app.on('second-instance', () => {
 app.whenReady().then(async () => {
   try {
     srv = await startBackend(dataDir);
+    remoteSnapshot = srv.getRemoteStatus();
+    syncPowerSaveBlocker();
     const appOrigin = `http://127.0.0.1:${srv.getPort()}`;
     registerIpc();
     mainWindow = createMainWindow(appOrigin);
@@ -521,14 +568,18 @@ app.on('before-quit', async (e) => {
   e.preventDefault();
   isQuitting = true;
   cleanedUp = true;
+  if (powerBlockerId !== null) {
+    try { if (powerSaveBlocker.isStarted(powerBlockerId)) powerSaveBlocker.stop(powerBlockerId); } catch {}
+    powerBlockerId = null;
+  }
   try { await srv?.close(); } catch {}
   try { tray?.destroy(); } catch {}
   app.quit();
 });
 
 app.on('window-all-closed', () => {
-  // No Windows mantém o processo se estiver na bandeja com benchmark rodando; caso contrário encerra.
-  if (isQuitting || !srv?.hasActiveRuns()) {
+  // Mantém o processo na bandeja se houver benchmark rodando ou acesso remoto ativo; caso contrário encerra.
+  if (isQuitting || (!srv?.hasActiveRuns() && !srv?.isRemoteEnabled())) {
     isQuitting = true;
     app.quit();
   }

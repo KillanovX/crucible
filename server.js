@@ -16,6 +16,8 @@ const { openDb, integrityCheck } = require('./lib/db');
 const { createStore, FOLDER_ID, FOLDER_NAME_MAX, FOLDERS_MAX, validId, itemIdOk } = require('./lib/store');
 const { migrateLegacyDir } = require('./lib/migrate-legacy');
 const cloud = require('./cloudflare-publish');
+const relayCloud = require('./cloudflare-relay');
+const { createRemoteManager, normalizeRelayHttpUrl } = require('./lib/remote');
 
 const RULE_FILES = ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md'];
 const HIDDEN_ROOT_DIRS = ['.claude', '.agents', '.codex', '.gemini'];
@@ -111,10 +113,35 @@ function createServer(options = {}) {
   let LOCAL_ORIGINS = new Set();
   let shuttingDown = false;
   let quotaPollTimer = null;
+  let remote = null;
 
   const emitEvent = (evt) => {
-    if (!onEvent) return;
-    try { onEvent(evt); } catch {}
+    if (onEvent) {
+      try { onEvent(evt); } catch {}
+    }
+    if (remote && evt && typeof evt === 'object') {
+      if (evt.type === 'run_finished' && evt.run) {
+        const insts = evt.run.instances || [];
+        const done = insts.filter((i) => i.status === 'done').length;
+        const failed = insts.filter((i) => i.status === 'error' || i.status === 'timeout').length;
+        remote.pushEvent({
+          type: 'run_finished',
+          runId: evt.run.id,
+          name: evt.run.name || evt.run.promptRef?.title || String(evt.run.prompt || '').slice(0, 80),
+          done,
+          failed,
+          total: insts.length,
+        });
+      } else if (evt.type === 'suite_finished' && evt.suite) {
+        remote.pushEvent({
+          type: 'suite_finished',
+          suiteId: evt.suite.id,
+          name: evt.suite.name || 'Suíte',
+        });
+      } else if (evt.type === 'active_changed') {
+        remote.pushEvent({ type: 'active_changed', count: Number(evt.count) || 0 });
+      }
+    }
   };
 
   // ---------- providers ----------
@@ -444,6 +471,7 @@ function createServer(options = {}) {
   function broadcast(evt) {
     const data = `data: ${JSON.stringify(evt)}\n\n`;
     for (const res of clients) { try { res.write(data); } catch {} }
+    if (remote) { try { remote.pushEvent(evt); } catch {} }
   }
 
   const runCache = new Map();
@@ -1910,6 +1938,62 @@ function createServer(options = {}) {
         try { await cloud.setup(); return send(res, 200, cloud.status()); } catch (e) { return send(res, 500, { error: e.message }); }
       }
       if (p === '/api/cloud/reset' && req.method === 'POST') return send(res, 200, cloud.reset());
+      if (p === '/api/remote/status' && req.method === 'GET') {
+        return send(res, 200, remote ? remote.getStatus() : { enabled: false, devices: [] });
+      }
+      if (p === '/api/remote/config' && (req.method === 'POST' || req.method === 'PATCH')) {
+        const body = await readBody(req);
+        try { return send(res, 200, await remote.updateConfig(body)); }
+        catch (e) { return send(res, e.status || 400, { error: e.message }); }
+      }
+      if (p === '/api/remote/pair' && req.method === 'POST') {
+        const body = await readBody(req);
+        try { return send(res, 200, remote.createPairingOffer({ lanAddress: body.lanAddress })); }
+        catch (e) { return send(res, e.status || 400, { error: e.message }); }
+      }
+      if (p === '/api/remote/pair/cancel' && req.method === 'POST') {
+        remote?.cancelPairingOffer();
+        return send(res, 200, remote ? remote.getStatus() : { ok: true });
+      }
+      if (p === '/api/remote/relay/deploy' && req.method === 'POST') {
+        const body = await readBody(req);
+        try {
+          await relayCloud.deployRelay(body);
+          const status = await remote.updateConfig({ relayMode: 'cloudflare' });
+          return send(res, 200, status);
+        } catch (e) {
+          return send(res, e.status === 409 ? 409 : 500, { error: e.message, accounts: e.accounts });
+        }
+      }
+      if (p === '/api/remote/relay/reset' && req.method === 'POST') {
+        relayCloud.reset();
+        const status = await remote.updateConfig({ relayMode: 'none' });
+        return send(res, 200, status);
+      }
+      if (p === '/api/remote/relay/test' && req.method === 'POST') {
+        const body = await readBody(req);
+        try {
+          const base = normalizeRelayHttpUrl(body.url);
+          if (!base) return send(res, 400, { error: 'Informe o endereço do servidor relay.' });
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 5000);
+          let r;
+          try { r = await fetch(`${base}/health`, { signal: ctrl.signal }); }
+          finally { clearTimeout(timer); }
+          const data = await r.json().catch(() => ({}));
+          if (!r.ok || data.service !== 'crucible-relay') {
+            return send(res, 502, { error: 'O endereço respondeu, mas não é um Crucible Relay compatível.' });
+          }
+          return send(res, 200, { ok: true, url: base, version: data.version || 1 });
+        } catch (e) {
+          return send(res, 502, { error: `Não foi possível alcançar o relay: ${e.message}` });
+        }
+      }
+      const rdev = p.match(/^\/api\/remote\/devices\/([^/]+)\/revoke$/);
+      if (rdev && req.method === 'POST') {
+        remote?.revokeDevice(rdev[1]);
+        return send(res, 200, remote ? remote.getStatus() : { ok: true });
+      }
       const rn = p.match(/^\/api\/runs\/([^/]+)\/rename$/);
       if (rn && req.method === 'POST') {
         const run = getRun(rn[1]);
@@ -2202,6 +2286,26 @@ function createServer(options = {}) {
           workDir: isDesktop ? path.join(dataDir, 'cloudflare-work') : path.join(resourcesDir, 'cloudflare'),
           secretStore,
         });
+        relayCloud.configureRelayCloud({
+          dataDir,
+          relaySrcDir: path.join(resourcesDir, 'cloudflare', 'relay'),
+          workDir: isDesktop ? path.join(dataDir, 'cloudflare-relay-work') : path.join(resourcesDir, 'cloudflare', 'relay'),
+          secretStore,
+          fallbackCloudRead: () => cloud.readCfg(),
+        });
+        remote = createRemoteManager({
+          dataDir,
+          secretStore,
+          getStore: () => store,
+          getLocalPort: () => actualPort,
+          getBuildInfo: () => buildInfo,
+          relayCloud,
+          onStatusChange: (snap) => emitEvent({ type: 'remote_status', remote: snap }),
+          broadcastLocal: (evt) => {
+            const data = `data: ${JSON.stringify(evt)}\n\n`;
+            for (const res of clients) { try { res.write(data); } catch {} }
+          },
+        });
 
         seedLegacyIntoStore();
         Object.assign(latestQuota, store.getLatestQuotas());
@@ -2212,6 +2316,7 @@ function createServer(options = {}) {
 
         refreshRemotePricing().catch(() => {});
         startQuotaPolling();
+        remote.syncFromSettings().catch((e) => console.error('Falha ao iniciar controle remoto:', e.message));
 
         previewServer.on('error', (e) => {
           previewOrigin = null;
@@ -2236,6 +2341,7 @@ function createServer(options = {}) {
     if (shuttingDown) return;
     shuttingDown = true;
     if (quotaPollTimer) { clearInterval(quotaPollTimer); quotaPollTimer = null; }
+    try { await remote?.close(); } catch {}
     for (const res of clients) { try { res.end(); } catch {} }
     clients.clear();
     killAllChildren();
@@ -2265,6 +2371,8 @@ function createServer(options = {}) {
     start,
     close,
     hasActiveRuns,
+    isRemoteEnabled: () => !!remote?.isEnabled?.(),
+    getRemoteStatus: () => remote?.getStatus?.() || { enabled: false, devices: [] },
     getPort: () => actualPort,
     getPreviewPort: () => actualPreviewPort,
     getPreviewOrigin: () => previewOrigin,
@@ -2277,12 +2385,14 @@ function createServer(options = {}) {
     getResourcesDir: () => resourcesDir,
     get store() { return store; },
     get db() { return db; },
+    get remote() { return remote; },
     broadcast,
     reloadFromStore: () => {
       runCache.clear();
       for (const k of Object.keys(latestQuota)) delete latestQuota[k];
       if (store) Object.assign(latestQuota, store.getLatestQuotas());
       configurePricing({ rootDir: resourcesDir, store });
+      remote?.syncFromSettings?.().catch(() => {});
       broadcast({ type: 'reload' });
     },
   };

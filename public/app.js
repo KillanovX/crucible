@@ -2321,6 +2321,8 @@ function connectEvents() {
         const b = $('#textBody'); const atEnd = b.scrollTop + b.clientHeight >= b.scrollHeight - 20;
         b.textContent += '\n' + msg.line; if (atEnd) b.scrollTop = 1e9;
       }
+    } else if (msg.type === 'remote_status' && msg.remote) {
+      handleRemoteStatusPush(msg.remote);
     }
   };
   es.onerror = () => { es.close(); setTimeout(connectEvents, 2000); };
@@ -2508,6 +2510,7 @@ async function showSettings() {
   renderPricingSyncStatus();
   loadStorageInfo();
   renderUpdatesCard();
+  loadRemoteStatus();
   cfEditing = false; $('#cfResult').textContent = ''; $('#cfToken').value = ''; $('#cfAccountField').classList.add('hidden');
   try { cloud = await api('/api/cloud/status'); } catch { cloud = { configured: false }; }
   $('#cfProject').value = cloud.projectName || 'crucible-shares';
@@ -2844,7 +2847,371 @@ $('#shareResult').addEventListener('click', async (e) => {
   try { await navigator.clipboard.writeText(b.dataset.copyLink); n.textContent = 'Copiado'; toast('Link copiado'); } catch { n.textContent = 'Não foi possível copiar. Selecione e copie manualmente.'; }
 });
 $('#shareList').addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) api('/api/shares/open', { method: 'POST', body: { name: b.dataset.open } }); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#shareModal').classList.add('hidden'); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    $('#shareModal').classList.add('hidden');
+    closeRemotePairModal(false);
+  }
+});
+
+// ---------------- ACESSO REMOTO E APP MOBILE ----------------
+let remoteState = null;
+let remoteCfEditing = false;
+let remotePairTimer = null;
+let remotePairOfferId = null;
+
+enhanceSelect($('#remoteKeepAwake'));
+enhanceSelect($('#remoteCfAccount'));
+enhanceSelect($('#remotePairLanSelect'));
+
+function relayStateText(st) {
+  if (!st || !st.enabled || !st.relayUrl) return 'Desativado';
+  if (st.relayState === 'connected') return 'Conectado';
+  if (st.relayState === 'connecting') return 'Conectando…';
+  if (st.relayState === 'error') return st.relayError ? `Erro: ${st.relayError}` : 'Erro ao conectar';
+  return 'Desativado';
+}
+
+function handleRemoteStatusPush(next) {
+  const prevCount = remoteState?.devices?.length || 0;
+  const hadOffer = !!remotePairOfferId && !$('#remotePairModal')?.classList.contains('hidden');
+  remoteState = next;
+  if (hadOffer && !next.activeOffer && (next.devices?.length || 0) > prevCount) {
+    closeRemotePairModal(false);
+    toast('Celular pareado com sucesso');
+  }
+  if (!$('#settingsView')?.classList.contains('hidden')) renderRemoteSettings();
+}
+
+async function loadRemoteStatus() {
+  try {
+    remoteState = await api('/api/remote/status');
+  } catch {
+    remoteState = { enabled: false, devices: [] };
+  }
+  renderRemoteSettings();
+}
+
+function renderRemoteSettings() {
+  const st = remoteState;
+  if (!st || !$('#remotePanel')) return;
+
+  const isDesk = !!window.crucibleDesktop?.isDesktop;
+  $('#remoteKeepAwakeField')?.classList.toggle('hidden', !isDesk);
+
+  const head = $('#remoteHeadStatus');
+  if (head) {
+    if (!st.enabled) head.textContent = 'Desativado';
+    else {
+      const parts = [];
+      if (st.lanListening) parts.push('LAN');
+      if (st.relayUrl) parts.push(st.relayState === 'connected' ? 'Relay conectado' : 'Relay');
+      if (st.connectedCount > 0) parts.push(`${st.connectedCount} online`);
+      head.textContent = parts.join(' · ') || 'Ativo';
+    }
+  }
+
+  $('#remoteEnabled').checked = !!st.enabled;
+  $('#remoteBody')?.classList.toggle('hidden', !st.enabled);
+  if (!st.enabled) return;
+
+  if (document.activeElement !== $('#remoteMachineName')) {
+    $('#remoteMachineName').value = st.machineName || '';
+  }
+  if ($('#remoteKeepAwake')) $('#remoteKeepAwake').value = st.keepAwake || 'always';
+
+  const mode = st.relayMode || 'none';
+  for (const b of $$('#remoteRelaySeg button')) {
+    b.setAttribute('aria-pressed', String(b.dataset.relayMode === mode));
+  }
+  const modeHints = {
+    none: 'Funciona no Wi-Fi de casa e via Tailscale sem precisar de relay na nuvem.',
+    cloudflare: 'Publica um Worker com Durable Object SQLite na sua própria conta gratuita da Cloudflare.',
+    custom: 'Conecta a qualquer URL de Crucible Relay (Cloudflare Worker ou node lib/relay-server.js).',
+  };
+  if ($('#remoteRelayModeHint')) $('#remoteRelayModeHint').textContent = modeHints[mode] || '';
+
+  $('#remoteCfBox')?.classList.toggle('hidden', mode !== 'cloudflare');
+  $('#remoteCustomBox')?.classList.toggle('hidden', mode !== 'custom');
+
+  const cfRel = st.cloudflareRelay || {};
+  const showCfForm = !cfRel.deployed || remoteCfEditing;
+  $('#remoteCfDeployed')?.classList.toggle('hidden', showCfForm);
+  $('#remoteCfForm')?.classList.toggle('hidden', !showCfForm);
+  $('#remoteCfCancelBtn')?.classList.toggle('hidden', !cfRel.deployed);
+  if ($('#remoteCfWorker') && document.activeElement !== $('#remoteCfWorker')) {
+    $('#remoteCfWorker').value = cfRel.workerName || 'crucible-relay';
+  }
+  if (cfRel.deployed && $('#remoteCfSummary')) {
+    $('#remoteCfSummary').innerHTML = [
+      ['Conta', esc(cfRel.accountName || cfRel.accountId || '—')],
+      ['Worker', esc(cfRel.workerName || 'crucible-relay')],
+      ['Endereço', `<span class="num">${esc(cfRel.relayUrl || '')}</span>`],
+    ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  }
+  if ($('#remoteCustomUrl') && document.activeElement !== $('#remoteCustomUrl')) {
+    $('#remoteCustomUrl').value = st.customRelayUrl || '';
+  }
+
+  const lanList = (st.lanAddresses || []).filter((a) => a.url);
+  const lanText = st.lanListening
+    ? (lanList.length ? lanList.map((a) => `${esc(a.label)}: <span class="num">${esc(a.url)}</span>`).join('<br>') : `<span class="num">Porta ${esc(st.lanPort)}</span>`)
+    : (st.lanError ? `<span class="text-danger">${esc(st.lanError)}</span>` : 'Inativo');
+  const relayCls = st.relayState === 'error' ? 'text-danger' : (st.relayState === 'connected' ? 'strong-text' : 'c2');
+
+  $('#remoteSummary').innerHTML = [
+    ['Rede local', lanText],
+    ['Relay (5G)', `<span class="${relayCls}">${esc(relayStateText(st))}</span>${st.relayUrl ? `<br><span class="t-caption c3 num">${esc(st.relayUrl)}</span>` : ''}`],
+    ['Criptografia', 'AES-256-GCM ponta a ponta (chave fica só no PC e no celular)'],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+
+  const ul = $('#remoteDevicesList');
+  if (ul) {
+    const devs = st.devices || [];
+    if (!devs.length) {
+      ul.innerHTML = '<li class="t-small c3">Nenhum celular pareado ainda. Toque em Parear celular para gerar um QR code.</li>';
+    } else {
+      ul.innerHTML = devs.map((d) => {
+        const subParts = [];
+        if (d.model && d.model !== d.name) subParts.push(d.model);
+        if (d.online) subParts.push(d.activeTransport === 'lan' ? 'Conectado via Wi-Fi local' : 'Conectado via relay');
+        else if (d.lastSeenAt) subParts.push(`Visto em ${fmtDateTime(d.lastSeenAt)}`);
+        else subParts.push('Offline');
+        return `<li class="remote-device-row">
+          <div class="remote-device-meta">
+            <span class="remote-device-name">${esc(d.name)}</span>
+            <span class="remote-device-sub">${esc(subParts.join(' · '))}</span>
+          </div>
+          <button type="button" class="btn btn-text danger" data-revoke-device="${esc(d.id)}">Revogar</button>
+        </li>`;
+      }).join('');
+    }
+  }
+}
+
+$('#remoteEnabled')?.addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  $('#remoteResult').textContent = '';
+  try {
+    remoteState = await api('/api/remote/config', { method: 'POST', body: { enabled: on } });
+    renderRemoteSettings();
+    toast(on ? 'Acesso remoto ativado' : 'Acesso remoto desativado');
+  } catch (err) {
+    e.target.checked = !on;
+    $('#remoteResult').innerHTML = `<span class="text-danger">${esc(err.message)}</span>`;
+  }
+});
+
+$('#remoteSaveNameBtn')?.addEventListener('click', async () => {
+  const name = ($('#remoteMachineName')?.value || '').trim();
+  try {
+    remoteState = await api('/api/remote/config', { method: 'POST', body: { machineName: name } });
+    renderRemoteSettings();
+    toast('Nome do computador salvo');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+});
+
+$('#remoteKeepAwake')?.addEventListener('change', async (e) => {
+  try {
+    remoteState = await api('/api/remote/config', { method: 'POST', body: { keepAwake: e.target.value } });
+    renderRemoteSettings();
+    toast('Preferência de energia salva');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+});
+
+$('#remoteRelaySeg')?.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-relay-mode]');
+  if (!btn) return;
+  const mode = btn.dataset.relayMode;
+  $('#remoteResult').textContent = '';
+  remoteCfEditing = false;
+  try {
+    remoteState = await api('/api/remote/config', { method: 'POST', body: { relayMode: mode } });
+    renderRemoteSettings();
+  } catch (err) {
+    $('#remoteResult').innerHTML = `<span class="text-danger">${esc(err.message)}</span>`;
+  }
+});
+
+$('#remoteCfRedeployBtn')?.addEventListener('click', () => {
+  remoteCfEditing = true;
+  $('#remoteResult').textContent = '';
+  renderRemoteSettings();
+});
+$('#remoteCfCancelBtn')?.addEventListener('click', () => {
+  remoteCfEditing = false;
+  $('#remoteCfAccountField')?.classList.add('hidden');
+  renderRemoteSettings();
+});
+$('#remoteCfResetBtn')?.addEventListener('click', async () => {
+  const btn = $('#remoteCfResetBtn');
+  if (!armConfirm(btn, 'Confirmar remoção?')) return;
+  try {
+    remoteState = await api('/api/remote/relay/reset', { method: 'POST' });
+    remoteCfEditing = false;
+    renderRemoteSettings();
+    toast('Relay da Cloudflare removido');
+  } catch (err) {
+    $('#remoteResult').innerHTML = `<span class="text-danger">${esc(err.message)}</span>`;
+  }
+});
+
+$('#remoteCfDeployBtn')?.addEventListener('click', async () => {
+  const btn = $('#remoteCfDeployBtn');
+  btn.disabled = true;
+  btn.textContent = 'Publicando…';
+  $('#remoteResult').textContent = 'Publicando Worker e Durable Object SQLite na sua conta Cloudflare. Pode levar um minuto.';
+  const accountShown = !$('#remoteCfAccountField')?.classList.contains('hidden');
+  try {
+    remoteState = await api('/api/remote/relay/deploy', {
+      method: 'POST',
+      body: {
+        apiToken: $('#remoteCfToken').value.trim() || undefined,
+        accountId: accountShown ? $('#remoteCfAccount').value : undefined,
+        workerName: $('#remoteCfWorker').value.trim() || 'crucible-relay',
+      },
+    });
+    remoteCfEditing = false;
+    $('#remoteCfToken').value = '';
+    $('#remoteCfAccountField')?.classList.add('hidden');
+    $('#remoteResult').textContent = 'Relay publicado e conectado na sua conta Cloudflare.';
+    toast('Relay Cloudflare pronto');
+    renderRemoteSettings();
+  } catch (err) {
+    if (err.status === 409 && err.data?.accounts?.length) {
+      $('#remoteCfAccount').innerHTML = err.data.accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+      $('#remoteCfAccountField')?.classList.remove('hidden');
+      $('#remoteCfToken').value = '';
+      $('#remoteResult').textContent = 'Escolha a conta e clique em Publicar relay novamente.';
+    } else {
+      $('#remoteResult').innerHTML = `<span class="text-danger">${esc(err.message)}</span>`;
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Publicar relay';
+  }
+});
+
+$('#remoteCustomTestBtn')?.addEventListener('click', async () => {
+  const url = ($('#remoteCustomUrl')?.value || '').trim();
+  const btn = $('#remoteCustomTestBtn');
+  btn.disabled = true;
+  btn.textContent = 'Testando…';
+  try {
+    const r = await api('/api/remote/relay/test', { method: 'POST', body: { url } });
+    $('#remoteResult').textContent = `Relay compatível respondendo em ${r.url} (v${r.version}).`;
+    toast('Relay acessível');
+  } catch (err) {
+    $('#remoteResult').innerHTML = `<span class="text-danger">${esc(err.message)}</span>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Testar relay';
+  }
+});
+
+$('#remoteCustomSaveBtn')?.addEventListener('click', async () => {
+  const url = ($('#remoteCustomUrl')?.value || '').trim();
+  try {
+    remoteState = await api('/api/remote/config', { method: 'POST', body: { relayMode: 'custom', customRelayUrl: url } });
+    renderRemoteSettings();
+    $('#remoteResult').textContent = url ? 'Endereço de relay salvo.' : 'Relay personalizado limpo.';
+    toast('Relay salvo');
+  } catch (err) {
+    $('#remoteResult').innerHTML = `<span class="text-danger">${esc(err.message)}</span>`;
+  }
+});
+
+$('#remoteDevicesList')?.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-revoke-device]');
+  if (!btn) return;
+  if (!armConfirm(btn, 'Confirmar revogação?')) return;
+  try {
+    remoteState = await api(`/api/remote/devices/${encodeURIComponent(btn.dataset.revokeDevice)}/revoke`, { method: 'POST' });
+    renderRemoteSettings();
+    toast('Acesso do dispositivo revogado');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+});
+
+function closeRemotePairModal(cancelOnServer = true) {
+  if (remotePairTimer) { clearInterval(remotePairTimer); remotePairTimer = null; }
+  remotePairOfferId = null;
+  $('#remotePairModal')?.classList.add('hidden');
+  if (cancelOnServer) api('/api/remote/pair/cancel', { method: 'POST' }).catch(() => {});
+}
+
+function updatePairExpiryLabel(expiresAt) {
+  const el = $('#remotePairExpiry');
+  if (!el) return;
+  const leftSec = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
+  if (leftSec <= 0) {
+    el.textContent = 'Código expirado. Gere um novo código.';
+    if (remotePairTimer) { clearInterval(remotePairTimer); remotePairTimer = null; }
+    return;
+  }
+  const m = Math.floor(leftSec / 60);
+  const s = leftSec % 60;
+  el.textContent = `Expira em ${m}m${String(s).padStart(2, '0')}s`;
+}
+
+async function openRemotePairModal(lanAddress = '') {
+  const lanList = remoteState?.lanAddresses || [];
+  const lanField = $('#remotePairLanField');
+  const lanSel = $('#remotePairLanSelect');
+  if (lanField && lanSel) {
+    lanField.classList.toggle('hidden', lanList.length <= 1);
+    if (lanList.length > 0) {
+      lanSel.innerHTML = lanList.map((a) => `<option value="${esc(a.address)}">${esc(`${a.label} — ${a.address}`)}</option>`).join('');
+      if (lanAddress) lanSel.value = lanAddress;
+      else if (remoteState?.preferredLanAddress) lanSel.value = remoteState.preferredLanAddress;
+    }
+  }
+
+  try {
+    const offer = await api('/api/remote/pair', {
+      method: 'POST',
+      body: { lanAddress: lanAddress || (lanList.length > 1 ? lanSel?.value : '') },
+    });
+    remotePairOfferId = offer.offerId;
+    $('#remoteQrBox').innerHTML = offer.qrSvg;
+    $('#remotePairCode').value = offer.uri;
+    const paths = [];
+    if (offer.lanUrls?.length) paths.push(`LAN (${offer.lanUrls.length})`);
+    if (offer.relayUrl) paths.push('Relay 5G');
+    $('#remotePairPathInfo').textContent = paths.length ? `Caminhos incluídos: ${paths.join(' + ')}` : '';
+    $('#remotePairModal').classList.remove('hidden');
+    updatePairExpiryLabel(offer.expiresAt);
+    if (remotePairTimer) clearInterval(remotePairTimer);
+    remotePairTimer = setInterval(() => updatePairExpiryLabel(offer.expiresAt), 1000);
+  } catch (err) {
+    $('#remoteResult').innerHTML = `<span class="text-danger">${esc(err.message)}</span>`;
+    toast(err.message, 'error');
+  }
+}
+
+$('#remotePairBtn')?.addEventListener('click', () => openRemotePairModal());
+$('#remotePairClose')?.addEventListener('click', () => closeRemotePairModal(true));
+$('#remotePairRegenBtn')?.addEventListener('click', () => openRemotePairModal($('#remotePairLanSelect')?.value || ''));
+$('#remotePairLanSelect')?.addEventListener('change', (e) => {
+  api('/api/remote/config', { method: 'POST', body: { preferredLanAddress: e.target.value } }).catch(() => {});
+  openRemotePairModal(e.target.value);
+});
+$('#remotePairCopyBtn')?.addEventListener('click', async () => {
+  const code = $('#remotePairCode')?.value || '';
+  if (!code) return;
+  try {
+    await navigator.clipboard.writeText(code);
+    toast('Código de pareamento copiado');
+  } catch {
+    $('#remotePairCode')?.select();
+    toast('Selecione e copie o código manualmente', 'error');
+  }
+});
 
 // ---------------- LINHA DO TEMPO ----------------
 // Cada chamada de ferramenta com início, fim e categoria (leitura, escrita, shell...). O tempo "do modelo" é o que sobra fora das ferramentas.

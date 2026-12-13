@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Permite HTTP local para LAN de casa (192.168.x.x / 10.x.x.x) e Tailscale (100.x.y.z).
+         O Relay em 5G sempre usa WSS/HTTPS com criptografia ponta a ponta AES-256-GCM. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

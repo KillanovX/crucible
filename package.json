@@ -32,6 +32,7 @@
       "!scripts/tests/**",
       "!dist/**",
       "!.github/**",
+      "!mobile/**",
       "!*.db",
       "!*.db-wal",
       "!*.db-shm"
@@ -43,7 +44,7 @@
       { "from": "rules.default.md", "to": "rules.default.md" },
       { "from": "share-viewer", "to": "share-viewer" },
       { "from": "desktop/assets", "to": "desktop/assets" },
-      { "from": "cloudflare", "to": "cloudflare", "filter": ["**/*", "!site/**", "!wrangler.toml", "!.wrangler/**"] }
+      { "from": "cloudflare", "to": "cloudflare", "filter": ["**/*", "!site/**", "!wrangler.toml", "!relay/wrangler.toml", "!.wrangler/**", "!relay/.wrangler/**"] }
     ],
     "publish": [
       {

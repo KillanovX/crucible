@@ -1,0 +1,14 @@
+# Modelo do Relay do Crucible (Cloudflare Workers + Durable Objects SQLite, compatível com o plano gratuito).
+# O Crucible gera cloudflare/relay/wrangler.toml automaticamente na configuração.
+name = "PREENCHIDO_PELO_SETUP"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "RELAY_ROOM"
+class_name = "CrucibleRelayRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CrucibleRelayRoom"]

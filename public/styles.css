@@ -1301,3 +1301,64 @@ html.is-desktop .ob-overlay { padding-top: 36px; }
   .chrome-arcs-fallback { animation: none !important; }
   .ob-overlay, .ob-vignette { transition: none !important; }
 }
+
+/* Controle remoto e pareamento mobile (DNA Monocromo) */
+.remote-qr-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+.remote-qr-box {
+  width: 240px;
+  height: 240px;
+  padding: var(--s3);
+  border-radius: var(--r-md);
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.remote-qr-box svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.remote-device-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.remote-device-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--border);
+}
+.remote-device-row:last-child {
+  border-bottom: 0;
+}
+.remote-device-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.remote-device-name {
+  font-weight: 500;
+  color: var(--text);
+}
+.remote-device-sub {
+  font-size: var(--caption-size);
+  line-height: var(--caption-lh);
+  color: var(--text-muted);
+}
+#remotePairCode {
+  font-family: var(--font-mono);
+  font-size: var(--caption-size);
+}
+

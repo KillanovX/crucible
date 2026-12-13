@@ -1,0 +1,463 @@
+package com.killanovx.crucible.data
+
+import android.content.Context
+import com.killanovx.crucible.data.model.ConfigResponse
+import com.killanovx.crucible.data.model.ConnectionMode
+import com.killanovx.crucible.data.model.ConnectionState
+import com.killanovx.crucible.data.model.CreateRunRequest
+import com.killanovx.crucible.data.model.CreateSuiteRequest
+import com.killanovx.crucible.data.model.EstimateResponse
+import com.killanovx.crucible.data.model.FileEntry
+import com.killanovx.crucible.data.model.FolderInfo
+import com.killanovx.crucible.data.model.HistoryRow
+import com.killanovx.crucible.data.model.HostProfile
+import com.killanovx.crucible.data.model.PromptItem
+import com.killanovx.crucible.data.model.RateRequest
+import com.killanovx.crucible.data.model.RealtimeEvent
+import com.killanovx.crucible.data.model.RunDetail
+import com.killanovx.crucible.data.model.RunSummary
+import com.killanovx.crucible.data.model.ShareInfo
+import com.killanovx.crucible.data.model.ShareRequest
+import com.killanovx.crucible.data.model.SuiteDetail
+import com.killanovx.crucible.data.model.SuiteSummary
+import com.killanovx.crucible.data.model.ThemePreference
+import com.killanovx.crucible.data.model.TimelineResponse
+import com.killanovx.crucible.data.model.TransportPreference
+import com.killanovx.crucible.data.store.HostStore
+import com.killanovx.crucible.data.transport.CrucibleApi
+import com.killanovx.crucible.data.transport.CrucibleTransport
+import com.killanovx.crucible.data.transport.TransportResponse
+import com.killanovx.crucible.service.CrucibleMonitorService
+import com.killanovx.crucible.service.NotificationHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * Repositório central reativo do Crucible Mobile.
+ * Mantém estado sincronizado em tempo real via SSE (LAN) ou Relay E2E (5G) e dispara notificações Android.
+ */
+class CrucibleRepository(context: Context) {
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val hostStore = HostStore(appContext)
+    val transport = CrucibleTransport(appContext)
+    val api = CrucibleApi(transport)
+
+    val connectionState: StateFlow<ConnectionState> = transport.connectionState
+
+    private val _hosts = MutableStateFlow(hostStore.listHosts())
+    val hosts: StateFlow<List<HostProfile>> = _hosts.asStateFlow()
+
+    private val _activeHost = MutableStateFlow(hostStore.getActiveHost())
+    val activeHost: StateFlow<HostProfile?> = _activeHost.asStateFlow()
+
+    private val _themePref = MutableStateFlow(hostStore.getThemePref())
+    val themePref: StateFlow<ThemePreference> = _themePref.asStateFlow()
+
+    private val _transportPref = MutableStateFlow(hostStore.getTransportPref())
+    val transportPref: StateFlow<TransportPreference> = _transportPref.asStateFlow()
+
+    private val _notifyOnFinish = MutableStateFlow(hostStore.getNotifyOnFinish())
+    val notifyOnFinish: StateFlow<Boolean> = _notifyOnFinish.asStateFlow()
+
+    private val _bgMonitor = MutableStateFlow(hostStore.getBgMonitor())
+    val bgMonitor: StateFlow<Boolean> = _bgMonitor.asStateFlow()
+
+    private val _config = MutableStateFlow<ConfigResponse?>(null)
+    val config: StateFlow<ConfigResponse?> = _config.asStateFlow()
+
+    private val _prompts = MutableStateFlow<List<PromptItem>>(emptyList())
+    val prompts: StateFlow<List<PromptItem>> = _prompts.asStateFlow()
+
+    private val _quota = MutableStateFlow(JsonObject(emptyMap()))
+    val quota: StateFlow<JsonObject> = _quota.asStateFlow()
+
+    private val _runs = MutableStateFlow<List<RunSummary>>(emptyList())
+    val runs: StateFlow<List<RunSummary>> = _runs.asStateFlow()
+
+    private val _suites = MutableStateFlow<List<SuiteSummary>>(emptyList())
+    val suites: StateFlow<List<SuiteSummary>> = _suites.asStateFlow()
+
+    private val _folders = MutableStateFlow<List<FolderInfo>>(emptyList())
+    val folders: StateFlow<List<FolderInfo>> = _folders.asStateFlow()
+
+    private val _history = MutableStateFlow<List<HistoryRow>>(emptyList())
+    val history: StateFlow<List<HistoryRow>> = _history.asStateFlow()
+
+    private val _runDetails = MutableStateFlow<Map<String, RunDetail>>(emptyMap())
+    val runDetails: StateFlow<Map<String, RunDetail>> = _runDetails.asStateFlow()
+
+    private val _suiteDetails = MutableStateFlow<Map<String, SuiteDetail>>(emptyMap())
+    val suiteDetails: StateFlow<Map<String, SuiteDetail>> = _suiteDetails.asStateFlow()
+
+    // Últimas linhas de log ao vivo por "${runId}/${instId}"
+    private val _liveLogs = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    val liveLogs: StateFlow<Map<String, List<String>>> = _liveLogs.asStateFlow()
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    // Pré-preenchimento ao clicar em "Reusar configuração" de um benchmark
+    private val _reuseDraft = MutableStateFlow<RunDetail?>(null)
+    val reuseDraft: StateFlow<RunDetail?> = _reuseDraft.asStateFlow()
+
+    init {
+        // Quando conectar (LAN ou Relay), sincroniza imediatamente o estado completo
+        scope.launch {
+            var wasConnected = false
+            connectionState.collect { st ->
+                if (st.isConnected && !wasConnected) {
+                    wasConnected = true
+                    refreshAll()
+                    if (st.mode == ConnectionMode.RELAY) transport.measureRelayPing()
+                } else if (!st.isConnected) {
+                    wasConnected = false
+                }
+            }
+        }
+
+        // Consome eventos em tempo real do PC (LAN SSE ou Relay E2E)
+        scope.launch {
+            transport.events.collect { evt -> handleEvent(evt) }
+        }
+
+        // Conecta automaticamente se já houver PC pareado
+        _activeHost.value?.let { host ->
+            transport.connect(host, _transportPref.value)
+        }
+    }
+
+    private fun handleEvent(evt: RealtimeEvent) {
+        when (evt.type) {
+            "instance" -> {
+                val runId = evt.runId ?: return
+                val inst = evt.instance ?: return
+                _runDetails.update { map ->
+                    val existing = map[runId] ?: return@update map
+                    val updatedList = existing.instances.map { if (it.id == inst.id) inst else it }
+                    map + (runId to existing.copy(instances = updatedList))
+                }
+                _runs.update { list ->
+                    list.map { r ->
+                        if (r.id != runId) r else r.copy(
+                            instances = r.instances.map { if (it.id == inst.id) it.copy(status = inst.status) else it }
+                        )
+                    }
+                }
+                if (inst.status in setOf("done", "error", "cancelled", "timeout")) {
+                    scope.launch { runCatching { refreshRunsAndSuites() } }
+                }
+                syncMonitorService()
+            }
+
+            "runs", "run" -> {
+                scope.launch {
+                    runCatching { refreshRunsAndSuites() }
+                    evt.runId?.let { id ->
+                        if (_runDetails.value.containsKey(id)) runCatching { loadRunDetail(id) }
+                    }
+                }
+            }
+
+            "folders" -> {
+                scope.launch { runCatching { _folders.value = api.getFolders().folders } }
+            }
+
+            "quota" -> {
+                scope.launch { runCatching { _quota.value = api.getQuota() } }
+            }
+
+            "models", "reload" -> {
+                scope.launch { runCatching { refreshAll() } }
+            }
+
+            "log" -> {
+                val runId = evt.runId ?: return
+                val instId = evt.instanceId ?: return
+                val line = evt.line ?: return
+                val key = "$runId/$instId"
+                _liveLogs.update { map ->
+                    val cur = map[key].orEmpty()
+                    val next = if (cur.size >= 400) cur.drop(cur.size - 399) + line else cur + line
+                    map + (key to next)
+                }
+            }
+
+            "run_finished" -> {
+                val runId = evt.runId ?: return
+                if (_notifyOnFinish.value) {
+                    NotificationHelper.notifyRunFinished(
+                        appContext,
+                        runId = runId,
+                        name = evt.name.orEmpty(),
+                        done = evt.done ?: 0,
+                        failed = evt.failed ?: 0,
+                        total = evt.total ?: 0,
+                    )
+                }
+                scope.launch {
+                    runCatching { refreshRunsAndSuites() }
+                    if (_runDetails.value.containsKey(runId)) runCatching { loadRunDetail(runId) }
+                }
+            }
+
+            "suite_finished" -> {
+                val suiteId = evt.suiteId ?: return
+                if (_notifyOnFinish.value) {
+                    NotificationHelper.notifySuiteFinished(appContext, suiteId, evt.name.orEmpty())
+                }
+                scope.launch {
+                    runCatching { refreshRunsAndSuites() }
+                    if (_suiteDetails.value.containsKey(suiteId)) runCatching { loadSuiteDetail(suiteId) }
+                }
+            }
+
+            "active_changed" -> {
+                syncMonitorService(evt.count)
+            }
+        }
+    }
+
+    private fun syncMonitorService(explicitActiveCount: Int? = null) {
+        val activeRuns = _runs.value.filter { it.isRunning }
+        val activeCount = explicitActiveCount ?: activeRuns.sumOf { r -> r.instances.count { it.status == "running" || it.status == "queued" } }
+        if (_bgMonitor.value && activeCount > 0 && connectionState.value.isConnected) {
+            val first = activeRuns.firstOrNull()?.displayName() ?: "Benchmarks no PC"
+            CrucibleMonitorService.startOrUpdate(
+                appContext,
+                title = "Crucible · $activeCount em execução",
+                subtitle = "$first · ${connectionState.value.summaryText()}",
+            )
+        } else {
+            CrucibleMonitorService.stop(appContext)
+        }
+    }
+
+    // ---------------- HOSTS & PREFERÊNCIAS ----------------
+
+    suspend fun pairWithCode(code: String, deviceName: String? = null): HostProfile {
+        val profile = transport.pairWithCode(code, deviceName)
+        hostStore.upsertHost(profile)
+        _hosts.value = hostStore.listHosts()
+        _activeHost.value = profile
+        transport.connect(profile, _transportPref.value)
+        return profile
+    }
+
+    fun selectHost(hostId: String) {
+        val host = _hosts.value.firstOrNull { it.hostId == hostId } ?: return
+        hostStore.setActiveHostId(hostId)
+        _activeHost.value = host
+        clearCachedRemoteData()
+        transport.connect(host, _transportPref.value)
+    }
+
+    fun removeHost(hostId: String) {
+        val wasActive = _activeHost.value?.hostId == hostId
+        hostStore.removeHost(hostId)
+        _hosts.value = hostStore.listHosts()
+        val next = hostStore.getActiveHost()
+        _activeHost.value = next
+        if (wasActive) {
+            clearCachedRemoteData()
+            CrucibleMonitorService.stop(appContext)
+            if (next != null) transport.connect(next, _transportPref.value) else transport.disconnect()
+        }
+    }
+
+    fun reconnectNow() {
+        val host = _activeHost.value ?: return
+        transport.connect(host, _transportPref.value)
+    }
+
+    fun setTransportPref(pref: TransportPreference) {
+        hostStore.setTransportPref(pref)
+        _transportPref.value = pref
+        _activeHost.value?.let { transport.connect(it, pref) }
+    }
+
+    fun setThemePref(pref: ThemePreference) {
+        hostStore.setThemePref(pref)
+        _themePref.value = pref
+    }
+
+    fun setNotifyOnFinish(enabled: Boolean) {
+        hostStore.setNotifyOnFinish(enabled)
+        _notifyOnFinish.value = enabled
+    }
+
+    fun setBgMonitor(enabled: Boolean) {
+        hostStore.setBgMonitor(enabled)
+        _bgMonitor.value = enabled
+        syncMonitorService()
+    }
+
+    fun setReuseDraft(run: RunDetail?) {
+        _reuseDraft.value = run
+    }
+
+    private fun clearCachedRemoteData() {
+        _config.value = null
+        _prompts.value = emptyList()
+        _quota.value = JsonObject(emptyMap())
+        _runs.value = emptyList()
+        _suites.value = emptyList()
+        _folders.value = emptyList()
+        _history.value = emptyList()
+        _runDetails.value = emptyMap()
+        _suiteDetails.value = emptyMap()
+        _liveLogs.value = emptyMap()
+    }
+
+    // ---------------- CARREGAMENTO E AÇÕES ----------------
+
+    suspend fun refreshAll() {
+        if (!connectionState.value.isConnected) return
+        _isRefreshing.value = true
+        try {
+            runCatching { api.getConfig() }.onSuccess { cfg ->
+                _config.value = cfg
+                _quota.value = cfg.quota
+            }
+            runCatching { api.getPrompts() }.onSuccess { _prompts.value = it }
+            refreshRunsAndSuites()
+            runCatching { api.getFolders() }.onSuccess { _folders.value = it.folders }
+        } finally {
+            _isRefreshing.value = false
+        }
+    }
+
+    suspend fun refreshRunsAndSuites() {
+        if (!connectionState.value.isConnected) return
+        runCatching { api.getRuns() }.onSuccess { _runs.value = it }
+        runCatching { api.getSuites() }.onSuccess { _suites.value = it }
+        syncMonitorService()
+    }
+
+    suspend fun refreshHistory() {
+        if (!connectionState.value.isConnected) return
+        runCatching { api.getQuota() }.onSuccess { _quota.value = it }
+        runCatching { api.getHistory() }.onSuccess { _history.value = it }
+    }
+
+    suspend fun loadRunDetail(runId: String): RunDetail {
+        val detail = api.getRun(runId)
+        _runDetails.update { it + (runId to detail) }
+        return detail
+    }
+
+    suspend fun loadSuiteDetail(suiteId: String): SuiteDetail {
+        val detail = api.getSuite(suiteId)
+        _suiteDetails.update { it + (suiteId to detail) }
+        return detail
+    }
+
+    suspend fun loadLog(runId: String, instId: String): List<String> {
+        val raw = api.getLog(runId, instId)
+        val lines = if (raw.isBlank()) emptyList() else raw.lines()
+        _liveLogs.update { it + ("$runId/$instId" to lines.takeLast(600)) }
+        return lines
+    }
+
+    suspend fun loadTimeline(runId: String, instId: String): TimelineResponse = api.getTimeline(runId, instId)
+    suspend fun loadFiles(runId: String, instId: String): List<FileEntry> = api.getFiles(runId, instId)
+    suspend fun fetchPreviewAsset(runId: String, instId: String, relPath: String): TransportResponse =
+        api.fetchRunFile(runId, instId, relPath)
+
+    suspend fun estimate(req: CreateRunRequest): EstimateResponse = api.estimate(req)
+
+    suspend fun createRun(req: CreateRunRequest): RunDetail {
+        val run = api.createRun(req)
+        _runDetails.update { it + (run.id to run) }
+        runCatching { refreshRunsAndSuites() }
+        return run
+    }
+
+    suspend fun createSuite(req: CreateSuiteRequest): SuiteDetail {
+        val suite = api.createSuite(req)
+        _suiteDetails.update { it + (suite.id to suite) }
+        runCatching { refreshRunsAndSuites() }
+        return suite
+    }
+
+    suspend fun cancelInstance(runId: String, instId: String) {
+        api.cancelInstance(runId, instId)
+        runCatching { loadRunDetail(runId) }
+    }
+
+    suspend fun retryInstance(runId: String, instId: String) {
+        api.retryInstance(runId, instId)
+        runCatching { loadRunDetail(runId) }
+    }
+
+    suspend fun rerunInstance(runId: String, instId: String) {
+        api.rerunInstance(runId, instId)
+        runCatching { loadRunDetail(runId) }
+    }
+
+    suspend fun verifyInstance(runId: String, instId: String) {
+        api.verifyInstance(runId, instId)
+        runCatching { loadRunDetail(runId) }
+    }
+
+    suspend fun rateInstance(runId: String, instId: String, req: RateRequest) {
+        api.rateInstance(runId, instId, req)
+        runCatching { loadRunDetail(runId) }
+    }
+
+    suspend fun renameRun(runId: String, name: String) {
+        api.renameRun(runId, name)
+        runCatching { loadRunDetail(runId); refreshRunsAndSuites() }
+    }
+
+    suspend fun resumeRun(runId: String) {
+        api.resumeRun(runId)
+        runCatching { loadRunDetail(runId); refreshRunsAndSuites() }
+    }
+
+    suspend fun purgeRunWorkspace(runId: String) {
+        api.purgeRunWorkspace(runId)
+        runCatching { loadRunDetail(runId); refreshRunsAndSuites() }
+    }
+
+    suspend fun deleteRun(runId: String) {
+        api.deleteRun(runId)
+        _runDetails.update { it - runId }
+        runCatching { refreshRunsAndSuites() }
+    }
+
+    suspend fun shareRun(runId: String, req: ShareRequest): ShareInfo {
+        val share = api.shareRun(runId, req)
+        runCatching { loadRunDetail(runId) }
+        return share
+    }
+
+    suspend fun cancelSuite(suiteId: String) {
+        api.cancelSuite(suiteId)
+        runCatching { loadSuiteDetail(suiteId); refreshRunsAndSuites() }
+    }
+
+    suspend fun resumeSuite(suiteId: String) {
+        api.resumeSuite(suiteId)
+        runCatching { loadSuiteDetail(suiteId); refreshRunsAndSuites() }
+    }
+
+    suspend fun deleteSuite(suiteId: String) {
+        api.deleteSuite(suiteId)
+        _suiteDetails.update { it - suiteId }
+        runCatching { refreshRunsAndSuites() }
+    }
+
+    suspend fun recheckProviders() {
+        api.recheckProviders()
+        refreshAll()
+    }
+}
