@@ -877,7 +877,7 @@ details[open] > summary { margin-bottom: var(--s3); }
   .dock .round.is-active:hover { background: var(--border); }
   .dock .round.hold-btn.is-holding:hover { transform: scale(0.94); }
   .metric-go:hover { background: var(--field-hover); transform: translate(1px, -1px); }
-  .thumb:hover { border-color: var(--border-strong); }
+  .thumb:not([data-glyph-running="1"]):not(:has(.glyph-bg)):hover { border-color: var(--border-strong); }
   .thumb:hover .thumb-cta { opacity: 1; transform: translateY(0); }
   .ring-item:hover { background: var(--field); }
   .ring-item:hover .ring-icon { transform: translate3d(0, 0, 0) scale(1.08); }
