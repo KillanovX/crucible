@@ -539,8 +539,8 @@ private fun QuotaRingButton(
 }
 
 /**
- * Botão metálico "Liquid Chrome" exclusivo do Crucible Desktop (public/metallic-button.css).
- * Usado nos CTAs principais: "Rodar benchmark" e "Compartilhar".
+ * Botão metálico "Liquid Chrome" animado (port fiel de public/metallic-button.js).
+ * Usado nos CTAs principais: "Rodar benchmark", "Compartilhar", "Baixar/Instalar atualização" e "Parear".
  */
 @Composable
 fun MetallicPillButton(
@@ -549,68 +549,19 @@ fun MetallicPillButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val c = LocalCrucibleColors.current
-    val pillShape = RoundedCornerShape(CrucibleDimens.rPill)
-    if (!enabled) {
-        Box(
-            modifier = modifier
-                .height(44.dp)
-                .clip(pillShape)
-                .background(c.fieldDisabled)
-                .border(1.dp, c.surfaceBorder, pillShape)
-                .padding(horizontal = 24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(text, style = CrucibleType.body.copy(fontWeight = FontWeight.Medium), color = c.textMuted, maxLines = 1)
-        }
-        return
-    }
-
-    val chromeRim = Brush.linearGradient(
-        colors = listOf(
-            Color(0xFF27272A),
-            Color(0xFFD4D4DC),
-            Color(0xFF52525B),
-            Color(0xFFF4F4F6),
-            Color(0xFF27272A),
-        ),
-        start = Offset(0f, 0f),
-        end = Offset(420f, 120f),
-    )
-    val darkFace = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF26262A),
-            Color(0xFF111114),
-            Color(0xFF050507),
-        )
-    )
-
-    Box(
-        modifier = modifier
-            .height(46.dp)
-            .clip(pillShape)
-            .background(chromeRim)
-            .clickable(onClick = onClick)
-            .padding(2.2.dp),
-        contentAlignment = Alignment.Center,
+    LiquidMetalShell(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(46.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(pillShape)
-                .background(darkFace)
-                .border(0.6.dp, Color(0x33FFFFFF), pillShape)
-                .padding(horizontal = 22.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = text,
-                style = CrucibleType.body.copy(fontWeight = FontWeight.Medium, letterSpacing = (-0.15).sp),
-                color = Color(0xFFFAFAFA),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = text,
+            style = CrucibleType.body.copy(fontWeight = FontWeight.Medium, letterSpacing = (-0.15).sp),
+            color = if (enabled) Color(0xFFFAFAFA) else Color(0x94FFFFFF),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 22.dp),
+        )
     }
 }
 

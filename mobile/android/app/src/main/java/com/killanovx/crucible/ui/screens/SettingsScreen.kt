@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,11 +36,9 @@ import androidx.compose.ui.unit.dp
 import com.killanovx.crucible.BuildConfig
 import com.killanovx.crucible.data.CrucibleRepository
 import com.killanovx.crucible.data.model.ThemePreference
-import com.killanovx.crucible.data.model.TransportPreference
 import com.killanovx.crucible.data.updater.InstallLaunchResult
 import com.killanovx.crucible.data.updater.UpdateState
 import com.killanovx.crucible.ui.components.DnaPanel
-import com.killanovx.crucible.ui.components.DnaPrimaryButton
 import com.killanovx.crucible.ui.components.DnaProgressBar
 import com.killanovx.crucible.ui.components.DnaSecondaryButton
 import com.killanovx.crucible.ui.components.DnaSegmentedControl
@@ -58,19 +55,13 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     repo: CrucibleRepository,
-    onPairAnother: () -> Unit,
 ) {
     val c = LocalCrucibleColors.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val connState by repo.connectionState.collectAsState()
-    val hosts by repo.hosts.collectAsState()
-    val activeHost by repo.activeHost.collectAsState()
-    val transportPref by repo.transportPref.collectAsState()
     val themePref by repo.themePref.collectAsState()
-    val notifyFinish by repo.notifyOnFinish.collectAsState()
-    val bgMonitor by repo.bgMonitor.collectAsState()
     val autoCheckUpdates by repo.autoCheckUpdates.collectAsState()
     val uiPrefs by repo.uiPrefs.collectAsState()
     val config by repo.config.collectAsState()
@@ -78,11 +69,9 @@ fun SettingsScreen(
     val cloud by repo.cloudStatus.collectAsState()
     val updateState by repo.updateState.collectAsState()
 
-    var rechecking by remember { mutableStateOf(false) }
     var syncingPricing by remember { mutableStateOf(false) }
     var pricingMessage by remember { mutableStateOf<String?>(null) }
     var installNotice by remember { mutableStateOf<String?>(null) }
-    var confirmRemoveId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(connState.isConnected) {
         if (connState.isConnected) repo.refreshSettingsData()
@@ -103,7 +92,7 @@ fun SettingsScreen(
             ) {
                 Text("Configurações", style = CrucibleType.h1, color = c.text)
                 Text(
-                    text = "Crucible Mobile v${BuildConfig.VERSION_NAME} · ${connState.summaryText()}",
+                    text = "Crucible Mobile v${BuildConfig.VERSION_NAME}",
                     style = CrucibleType.small,
                     color = c.textMuted,
                 )
@@ -441,123 +430,7 @@ fun SettingsScreen(
             }
         }
 
-        // 7. ACESSO REMOTO, ROTA DE REDE E NOTIFICAÇÕES
-        item {
-            DnaPanel {
-                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Acesso remoto e conexão", style = CrucibleType.h2, color = c.text)
-                        DnaTextButton("Parear outro PC", onClick = onPairAnother)
-                    }
-
-                    activeHost?.let { host ->
-                        ConfigKeyValue("Computador", host.hostName)
-                        ConfigKeyValue("Estado", connState.summaryText())
-                        if (host.lanUrls.isNotEmpty()) {
-                            ConfigKeyValue("Wi-Fi / LAN", host.lanUrls.joinToString("\n"), mono = true)
-                        }
-                        ConfigKeyValue(
-                            "Relay 5G",
-                            host.relayUrl.ifBlank { "Não configurado no QR" },
-                            mono = host.relayUrl.isNotBlank(),
-                        )
-                        ConfigKeyValue("Criptografia", "AES-256-GCM ponta a ponta")
-                        config?.buildInfo?.version?.let { ConfigKeyValue("Crucible PC", "v$it", mono = true) }
-                    }
-
-                    Text("Rota de rede (Wi-Fi ↔ 5G)", style = CrucibleType.caption, color = c.textSecondary)
-                    DnaSegmentedControl(
-                        options = listOf(
-                            TransportPreference.AUTO.id to "Automático",
-                            TransportPreference.LAN_ONLY.id to "Só LAN",
-                            TransportPreference.RELAY_ONLY.id to "Só Relay",
-                        ),
-                        selectedKey = transportPref.id,
-                        onSelect = { key ->
-                            TransportPreference.entries.firstOrNull { it.id == key }?.let { repo.setTransportPref(it) }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s2),
-                        verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2),
-                    ) {
-                        DnaSecondaryButton("Reconectar", onClick = { repo.reconnectNow() })
-                        DnaSecondaryButton(
-                            text = if (rechecking) "Verificando CLIs…" else "Reverificar CLIs",
-                            enabled = connState.isConnected && !rechecking,
-                            onClick = {
-                                rechecking = true
-                                scope.launch {
-                                    runCatching { repo.recheckProviders() }
-                                    rechecking = false
-                                }
-                            },
-                        )
-                    }
-
-                    DnaSwitchRow(
-                        title = "Notificar ao concluir ou falhar",
-                        subtitle = "Envia alerta no Android quando um benchmark ou suíte terminar no PC.",
-                        checked = notifyFinish,
-                        onCheckedChange = { repo.setNotifyOnFinish(it) },
-                    )
-                    DnaSwitchRow(
-                        title = "Manter conexão em segundo plano",
-                        subtitle = "Exibe notificação discreta enquanto houver execuções ativas no PC.",
-                        checked = bgMonitor,
-                        onCheckedChange = { repo.setBgMonitor(it) },
-                    )
-
-                    if (hosts.isNotEmpty()) {
-                        HorizontalDivider(color = c.border)
-                        Text("Computadores pareados", style = CrucibleType.h3, color = c.text)
-                        hosts.forEachIndexed { idx, h ->
-                            if (idx > 0) HorizontalDivider(color = c.border)
-                            val isActive = h.hostId == activeHost?.hostId
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(h.hostName, style = CrucibleType.h3, color = c.text)
-                                    Text(
-                                        if (isActive) "Ativo" else "Pareado",
-                                        style = CrucibleType.caption,
-                                        color = if (isActive) c.success else c.textMuted,
-                                    )
-                                }
-                                Row {
-                                    if (!isActive) {
-                                        DnaTextButton("Usar", onClick = { repo.selectHost(h.hostId) })
-                                    }
-                                    DnaTextButton(
-                                        text = if (confirmRemoveId == h.hostId) "Confirmar?" else "Remover",
-                                        danger = true,
-                                        onClick = {
-                                            if (confirmRemoveId == h.hostId) {
-                                                confirmRemoveId = null
-                                                repo.removeHost(h.hostId)
-                                            } else {
-                                                confirmRemoveId = h.hostId
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 8. LINKS PÚBLICOS NA CLOUDFLARE (idêntico ao Desktop #cfTitle)
+        // 7. LINKS PÚBLICOS NA CLOUDFLARE (idêntico ao Desktop #cfTitle)
         item {
             DnaPanel {
                 Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
@@ -595,7 +468,7 @@ fun SettingsScreen(
             }
         }
 
-        item { Spacer(Modifier.height(CrucibleDimens.s8)) }
+        item { Spacer(Modifier.height(CrucibleDimens.s4)) }
     }
 }
 

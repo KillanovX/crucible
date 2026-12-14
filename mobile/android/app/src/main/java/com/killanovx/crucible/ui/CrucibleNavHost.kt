@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.Icon
@@ -43,6 +45,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -50,8 +53,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.killanovx.crucible.data.CrucibleRepository
+import com.killanovx.crucible.data.model.ConnectionMode
 import com.killanovx.crucible.data.updater.UpdateState
-import com.killanovx.crucible.ui.components.ConnectionBanner
+import com.killanovx.crucible.ui.components.LiquidMetalShell
+import com.killanovx.crucible.ui.screens.ConnectionScreen
 import com.killanovx.crucible.ui.screens.FilesScreen
 import com.killanovx.crucible.ui.screens.HistoryScreen
 import com.killanovx.crucible.ui.screens.LiveLogScreen
@@ -69,7 +74,12 @@ import com.killanovx.crucible.ui.theme.LocalCrucibleColors
 import java.net.URLDecoder
 import java.net.URLEncoder
 
-private data class BottomTab(val route: String, val label: String, val icon: ImageVector)
+private data class BottomTab(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+    val isCenterMetallic: Boolean = false,
+)
 
 private fun encArg(s: String): String = URLEncoder.encode(s, "UTF-8")
 private fun decArg(s: String?): String = if (s == null) "" else URLDecoder.decode(s, "UTF-8")
@@ -144,11 +154,13 @@ fun CrucibleRoot(
         }
     }
 
+    // 5 botões na barra inferior com "Novo" no centro (contorno Liquid Metal animado)
     val tabs = remember {
         listOf(
             BottomTab("runs", "Benchmarks", Icons.AutoMirrored.Outlined.FormatListBulleted),
-            BottomTab("new", "Novo", Icons.Outlined.Add),
             BottomTab("history", "Histórico", Icons.Outlined.BarChart),
+            BottomTab("new", "Novo", Icons.Outlined.Add, isCenterMetallic = true),
+            BottomTab("connection", "Conexão", Icons.Outlined.Computer),
             BottomTab("settings", "Config.", Icons.Outlined.Settings),
         )
     }
@@ -166,71 +178,73 @@ fun CrucibleRoot(
         availableRelease != null &&
         dismissedUpdateTag != availableRelease.tagName
 
+    val connectionDotColor = when (connState.mode) {
+        ConnectionMode.LAN, ConnectionMode.RELAY -> c.success
+        ConnectionMode.CONNECTING -> c.text
+        ConnectionMode.HOST_OFFLINE -> c.warning
+        ConnectionMode.REVOKED, ConnectionMode.ERROR -> c.danger
+        ConnectionMode.DISCONNECTED -> c.textMuted
+    }
+
     Scaffold(
         containerColor = c.bg,
         topBar = {
-            if (isTopLevel) {
-                Column(modifier = Modifier.background(c.bg).statusBarsPadding()) {
-                    ConnectionBanner(state = connState, onReconnect = { repo.reconnectNow() })
-                    if (showUpdateBanner) {
-                        val rel = availableRelease!!
-                        val isReady = updateState is UpdateState.ReadyToInstall
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = CrucibleDimens.s4)
-                                .padding(bottom = 8.dp)
-                                .clip(RoundedCornerShape(CrucibleDimens.rMd))
-                                .background(c.surface)
-                                .border(1.dp, c.borderStrong, RoundedCornerShape(CrucibleDimens.rMd))
-                                .clickable {
-                                    nav.navigate("settings") {
-                                        popUpTo("runs") { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Outlined.SystemUpdate, contentDescription = null, tint = c.text, modifier = Modifier.size(18.dp))
-                                Column {
-                                    Text(
-                                        text = if (isReady) "Atualização v${rel.version} pronta" else "Nova versão v${rel.version} disponível",
-                                        style = CrucibleType.caption.copy(fontWeight = FontWeight.SemiBold),
-                                        color = c.text,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = if (isReady) "Toque para instalar agora" else "Toque para ver e atualizar em Configurações",
-                                        style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal),
-                                        color = c.textMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+            Column(modifier = Modifier.fillMaxWidth().background(c.bg).statusBarsPadding()) {
+                if (showUpdateBanner) {
+                    val rel = availableRelease!!
+                    val isReady = updateState is UpdateState.ReadyToInstall
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = CrucibleDimens.s4, vertical = 8.dp)
+                            .clip(RoundedCornerShape(CrucibleDimens.rMd))
+                            .background(c.surface)
+                            .border(1.dp, c.borderStrong, RoundedCornerShape(CrucibleDimens.rMd))
+                            .clickable {
+                                nav.navigate("settings") {
+                                    popUpTo("runs") { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
                             }
-                            Spacer(Modifier.width(8.dp))
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "Dispensar aviso",
-                                tint = c.textMuted,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clickable { dismissedUpdateTag = rel.tagName },
-                            )
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Outlined.SystemUpdate, contentDescription = null, tint = c.text, modifier = Modifier.size(18.dp))
+                            Column {
+                                Text(
+                                    text = if (isReady) "Atualização v${rel.version} pronta" else "Nova versão v${rel.version} disponível",
+                                    style = CrucibleType.caption.copy(fontWeight = FontWeight.SemiBold),
+                                    color = c.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (isReady) "Toque para instalar agora" else "Toque para ver e atualizar em Configurações",
+                                    style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal),
+                                    color = c.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Dispensar aviso",
+                            tint = c.textMuted,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable { dismissedUpdateTag = rel.tagName },
+                        )
                     }
                 }
-            } else {
-                Box(modifier = Modifier.fillMaxWidth().background(c.bg).statusBarsPadding())
             }
         },
         bottomBar = {
@@ -240,68 +254,100 @@ fun CrucibleRoot(
                         .fillMaxWidth()
                         .background(c.bg)
                         .navigationBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
                     val dockShape = RoundedCornerShape(CrucibleDimens.rPill)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(62.dp)
+                            .height(64.dp)
                             .clip(dockShape)
                             .background(c.dock)
                             .border(1.dp, c.dockLine, dockShape)
                             .padding(horizontal = 6.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         tabs.forEach { tab ->
                             val selected = currentRoute == tab.route
-                            val showDot = tab.route == "settings" && hasUpdateBadge
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxSize()
-                                    .clip(dockShape)
-                                    .background(if (selected) c.fieldHover else Color.Transparent)
-                                    .clickable {
-                                        nav.navigate(tab.route) {
-                                            popUpTo("runs") { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                            val navigateTab = {
+                                nav.navigate(tab.route) {
+                                    popUpTo("runs") { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+
+                            if (tab.isCenterMetallic) {
+                                // Botão central "Novo benchmark" com aro Liquid Metal animado
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Box {
+                                    LiquidMetalShell(
+                                        onClick = navigateTab,
+                                        shape = CircleShape,
+                                        rimWidth = 2.5.dp,
+                                        modifier = Modifier.size(50.dp),
+                                    ) {
                                         Icon(
                                             imageVector = tab.icon,
-                                            contentDescription = tab.label,
-                                            tint = if (selected) c.text else c.textMuted,
-                                            modifier = Modifier.size(20.dp),
+                                            contentDescription = "Novo benchmark",
+                                            tint = Color(0xFFFAFAFA),
+                                            modifier = Modifier.size(23.dp),
                                         )
-                                        if (showDot) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .size(7.dp)
-                                                    .clip(CircleShape)
-                                                    .background(c.success),
-                                            )
-                                        }
                                     }
-                                    Text(
-                                        text = tab.label,
-                                        style = CrucibleType.caption.copy(
-                                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
-                                        ),
-                                        color = if (selected) c.text else c.textMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                }
+                            } else {
+                                val badgeColor = when {
+                                    tab.route == "settings" && hasUpdateBadge -> c.success
+                                    tab.route == "connection" -> connectionDotColor
+                                    else -> null
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clip(dockShape)
+                                        .background(if (selected) c.fieldHover else Color.Transparent)
+                                        .clickable(onClick = navigateTab),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Box {
+                                            Icon(
+                                                imageVector = tab.icon,
+                                                contentDescription = tab.label,
+                                                tint = if (selected) c.text else c.textMuted,
+                                                modifier = Modifier.size(19.dp),
+                                            )
+                                            if (badgeColor != null) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .size(7.dp)
+                                                        .clip(CircleShape)
+                                                        .background(badgeColor),
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = tab.label,
+                                            style = CrucibleType.caption.copy(
+                                                fontSize = 10.5.sp,
+                                                lineHeight = 14.sp,
+                                                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                            ),
+                                            color = if (selected) c.text else c.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -347,11 +393,15 @@ fun CrucibleRoot(
                 )
             }
 
-            composable("settings") {
-                SettingsScreen(
+            composable("connection") {
+                ConnectionScreen(
                     repo = repo,
                     onPairAnother = { showAddHostPairing = true },
                 )
+            }
+
+            composable("settings") {
+                SettingsScreen(repo = repo)
             }
 
             composable(
