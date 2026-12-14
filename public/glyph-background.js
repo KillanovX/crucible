@@ -40,6 +40,7 @@ uniform float haze;
 uniform float hoverInk;
 uniform float activity;
 uniform vec2 drift;
+uniform vec2 seedOffset;
 uniform vec3 color;
 uniform vec3 accent;
 uniform vec4 waves[${MAX_WAVES * 2}];
@@ -117,9 +118,10 @@ void main() {
   float cloud = blob * (0.82 + 0.24 * grain);
   float mask = pow(smoothstep(0.47 - 0.2 * activity, 0.84, cloud), 2.6);
 
-  float seed = hash(index);
+  vec2 seededIndex = index + seedOffset;
+  float seed = hash(seededIndex);
   float epoch = floor(time * 0.08 * (0.4 + seed) + seed * 97.0);
-  float character = floor(hash(index + epoch * 0.137) * count);
+  float character = floor(hash(seededIndex + epoch * 0.137) * count);
   vec2 local = fract(pixel / cell);
   float ink = pow(texture2D(atlas, vec2((character + local.x) / count, local.y)).a, 1.7);
 
@@ -232,6 +234,7 @@ void main() {
       hoverInk: at('hoverInk'),
       activity: at('activity'),
       drift: at('drift'),
+      seedOffset: at('seedOffset'),
       color: at('color'),
       accent: at('accent'),
       waves: at('waves'),
@@ -267,6 +270,7 @@ void main() {
         gl.uniform1f(uniforms.hoverInk, frame.hoverInk);
         gl.uniform1f(uniforms.activity, frame.activity);
         gl.uniform2f(uniforms.drift, frame.drift[0], frame.drift[1]);
+        gl.uniform2f(uniforms.seedOffset, frame.seedOffset[0], frame.seedOffset[1]);
         gl.uniform3f(uniforms.color, frame.color[0], frame.color[1], frame.color[2]);
         gl.uniform3f(uniforms.accent, frame.accent[0], frame.accent[1], frame.accent[2]);
         gl.uniform4fv(uniforms.waves, frame.waves);
@@ -333,6 +337,11 @@ void main() {
     let pageVisible = typeof document === 'undefined' ? true : !document.hidden;
     let reduce = prefersReducedMotion();
     let disposed = false;
+
+    const timeOffset = Math.random() * 600;
+    const driftOffset = [(Math.random() - 0.5) * 4000, (Math.random() - 0.5) * 4000];
+    const seedOffset = [Math.random() * 1000, Math.random() * 1000];
+    const speedFactor = 0.88 + Math.random() * 0.24;
 
     const initGl = () => {
       try {
@@ -425,6 +434,7 @@ void main() {
       }
 
       const seconds = time / 1000;
+      const animSeconds = seconds * speedFactor;
       const activity =
         activityState.value *
         Math.exp(-Math.max(0, time - activityState.at) / ACTIVITY_DECAY);
@@ -435,11 +445,12 @@ void main() {
         height: canvas.height,
         dpr,
         cell,
-        time: seconds,
+        time: animSeconds + timeOffset,
         rest: opts.rest,
         haze: opts.haze,
         hoverInk: opts.hoverInk,
-        drift: [DRIFT[0] * seconds, DRIFT[1] * seconds],
+        drift: [driftOffset[0] + DRIFT[0] * animSeconds, driftOffset[1] + DRIFT[1] * animSeconds],
+        seedOffset,
         color,
         accent,
         waves: wavesBuf,

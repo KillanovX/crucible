@@ -592,26 +592,37 @@ fun DnaStatusText(
 
 /**
  * Matriz 3x3 animada + glifos sutis para cards em execução (espelha .glyph-bg + status rodando do Desktop).
+ * Cada instância recebe fase, deslocamentos por célula e período aleatórios para não pulsar sincronizada.
  */
 @Composable
 fun RunningPixelGrid(
     modifier: Modifier = Modifier,
     cellSize: Dp = 4.dp,
     gap: Dp = 2.dp,
+    seed: Any? = null,
 ) {
     val c = LocalCrucibleColors.current
+    val (durationMs, offsets) = remember(seed) {
+        val rng = if (seed != null) {
+            kotlin.random.Random(seed.hashCode().toLong() xor System.nanoTime())
+        } else {
+            kotlin.random.Random.Default
+        }
+        val dur = 1250 + rng.nextInt(600)
+        val arr = FloatArray(9) { rng.nextFloat() * (2.0 * PI).toFloat() }
+        dur to arr
+    }
     val transition = rememberInfiniteTransition(label = "pixelGrid")
     val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(durationMs, easing = LinearEasing), RepeatMode.Restart),
         label = "pixelPhase",
     )
     val totalSize = cellSize * 3 + gap * 2
     Canvas(modifier = modifier.size(totalSize)) {
         val cs = cellSize.toPx()
         val g = gap.toPx()
-        val offsets = floatArrayOf(0f, 0.7f, 1.4f, 0.9f, 1.9f, 2.6f, 1.5f, 2.3f, 3.1f)
         for (row in 0 until 3) {
             for (col in 0 until 3) {
                 val idx = row * 3 + col
