@@ -3,6 +3,7 @@ package com.killanovx.crucible
 import com.killanovx.crucible.data.updater.AppUpdater
 import com.killanovx.crucible.data.updater.GithubRelease
 import com.killanovx.crucible.data.updater.GithubReleaseAsset
+import com.killanovx.crucible.data.updater.ReleaseNoteBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -56,5 +57,42 @@ class AppUpdaterTest {
         // Já atualizado
         assertNull(AppUpdater.selectLatestAndroidRelease(releases, currentVersion = "0.2.3"))
         assertNull(AppUpdater.selectLatestAndroidRelease(releases, currentVersion = "0.2.5"))
+    }
+
+    @Test
+    fun `parseReleaseNotes structures markdown headings, bullets, nested items and paragraphs`() {
+        val raw = """
+            ### Novidades
+            - **android:** Exibe release notes completas (`abc1234`)
+              - Suporte a histórico de versões
+            ### Correções
+            * Ajuste na barra superior
+
+            Build da branch `main` (`abc1234`).
+        """.trimIndent()
+
+        val blocks = AppUpdater.parseReleaseNotes(raw)
+        assertTrue(blocks.any { it is ReleaseNoteBlock.Heading && it.text == "Novidades" })
+        assertTrue(blocks.any { it is ReleaseNoteBlock.Bullet && !it.nested && it.text.contains("Exibe release notes completas") })
+        assertTrue(blocks.any { it is ReleaseNoteBlock.Bullet && it.nested && it.text.contains("Suporte a histórico de versões") })
+        assertTrue(blocks.any { it is ReleaseNoteBlock.Heading && it.text == "Correções" })
+        assertTrue(blocks.any { it is ReleaseNoteBlock.Paragraph && it.text.contains("Build da branch") })
+    }
+
+    @Test
+    fun `listAndroidReleases filters non-android and draft releases and sorts newest first`() {
+        val apkAsset = GithubReleaseAsset("Crucible-Android-v0.2.7.apk", "https://example.com/a.apk", 1024L)
+        val releases = listOf(
+            GithubRelease(tagName = "v0.2.21", name = "Desktop", body = "desktop", draft = false, prerelease = false, htmlUrl = "", assets = listOf(apkAsset)),
+            GithubRelease(tagName = "android-v0.2.8", name = "Draft", body = "draft", draft = true, prerelease = false, htmlUrl = "", assets = listOf(apkAsset)),
+            GithubRelease(tagName = "android-v0.2.6", name = "v0.2.6", body = "old", draft = false, prerelease = false, htmlUrl = "https://example.com/6", assets = listOf(apkAsset)),
+            GithubRelease(tagName = "android-v0.2.7", name = "v0.2.7", body = "new", draft = false, prerelease = false, htmlUrl = "https://example.com/7", assets = listOf(apkAsset)),
+            GithubRelease(tagName = "android-v0.2.5", name = "NoApk", body = "no apk", draft = false, prerelease = false, htmlUrl = "", assets = emptyList()),
+        )
+
+        val listed = AppUpdater.listAndroidReleases(releases)
+        assertEquals(2, listed.size)
+        assertEquals("0.2.7", listed[0].version)
+        assertEquals("0.2.6", listed[1].version)
     }
 }

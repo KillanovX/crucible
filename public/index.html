@@ -62,7 +62,10 @@
           <span class="strong-text" id="updateBannerLabel">Nova versão pronta</span>
           <span class="c3 t-caption" id="updateBannerSub"></span>
         </div>
-        <button type="button" class="btn btn-primary side-update-btn" id="updateBannerBtn">Atualizar</button>
+        <div class="side-update-actions">
+          <button type="button" class="btn btn-primary side-update-btn" id="updateBannerBtn">Atualizar</button>
+          <button type="button" class="btn btn-text side-update-notes-btn hidden" id="updateBannerNotesBtn">Novidades</button>
+        </div>
       </div>
       <div class="quota" id="quotaBox"></div>
     </div>
@@ -706,9 +709,17 @@
           <p class="t-small c3" id="updateStatusText">Carregando estado…</p>
           <div class="update-progress hidden" id="updateProgressBar" aria-hidden="true"><i id="updateProgressFill"></i></div>
           <p class="t-caption c3" id="updateBuildMeta"></p>
+          <div class="update-notes-box hidden" id="updateNotesBox">
+            <div class="update-notes-head">
+              <span class="strong-text t-small" id="updateNotesTitle"></span>
+              <button type="button" class="btn btn-text" id="updateNotesExpandBtn">Ver tudo</button>
+            </div>
+            <div class="update-notes-body" id="updateNotesPreview"></div>
+          </div>
           <div class="row storage-actions">
             <button type="button" class="btn btn-secondary" id="updateCheckBtn">Verificar agora</button>
             <button type="button" class="btn btn-primary hidden" id="updateInstallBtn">Reiniciar e atualizar</button>
+            <button type="button" class="btn btn-text" id="updateHistoryBtn">Notas da versão</button>
             <button type="button" class="btn btn-text hidden" id="updateCancelDeferBtn">Cancelar instalação automática</button>
           </div>
         </div>
@@ -1535,6 +1546,27 @@
       <div class="stack">
         <div id="schedulesList" class="stack-sm"></div>
         <div class="dialog-foot">
+          <button type="button" class="btn btn-secondary" data-dialog-close>Fechar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- NOTAS DA VERSÃO (DESKTOP) -->
+  <div id="releaseNotesModal" class="dialog-backdrop hidden">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rnModalTitle" style="max-width: 640px">
+      <div class="panel-head">
+        <div>
+          <h2 id="rnModalTitle">Notas da versão</h2>
+          <span class="t-caption c3 num" id="rnModalVersion"></span>
+        </div>
+        <button type="button" class="btn btn-text btn-icon" data-dialog-close aria-label="Fechar"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="stack">
+        <div id="rnModalBody" class="stack-sm rn-scroll"></div>
+        <div class="dialog-foot">
+          <a class="btn btn-text hidden" id="rnModalGithub" target="_blank" rel="noopener">Ver no GitHub</a>
+          <button type="button" class="btn btn-primary hidden" id="rnModalInstallBtn">Reiniciar e atualizar</button>
           <button type="button" class="btn btn-secondary" data-dialog-close>Fechar</button>
         </div>
       </div>

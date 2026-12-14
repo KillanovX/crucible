@@ -82,6 +82,7 @@ class CrucibleRepository(context: Context) {
 
     val connectionState: StateFlow<ConnectionState> = transport.connectionState
     val updateState: StateFlow<UpdateState> = updater.state
+    val recentAndroidReleases: StateFlow<List<AndroidReleaseInfo>> = updater.recentReleases
 
     private val _hosts = MutableStateFlow(hostStore.listHosts())
     val hosts: StateFlow<List<HostProfile>> = _hosts.asStateFlow()

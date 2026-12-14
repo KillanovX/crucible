@@ -75,6 +75,129 @@ class MockAutoUpdater extends EventEmitter {
   mock.emit('error', new Error('404 "method: GET url: https://github.com/KillanovX/crucible/releases.atom" Headers: { "set-cookie": ["secret"] }'));
   t.ok('erro 404 de releases é sanitizado sem expor headers/cookies', up.getState().status === 'error' && !/set-cookie|Headers:/i.test(up.getState().message), up.getState().message);
 
+  // 6. Normalização de release notes (texto simples, HTML e array por versão)
+  const {
+    createUpdater: createUpdaterLocal,
+    normalizeReleaseNotes,
+  } = require('../../desktop/updater');
+  const { buildReleaseNotes } = require('../generate-release-notes');
+
+  const htmlNorm = normalizeReleaseNotes('<h3>Novidades</h3><ul><li>Item <strong>A</strong> &amp; <code>b</code></li></ul><p>Fim</p>');
+  t.ok(
+    'normalizeReleaseNotes converte HTML em Markdown legível',
+    htmlNorm.includes('### Novidades') && htmlNorm.includes('- Item **A** & `b`') && htmlNorm.includes('Fim'),
+    htmlNorm,
+  );
+  const arrNorm = normalizeReleaseNotes([
+    { version: '0.2.3', note: '<p>Nota 3</p>' },
+    { version: '0.2.2', releaseNotes: 'Nota 2' },
+  ]);
+  t.ok(
+    'normalizeReleaseNotes formata array de notas por versão',
+    arrNorm.includes('0.2.3') && arrNorm.includes('Nota 3') && arrNorm.includes('Nota 2'),
+    arrNorm,
+  );
+
+  // 7. Preserva releaseNotes em update-available/downloaded e faz fallback assíncrono via fetchReleaseNotesFn
+  const { EventEmitter: EE } = require('events');
+  const stubAuto = new EE();
+  stubAuto.checkForUpdates = async () => ({ updateInfo: { version: '0.2.99' } });
+  stubAuto.downloadUpdate = async () => {};
+  stubAuto.quitAndInstall = () => {};
+
+  let fetchedTag = null;
+  const upNotes = createUpdaterLocal({
+    isPackaged: true,
+    autoUpdater: stubAuto,
+    getSetting: () => false,
+    logger: { info() {}, warn() {}, error() {} },
+    fetchReleaseNotesFn: async (tag) => {
+      fetchedTag = tag;
+      return {
+        name: `Crucible ${tag}`,
+        notes: '### Novidades\n- Filtro global (`abc1234`)',
+        url: `https://github.com/KillanovX/crucible/releases/tag/${tag}`,
+      };
+    },
+    fetchReleasesHistoryFn: async (limit) => ([
+      {
+        version: '0.2.99',
+        tagName: 'v0.2.99',
+        name: 'Crucible v0.2.99',
+        notes: '### Novidades\n- Item 1',
+        htmlUrl: 'https://github.com/KillanovX/crucible/releases/tag/v0.2.99',
+      },
+      {
+        version: '0.2.21',
+        tagName: 'v0.2.21',
+        name: 'Crucible v0.2.21',
+        notes: '### Correções\n- Ajuste prévio',
+        htmlUrl: 'https://github.com/KillanovX/crucible/releases/tag/v0.2.21',
+      },
+    ].slice(0, limit)),
+  });
+  upNotes.start();
+
+  stubAuto.emit('update-available', {
+    version: '0.2.99',
+    releaseName: '',
+    releaseNotes: '',
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  const afterAvail = upNotes.getState();
+  t.ok(
+    'update-available sem notas aciona fetchReleaseNotesFn e popula releaseNotes',
+    fetchedTag === 'v0.2.99'
+      && afterAvail.status === 'available'
+      && typeof afterAvail.releaseNotes === 'string'
+      && afterAvail.releaseNotes.includes('Filtro global')
+      && String(afterAvail.releaseUrl || '').endsWith('/v0.2.99'),
+    afterAvail,
+  );
+
+  stubAuto.emit('update-downloaded', {
+    version: '0.2.99',
+    releaseName: 'Crucible v0.2.99',
+    releaseNotes: '<p>Pronto para instalar</p>',
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  const afterDown = upNotes.getState();
+  t.ok(
+    'update-downloaded preserva e normaliza releaseNotes no estado downloaded',
+    afterDown.status === 'downloaded' && typeof afterDown.releaseNotes === 'string' && afterDown.releaseNotes.includes('Pronto para instalar'),
+    afterDown,
+  );
+
+  const hist = typeof upNotes.getReleaseHistory === 'function' ? await upNotes.getReleaseHistory(5) : null;
+  t.ok(
+    'getReleaseHistory retorna histórico de versões',
+    Array.isArray(hist) && hist.length === 2 && hist[0].tagName === 'v0.2.99',
+    hist,
+  );
+
+  // 8. Gerador automático de release notes categorizadas em PT-BR
+  const genMd = buildReleaseNotes({
+    target: 'desktop',
+    version: '0.2.22',
+    sha: '1234567890abcdef',
+    prevTag: 'v0.2.21',
+    commits: [
+      { shortSha: 'aaa1111', subject: 'feat(bench): adiciona filtro por tags', body: '- Suporta tag múltipla' },
+      { shortSha: 'bbb2222', subject: 'fix(updater): corrige sanitização de erro', body: '' },
+      { shortSha: 'ccc3333', subject: 'chore: organiza scripts', body: '' },
+    ],
+  });
+  t.ok(
+    'buildReleaseNotes categoriza commits e inclui comparação completa com tag anterior',
+    genMd.includes('### Novidades')
+      && genMd.includes('### Correções')
+      && genMd.includes('### Melhorias e ajustes')
+      && genMd.includes('Suporta tag múltipla')
+      && genMd.includes('https://github.com/KillanovX/crucible/compare/v0.2.21...v0.2.22'),
+    genMd,
+  );
+
+  upNotes.stop();
   up.stop();
   t.end();
 })();

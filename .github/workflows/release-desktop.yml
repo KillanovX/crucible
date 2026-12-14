@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -45,17 +47,25 @@ jobs:
           $sha = "${{ github.sha }}"
           $shortSha = if ($sha.Length -ge 7) { $sha.Substring(0, 7) } else { $sha }
           $msg = (git log -1 --pretty=%s | Out-String).Trim()
+          $notesFile = Join-Path $env:RUNNER_TEMP "desktop-release-notes.md"
+          node scripts/generate-release-notes.js --target desktop --version $version --sha $sha --out $notesFile
+          $releaseNotes = ""
+          if (Test-Path $notesFile) {
+            $releaseNotes = (Get-Content -Raw -Path $notesFile -Encoding UTF8).Trim()
+          }
           $info = [ordered]@{
             version = $version
             commitSha = $sha
             shortSha = $shortSha
             commitMessage = $msg
+            releaseNotes = $releaseNotes
             builtAt = (Get-Date).ToUniversalTime().ToString('o')
           }
           $info | ConvertTo-Json -Depth 5 | Set-Content -Path desktop/build-info.json -Encoding UTF8
           "BUILD_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding UTF8 -Append
           "BUILD_SHORT_SHA=$shortSha" | Out-File -FilePath $env:GITHUB_ENV -Encoding UTF8 -Append
           "BUILD_COMMIT_MSG=$msg" | Out-File -FilePath $env:GITHUB_ENV -Encoding UTF8 -Append
+          "RELEASE_NOTES_FILE=$notesFile" | Out-File -FilePath $env:GITHUB_ENV -Encoding UTF8 -Append
           Write-Host "Build version: $version ($shortSha)"
 
       # Exclui testes de navegador (Chrome) e os dois testes CR-01 pré-existentes de preview sandbox (commit 4c47771)
@@ -71,17 +81,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $v = $env:BUILD_VERSION
-          $sha = $env:BUILD_SHORT_SHA
-          $msg = $env:BUILD_COMMIT_MSG
+          $notesFile = $env:RELEASE_NOTES_FILE
           $exe = "dist/Crucible-Setup-$v.exe"
           $map = "dist/Crucible-Setup-$v.exe.blockmap"
           $yml = "dist/latest.yml"
           if (-not (Test-Path $exe) -or -not (Test-Path $yml)) {
             throw "Artefatos esperados não encontrados: $exe / $yml"
           }
-          $notes = 'Build automático da branch main (`{0}`): {1}' -f $sha, $msg
+          if (-not (Test-Path $notesFile)) {
+            throw "Arquivo de release notes não encontrado: $notesFile"
+          }
           gh release create "v$v" $exe $map $yml `
             --target "${{ github.sha }}" `
             --title "Crucible v$v" `
-            --notes $notes `
+            --notes-file $notesFile `
             --latest

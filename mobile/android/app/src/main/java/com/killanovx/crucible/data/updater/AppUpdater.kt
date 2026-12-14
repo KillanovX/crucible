@@ -52,10 +52,16 @@ data class AndroidReleaseInfo(
     val apkSizeBytes: Long,
 )
 
+sealed interface ReleaseNoteBlock {
+    data class Heading(val text: String) : ReleaseNoteBlock
+    data class Bullet(val text: String, val nested: Boolean = false) : ReleaseNoteBlock
+    data class Paragraph(val text: String) : ReleaseNoteBlock
+}
+
 sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
-    data class UpToDate(val checkedAtMs: Long) : UpdateState
+    data class UpToDate(val checkedAtMs: Long, val currentRelease: AndroidReleaseInfo? = null) : UpdateState
     data class Available(val release: AndroidReleaseInfo) : UpdateState
     data class Downloading(
         val release: AndroidReleaseInfo,
@@ -89,6 +95,9 @@ class AppUpdater(context: Context) {
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
+    private val _recentReleases = MutableStateFlow<List<AndroidReleaseInfo>>(emptyList())
+    val recentReleases: StateFlow<List<AndroidReleaseInfo>> = _recentReleases.asStateFlow()
+
     val currentVersion: String get() = BuildConfig.VERSION_NAME
 
     suspend fun checkForUpdates(): UpdateState = withContext(Dispatchers.IO) {
@@ -116,6 +125,8 @@ class AppUpdater(context: Context) {
             }
 
             val releases = json.decodeFromString<List<GithubRelease>>(rawBody)
+            val allAndroid = listAndroidReleases(releases)
+            _recentReleases.value = allAndroid.take(8)
             val candidate = selectLatestAndroidRelease(releases, BuildConfig.VERSION_NAME)
             val next = if (candidate != null) {
                 val cachedApk = apkFileFor(candidate)
@@ -125,7 +136,9 @@ class AppUpdater(context: Context) {
                     UpdateState.Available(candidate)
                 }
             } else {
-                UpdateState.UpToDate(System.currentTimeMillis())
+                val current = allAndroid.firstOrNull { compareSemver(it.version, BuildConfig.VERSION_NAME) == 0 }
+                    ?: allAndroid.firstOrNull()
+                UpdateState.UpToDate(System.currentTimeMillis(), current)
             }
             _state.value = next
             next
@@ -273,13 +286,10 @@ class AppUpdater(context: Context) {
         }
 
         /**
-         * Escolhe a release Android mais recente (`android-v*` com asset `.apk`) superior a `currentVersion`.
+         * Lista todas as releases Android publicadas (`android-v*` com asset `.apk`), ordenadas da mais recente para a mais antiga.
          */
-        fun selectLatestAndroidRelease(
-            releases: List<GithubRelease>,
-            currentVersion: String,
-        ): AndroidReleaseInfo? {
-            val candidates = releases
+        fun listAndroidReleases(releases: List<GithubRelease>): List<AndroidReleaseInfo> {
+            return releases
                 .filter { !it.draft && !it.prerelease && it.tagName.startsWith(ANDROID_TAG_PREFIX) }
                 .mapNotNull { rel ->
                     val apk = rel.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) && it.browserDownloadUrl.isNotBlank() }
@@ -299,9 +309,55 @@ class AppUpdater(context: Context) {
                     )
                 }
                 .sortedWith { x, y -> compareSemver(y.version, x.version) }
+        }
 
-            val newest = candidates.firstOrNull() ?: return null
+        /**
+         * Escolhe a release Android mais recente (`android-v*` com asset `.apk`) superior a `currentVersion`.
+         */
+        fun selectLatestAndroidRelease(
+            releases: List<GithubRelease>,
+            currentVersion: String,
+        ): AndroidReleaseInfo? {
+            val newest = listAndroidReleases(releases).firstOrNull() ?: return null
             return if (compareSemver(newest.version, currentVersion) > 0) newest else null
+        }
+
+        /**
+         * Converte Markdown de release notes em blocos estruturados para exibição limpa na UI Compose.
+         */
+        fun parseReleaseNotes(raw: String): List<ReleaseNoteBlock> {
+            if (raw.isBlank()) return emptyList()
+            fun cleanInline(s: String): String = s
+                .replace(Regex("\\*\\*([^*]+)\\*\\*"), "$1")
+                .replace(Regex("`([^`]+)`"), "$1")
+                .replace("→", ">")
+                .trim()
+
+            val out = mutableListOf<ReleaseNoteBlock>()
+            for (rawLine in raw.lineSequence()) {
+                val expanded = rawLine.replace("\t", "  ")
+                val trimmed = expanded.trim()
+                if (trimmed.isEmpty()) continue
+                when {
+                    trimmed.startsWith("#") -> {
+                        val h = cleanInline(trimmed.dropWhile { it == '#' })
+                        if (h.isNotEmpty()) out.add(ReleaseNoteBlock.Heading(h))
+                    }
+                    expanded.startsWith("  - ") || expanded.startsWith("  * ") -> {
+                        val b = cleanInline(trimmed.drop(1))
+                        if (b.isNotEmpty()) out.add(ReleaseNoteBlock.Bullet(b, nested = true))
+                    }
+                    trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
+                        val b = cleanInline(trimmed.drop(1))
+                        if (b.isNotEmpty()) out.add(ReleaseNoteBlock.Bullet(b, nested = false))
+                    }
+                    else -> {
+                        val p = cleanInline(trimmed)
+                        if (p.isNotEmpty()) out.add(ReleaseNoteBlock.Paragraph(p))
+                    }
+                }
+            }
+            return out
         }
     }
 }

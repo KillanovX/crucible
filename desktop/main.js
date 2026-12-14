@@ -576,6 +576,7 @@ function registerIpc() {
   ipcMain.handle('desktop:updates-download', () => updater?.download?.() || { ok: false });
   ipcMain.handle('desktop:updates-install', () => updater?.installNow?.() || { ok: false });
   ipcMain.handle('desktop:updates-install-on-idle', (_ev, v) => updater?.setInstallOnIdle?.(v) || { ok: false });
+  ipcMain.handle('desktop:updates-history', () => updater?.getReleaseHistory?.() || []);
 }
 
 app.on('second-instance', () => {

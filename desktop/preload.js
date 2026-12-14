@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('crucibleDesktop', {
     download: () => ipcRenderer.invoke('desktop:updates-download'),
     installNow: () => ipcRenderer.invoke('desktop:updates-install'),
     setInstallOnIdle: (enabled) => ipcRenderer.invoke('desktop:updates-install-on-idle', !!enabled),
+    getHistory: () => ipcRenderer.invoke('desktop:updates-history'),
     onState: (cb) => {
       if (typeof cb !== 'function') return () => {};
       const handler = (_ev, state) => cb(state);

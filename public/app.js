@@ -3359,6 +3359,170 @@ $('#storageMigrateGo')?.addEventListener('click', async () => {
 });
 let currentUpdateState = { status: 'idle' };
 
+function renderReleaseNotesHtml(rawText, { maxItems = 0 } = {}) {
+  const txt = String(rawText || '').trim();
+  if (!txt) return '<p class="rn-p c3">Nenhuma nota de versão disponível.</p>';
+  const inlineMd = (s) => esc(s)
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+
+  const lines = txt.split(/\r?\n/);
+  const out = [];
+  let inList = false;
+  let inSubList = false;
+  let itemsCount = 0;
+  let truncated = false;
+
+  const closeLists = () => {
+    if (inSubList) { out.push('</ul>'); inSubList = false; }
+    if (inList) { out.push('</ul>'); inList = false; }
+  };
+
+  for (const raw of lines) {
+    const line = raw.replace(/\t/g, '  ');
+    const trimmed = line.trim();
+    if (!trimmed) {
+      closeLists();
+      continue;
+    }
+    const hm = trimmed.match(/^#{1,4}\s+(.+)$/);
+    if (hm) {
+      if (maxItems > 0 && itemsCount >= maxItems) { truncated = true; break; }
+      closeLists();
+      out.push(`<h4 class="rn-section">${inlineMd(hm[1])}</h4>`);
+      continue;
+    }
+    const subM = line.match(/^\s{2,}[-*]\s+(.+)$/);
+    if (subM) {
+      if (maxItems > 0 && itemsCount >= maxItems) { truncated = true; continue; }
+      if (!inList) { out.push('<ul class="rn-list">'); inList = true; }
+      if (!inSubList) { out.push('<ul class="rn-sublist">'); inSubList = true; }
+      out.push(`<li>${inlineMd(subM[1])}</li>`);
+      continue;
+    }
+    const liM = trimmed.match(/^[-*]\s+(.+)$/);
+    if (liM) {
+      if (maxItems > 0 && itemsCount >= maxItems) { truncated = true; break; }
+      if (inSubList) { out.push('</ul>'); inSubList = false; }
+      if (!inList) { out.push('<ul class="rn-list">'); inList = true; }
+      out.push(`<li>${inlineMd(liM[1])}</li>`);
+      itemsCount++;
+      continue;
+    }
+    if (maxItems > 0 && itemsCount >= maxItems) { truncated = true; break; }
+    closeLists();
+    out.push(`<p class="rn-p">${inlineMd(trimmed)}</p>`);
+  }
+  closeLists();
+  if (truncated) out.push('<p class="rn-p c3">Toque em Ver tudo para ler todas as notas.</p>');
+  return out.join('');
+}
+
+function activeUpdateNotesContext(st = currentUpdateState) {
+  const s = st || {};
+  const bi = config?.buildInfo;
+  if (['available', 'downloading', 'downloaded'].includes(s.status) && s.releaseNotes) {
+    return {
+      title: `Novidades da versão ${s.version || ''}`.trim(),
+      badge: s.version ? `v${s.version}` : '',
+      notes: s.releaseNotes,
+      url: s.releaseUrl || null,
+      readyToInstall: s.status === 'downloaded',
+    };
+  }
+  if (bi?.releaseNotes) {
+    return {
+      title: `Novidades da versão instalada${bi.version ? ` (v${bi.version})` : ''}`,
+      badge: bi.version ? `v${bi.version}` : '',
+      notes: bi.releaseNotes,
+      url: bi.version ? `https://github.com/KillanovX/crucible/releases/tag/v${bi.version}` : null,
+      readyToInstall: false,
+    };
+  }
+  return null;
+}
+
+async function openReleaseNotesModal({ history = false } = {}) {
+  const modal = $('#releaseNotesModal');
+  if (!modal) return;
+  const titleEl = $('#rnModalTitle');
+  const verEl = $('#rnModalVersion');
+  const bodyEl = $('#rnModalBody');
+  const ghEl = $('#rnModalGithub');
+  const instEl = $('#rnModalInstallBtn');
+
+  modal.classList.remove('hidden');
+  instEl?.classList.add('hidden');
+  ghEl?.classList.add('hidden');
+
+  if (!history) {
+    const ctx = activeUpdateNotesContext();
+    if (titleEl) titleEl.textContent = ctx?.title || 'Notas da versão';
+    if (verEl) verEl.textContent = ctx?.badge || '';
+    if (bodyEl) bodyEl.innerHTML = renderReleaseNotesHtml(ctx?.notes || '');
+    if (ctx?.url && /^https:\/\/github\.com\//.test(ctx.url) && ghEl) {
+      ghEl.href = ctx.url;
+      ghEl.classList.remove('hidden');
+    }
+    if (ctx?.readyToInstall) {
+      instEl?.classList.remove('hidden');
+      if (instEl) instEl.disabled = !!currentUpdateState.installOnIdle;
+    }
+    return;
+  }
+
+  const bi = config?.buildInfo;
+  if (titleEl) titleEl.textContent = 'Notas das versões';
+  if (verEl) verEl.textContent = bi?.version ? `Atual: v${bi.version}` : '';
+  const blocks = [];
+  if (currentUpdateState?.releaseNotes && currentUpdateState?.version) {
+    blocks.push(
+      `<div class="rn-history-item"><div class="rn-history-head"><span class="strong-text">Crucible v${esc(currentUpdateState.version)}</span><span class="t-caption c3">Disponível</span></div><div>${renderReleaseNotesHtml(currentUpdateState.releaseNotes)}</div></div>`
+    );
+  }
+  if (bi?.releaseNotes) {
+    blocks.push(
+      `<div class="rn-history-item"><div class="rn-history-head"><span class="strong-text">Crucible v${esc(bi.version || '')}</span><span class="t-caption c3">Instalada</span></div><div>${renderReleaseNotesHtml(bi.releaseNotes)}</div></div>`
+    );
+  }
+  if (bodyEl) bodyEl.innerHTML = (blocks.length ? blocks.join('') : '') + '<p class="t-small c3">Buscando histórico de versões no GitHub…</p>';
+
+  let list = [];
+  try {
+    list = (await window.crucibleDesktop?.updates?.getHistory?.()) || [];
+  } catch {}
+  if (!bodyEl || modal.classList.contains('hidden')) return;
+
+  const seenVersions = new Set();
+  const historyCards = [];
+  if (currentUpdateState?.releaseNotes && currentUpdateState?.version) {
+    seenVersions.add(currentUpdateState.version);
+    historyCards.push(
+      `<div class="rn-history-item"><div class="rn-history-head"><span class="strong-text">Crucible v${esc(currentUpdateState.version)}</span><span class="t-caption c3">Disponível</span></div><div>${renderReleaseNotesHtml(currentUpdateState.releaseNotes)}</div></div>`
+    );
+  }
+  if (bi?.releaseNotes && bi?.version) {
+    seenVersions.add(bi.version);
+    historyCards.push(
+      `<div class="rn-history-item"><div class="rn-history-head"><span class="strong-text">Crucible v${esc(bi.version)}</span><span class="t-caption c3">Instalada</span></div><div>${renderReleaseNotesHtml(bi.releaseNotes)}</div></div>`
+    );
+  }
+  for (const rel of list) {
+    if (!rel || (rel.version && seenVersions.has(rel.version))) continue;
+    if (rel.version) seenVersions.add(rel.version);
+    const dt = rel.publishedAt ? fmtDateTime(rel.publishedAt) : '';
+    const linkHtml = rel.htmlUrl && /^https:\/\/github\.com\//.test(rel.htmlUrl)
+      ? `<div><a class="btn btn-text" href="${esc(rel.htmlUrl)}" target="_blank" rel="noopener">Ver no GitHub</a></div>`
+      : '';
+    historyCards.push(
+      `<div class="rn-history-item"><div class="rn-history-head"><span class="strong-text">${esc(rel.name || rel.tagName || '')}</span><span class="t-caption c3">${esc(dt)}</span></div><div>${renderReleaseNotesHtml(rel.notes || '')}</div>${linkHtml}</div>`
+    );
+  }
+  bodyEl.innerHTML = historyCards.length
+    ? historyCards.join('')
+    : '<p class="t-small c3">Nenhuma nota de versão encontrada no momento.</p>';
+}
+
 function renderUpdateState(st) {
   currentUpdateState = st || { status: 'idle' };
   const isDesk = !!window.crucibleDesktop?.isDesktop;
@@ -3406,6 +3570,16 @@ function renderUpdateState(st) {
     statusEl.classList.toggle('text-danger', s.status === 'error');
   }
 
+  const notesBox = $('#updateNotesBox');
+  const notesCtx = activeUpdateNotesContext(s);
+  if (notesBox) {
+    notesBox.classList.toggle('hidden', !notesCtx);
+    if (notesCtx) {
+      if ($('#updateNotesTitle')) $('#updateNotesTitle').textContent = notesCtx.title;
+      if ($('#updateNotesPreview')) $('#updateNotesPreview').innerHTML = renderReleaseNotesHtml(notesCtx.notes, { maxItems: 5 });
+    }
+  }
+
   const prog = $('#updateProgressBar');
   const fill = $('#updateProgressFill');
   const showProg = s.status === 'downloading' || (s.status === 'available' && s.progress != null);
@@ -3429,6 +3603,7 @@ function renderUpdateState(st) {
       $('#updateBannerSub').textContent = s.installOnIdle ? 'Instala ao terminar' : 'Clique para atualizar';
       $('#updateBannerBtn').textContent = s.installOnIdle ? 'Aguardando' : 'Atualizar';
       $('#updateBannerBtn').disabled = !!s.installOnIdle;
+      $('#updateBannerNotesBtn')?.classList.toggle('hidden', !s.releaseNotes);
     }
   }
 }
@@ -3468,6 +3643,13 @@ $('#updateCheckBtn')?.addEventListener('click', async () => {
 });
 $('#updateInstallBtn')?.addEventListener('click', triggerUpdateInstall);
 $('#updateBannerBtn')?.addEventListener('click', triggerUpdateInstall);
+$('#updateNotesExpandBtn')?.addEventListener('click', () => openReleaseNotesModal({ history: false }));
+$('#updateBannerNotesBtn')?.addEventListener('click', () => openReleaseNotesModal({ history: false }));
+$('#updateHistoryBtn')?.addEventListener('click', () => openReleaseNotesModal({ history: true }));
+$('#rnModalInstallBtn')?.addEventListener('click', () => {
+  $('#releaseNotesModal')?.classList.add('hidden');
+  triggerUpdateInstall();
+});
 $('#updateCancelDeferBtn')?.addEventListener('click', async () => {
   const st = await window.crucibleDesktop?.updates?.setInstallOnIdle(false);
   renderUpdateState(st);

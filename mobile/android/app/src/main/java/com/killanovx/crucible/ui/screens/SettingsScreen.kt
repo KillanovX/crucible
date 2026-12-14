@@ -33,12 +33,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import com.killanovx.crucible.BuildConfig
 import com.killanovx.crucible.data.CrucibleRepository
 import com.killanovx.crucible.data.model.ThemePreference
+import com.killanovx.crucible.data.updater.AndroidReleaseInfo
+import com.killanovx.crucible.data.updater.AppUpdater
 import com.killanovx.crucible.data.updater.InstallLaunchResult
+import com.killanovx.crucible.data.updater.ReleaseNoteBlock
 import com.killanovx.crucible.data.updater.UpdateState
 import com.killanovx.crucible.ui.components.DnaPanel
+import com.killanovx.crucible.ui.components.DnaPrimaryButton
 import com.killanovx.crucible.ui.components.DnaProgressBar
 import com.killanovx.crucible.ui.components.DnaSecondaryButton
 import com.killanovx.crucible.ui.components.DnaSegmentedControl
@@ -68,10 +78,13 @@ fun SettingsScreen(
     val storage by repo.storageStats.collectAsState()
     val cloud by repo.cloudStatus.collectAsState()
     val updateState by repo.updateState.collectAsState()
+    val recentReleases by repo.recentAndroidReleases.collectAsState()
 
     var syncingPricing by remember { mutableStateOf(false) }
     var pricingMessage by remember { mutableStateOf<String?>(null) }
     var installNotice by remember { mutableStateOf<String?>(null) }
+    var notesDialogRelease by remember { mutableStateOf<AndroidReleaseInfo?>(null) }
+    var showReleaseHistoryDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(connState.isConnected) {
         if (connState.isConnected) repo.refreshSettingsData()
@@ -192,6 +205,7 @@ fun SettingsScreen(
                         is UpdateState.Available -> st.release
                         is UpdateState.Downloading -> st.release
                         is UpdateState.ReadyToInstall -> st.release
+                        is UpdateState.UpToDate -> st.currentRelease
                         else -> null
                     }
                     if (relNotes != null && relNotes.notes.isNotBlank()) {
@@ -202,10 +216,27 @@ fun SettingsScreen(
                                 .background(c.elevated)
                                 .border(1.dp, c.surfaceBorder, RoundedCornerShape(CrucibleDimens.rMd))
                                 .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(relNotes.title, style = CrucibleType.caption, color = c.text)
-                            Text(relNotes.notes.take(420), style = CrucibleType.small, color = c.textSecondary)
+                            androidx.compose.foundation.layout.Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = relNotes.title,
+                                    style = CrucibleType.caption.copy(fontWeight = FontWeight.SemiBold),
+                                    color = c.text,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                DnaTextButton("Ver notas completas", onClick = {
+                                    notesDialogRelease = relNotes
+                                })
+                            }
+                            ReleaseNotesBlocks(
+                                notes = relNotes.notes,
+                                maxBullets = 8,
+                            )
                         }
                     }
 
@@ -265,6 +296,11 @@ fun SettingsScreen(
                                 runCatching {
                                     ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(relNotes.htmlUrl)))
                                 }
+                            })
+                        }
+                        if (recentReleases.isNotEmpty()) {
+                            DnaTextButton("Histórico de versões", onClick = {
+                                showReleaseHistoryDialog = true
                             })
                         }
                     }
@@ -484,6 +520,180 @@ fun SettingsScreen(
         }
 
         item { Spacer(Modifier.height(CrucibleDimens.s4)) }
+    }
+
+    notesDialogRelease?.let { rel ->
+        AlertDialog(
+            onDismissRequest = { notesDialogRelease = null },
+            containerColor = c.surface,
+            titleContentColor = c.text,
+            textContentColor = c.textSecondary,
+            title = {
+                Text(rel.title, style = CrucibleType.h2, color = c.text)
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ReleaseNotesBlocks(notes = rel.notes)
+                }
+            },
+            dismissButton = {
+                if (rel.htmlUrl.isNotBlank()) {
+                    DnaTextButton("Ver no GitHub", onClick = {
+                        runCatching {
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rel.htmlUrl)))
+                        }
+                    })
+                }
+            },
+            confirmButton = {
+                DnaTextButton("Fechar", onClick = { notesDialogRelease = null })
+            },
+        )
+    }
+
+    if (showReleaseHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showReleaseHistoryDialog = false },
+            containerColor = c.surface,
+            titleContentColor = c.text,
+            textContentColor = c.textSecondary,
+            title = {
+                Text("Histórico de versões", style = CrucibleType.h2, color = c.text)
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (recentReleases.isEmpty()) {
+                        Text(
+                            text = "Nenhuma versão publicada encontrada ainda.",
+                            style = CrucibleType.small,
+                            color = c.textMuted,
+                        )
+                    } else {
+                        recentReleases.forEachIndexed { idx, rel ->
+                            if (idx > 0) {
+                                HorizontalDivider(color = c.surfaceBorder)
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                androidx.compose.foundation.layout.Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = rel.title,
+                                        style = CrucibleType.caption.copy(fontWeight = FontWeight.SemiBold),
+                                        color = c.text,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (rel.htmlUrl.isNotBlank()) {
+                                        DnaTextButton("Ver no GitHub", onClick = {
+                                            runCatching {
+                                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rel.htmlUrl)))
+                                            }
+                                        })
+                                    }
+                                }
+                                ReleaseNotesBlocks(notes = rel.notes)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                DnaTextButton("Fechar", onClick = { showReleaseHistoryDialog = false })
+            },
+        )
+    }
+}
+
+@Composable
+private fun ReleaseNotesBlocks(
+    notes: String,
+    maxBullets: Int = Int.MAX_VALUE,
+) {
+    val c = LocalCrucibleColors.current
+    val blocks = remember(notes) { AppUpdater.parseReleaseNotes(notes) }
+    if (blocks.isEmpty()) {
+        Text(
+            text = "Sem descrição detalhada publicada para esta versão.",
+            style = CrucibleType.small,
+            color = c.textMuted,
+        )
+        return
+    }
+    var bulletCount = 0
+    var truncated = false
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (block in blocks) {
+            when (block) {
+                is ReleaseNoteBlock.Heading -> {
+                    if (bulletCount >= maxBullets) {
+                        truncated = true
+                        break
+                    }
+                    Text(
+                        text = block.text,
+                        style = CrucibleType.caption.copy(fontWeight = FontWeight.SemiBold),
+                        color = c.text,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                is ReleaseNoteBlock.Bullet -> {
+                    if (bulletCount >= maxBullets) {
+                        truncated = true
+                        break
+                    }
+                    bulletCount++
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier.padding(start = if (block.nested) 12.dp else 0.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (block.nested) "-" else "•",
+                            style = CrucibleType.small,
+                            color = c.textMuted,
+                        )
+                        Text(
+                            text = block.text,
+                            style = CrucibleType.small,
+                            color = c.textSecondary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                is ReleaseNoteBlock.Paragraph -> {
+                    if (bulletCount >= maxBullets) {
+                        truncated = true
+                        break
+                    }
+                    bulletCount++
+                    Text(
+                        text = block.text,
+                        style = CrucibleType.small,
+                        color = c.textSecondary,
+                    )
+                }
+            }
+        }
+        if (truncated) {
+            Text(
+                text = "Mais alterações em \"Ver notas completas\".",
+                style = CrucibleType.caption,
+                color = c.textMuted,
+            )
+        }
     }
 }
 

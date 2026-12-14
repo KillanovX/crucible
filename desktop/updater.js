@@ -1,4 +1,92 @@
-// Gerenciador de auto-update via electron-updater com trava contra reinício durante benchmarks ativos.
+// Gerenciador de auto-update via electron-updater com trava contra reinício durante benchmarks ativos e suporte a release notes.
+function normalizeReleaseNotes(raw) {
+  if (!raw) return null;
+  let text = '';
+  if (Array.isArray(raw)) {
+    text = raw
+      .map((item) => {
+        if (!item) return '';
+        if (typeof item === 'string') return item.trim();
+        const note = String(item.note || item.releaseNotes || '').trim();
+        if (!note) return '';
+        return item.version ? `### Versão ${item.version}\n${note}` : note;
+      })
+      .filter(Boolean)
+      .join('\n\n');
+  } else {
+    text = String(raw);
+  }
+  if (/<\/?(h[1-6]|p|br|ul|ol|li|div|strong|b|code|a)\b/i.test(text)) {
+    text = text
+      .replace(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/gi, '\n### $1\n')
+      .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, '\n- $1')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|ul|ol)>/gi, '\n')
+      .replace(/<(strong|b)[^>]*>([\s\S]*?)<\/\1>/gi, '**$2**')
+      .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, '`$1`')
+      .replace(/<[^>]+>/g, '');
+  }
+  text = text
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, '\'')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return text || null;
+}
+
+async function defaultFetchReleaseByTag(tagName, repoSlug = 'KillanovX/crucible') {
+  if (typeof fetch !== 'function' || !tagName) return null;
+  try {
+    const url = `https://api.github.com/repos/${repoSlug}/releases/tags/${encodeURIComponent(tagName)}`;
+    const resp = await fetch(url, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Crucible-Desktop' },
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(6000) : undefined,
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    return {
+      name: data?.name || null,
+      notes: normalizeReleaseNotes(data?.body),
+      url: data?.html_url || null,
+      publishedAt: data?.published_at || null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function defaultFetchReleasesHistory(limit = 8, repoSlug = 'KillanovX/crucible') {
+  if (typeof fetch !== 'function') return [];
+  try {
+    const url = `https://api.github.com/repos/${repoSlug}/releases?per_page=25`;
+    const resp = await fetch(url, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Crucible-Desktop' },
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(6000) : undefined,
+    });
+    if (!resp.ok) return [];
+    const list = await resp.json();
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((r) => !r.draft && !r.prerelease && typeof r.tag_name === 'string' && /^v\d+\.\d+\.\d+/.test(r.tag_name))
+      .slice(0, Math.max(1, Math.min(20, Number(limit) || 8)))
+      .map((r) => ({
+        tagName: r.tag_name,
+        version: r.tag_name.replace(/^v/, ''),
+        name: r.name || `Crucible ${r.tag_name}`,
+        notes: normalizeReleaseNotes(r.body),
+        publishedAt: r.published_at || null,
+        htmlUrl: r.html_url || null,
+      }));
+  } catch {
+    return [];
+  }
+}
+
 function createUpdater({
   autoUpdater: customUpdater = null,
   isPackaged = false,
@@ -6,13 +94,26 @@ function createUpdater({
   hasActiveRuns = () => false,
   onStateChange = () => {},
   onBeforeInstall = async () => {},
+  repoSlug = 'KillanovX/crucible',
+  fetchReleaseNotesFn = null,
+  fetchReleasesHistoryFn = null,
   startupDelayMs = 5000,
   pollIntervalMs = 6 * 60 * 60 * 1000,
   idleDelayMs = 1500,
 } = {}) {
+  const notesFetcher = typeof fetchReleaseNotesFn === 'function'
+    ? fetchReleaseNotesFn
+    : (tag) => defaultFetchReleaseByTag(tag, repoSlug);
+  const historyFetcher = typeof fetchReleasesHistoryFn === 'function'
+    ? fetchReleasesHistoryFn
+    : (limit) => defaultFetchReleasesHistory(limit, repoSlug);
+
   let state = {
     status: isPackaged ? 'idle' : 'dev',
     version: null,
+    releaseName: null,
+    releaseNotes: null,
+    releaseUrl: null,
     progress: null,
     message: isPackaged ? null : 'Atualizações automáticas disponíveis apenas na versão instalada.',
     checkedAt: null,
@@ -32,6 +133,21 @@ function createUpdater({
     try { onStateChange({ ...state }); } catch {}
     return { ...state };
   };
+
+  function enrichNotesAsync(ver) {
+    if (!ver) return;
+    Promise.resolve(notesFetcher(`v${ver}`, repoSlug))
+      .then((res) => {
+        if (!res || state.version !== ver) return;
+        const nextNotes = res.notes || state.releaseNotes;
+        const nextName = res.name || state.releaseName;
+        const nextUrl = res.url || state.releaseUrl;
+        if (nextNotes !== state.releaseNotes || nextName !== state.releaseName || nextUrl !== state.releaseUrl) {
+          emit({ releaseNotes: nextNotes, releaseName: nextName, releaseUrl: nextUrl });
+        }
+      })
+      .catch(() => {});
+  }
 
   function cleanErrorMessage(err) {
     const raw = String(err?.message || err || '').trim();
@@ -62,18 +178,29 @@ function createUpdater({
       emit({ status: 'checking', message: 'Verificando atualizações…', progress: null });
     });
     u.on('update-available', (info) => {
+      const ver = info?.version || null;
+      const notes = normalizeReleaseNotes(info?.releaseNotes);
+      const releaseUrl = ver ? `https://github.com/${repoSlug}/releases/tag/v${ver}` : null;
+      const releaseName = info?.releaseName || (ver ? `Crucible v${ver}` : null);
       emit({
         status: 'available',
-        version: info?.version || null,
+        version: ver,
+        releaseName,
+        releaseNotes: notes || (state.version === ver ? state.releaseNotes : null),
+        releaseUrl,
         releaseDate: info?.releaseDate || null,
         progress: 0,
-        message: `Nova versão ${info?.version || ''} disponível; baixando…`.trim(),
+        message: `Nova versão ${ver || ''} disponível; baixando…`.trim(),
       });
+      if (!notes && ver) enrichNotesAsync(ver);
     });
     u.on('update-not-available', (info) => {
       emit({
         status: 'up-to-date',
         version: info?.version || state.version,
+        releaseName: null,
+        releaseNotes: null,
+        releaseUrl: null,
         checkedAt: new Date().toISOString(),
         progress: null,
         message: 'Você já está na versão mais recente.',
@@ -87,14 +214,23 @@ function createUpdater({
       });
     });
     u.on('update-downloaded', (info) => {
+      const ver = info?.version || state.version;
+      const directNotes = normalizeReleaseNotes(info?.releaseNotes);
+      const notes = directNotes || (state.version === ver ? state.releaseNotes : null);
+      const releaseUrl = ver ? `https://github.com/${repoSlug}/releases/tag/v${ver}` : state.releaseUrl;
+      const releaseName = info?.releaseName || (ver ? `Crucible v${ver}` : state.releaseName);
       emit({
         status: 'downloaded',
-        version: info?.version || state.version,
+        version: ver,
+        releaseName,
+        releaseNotes: notes,
+        releaseUrl,
         releaseDate: info?.releaseDate || state.releaseDate,
         checkedAt: new Date().toISOString(),
         progress: 100,
-        message: `Versão ${info?.version || ''} pronta para instalar.`.trim(),
+        message: `Versão ${ver || ''} pronta para instalar.`.trim(),
       });
+      if (!notes && ver) enrichNotesAsync(ver);
     });
     u.on('error', (err) => {
       emit({
@@ -122,6 +258,15 @@ function createUpdater({
       emit({ status: 'error', message: cleanErrorMessage(e) });
     }
     return { ...state };
+  }
+
+  async function getReleaseHistory(limit = 8) {
+    try {
+      const items = await historyFetcher(limit, repoSlug);
+      return Array.isArray(items) ? items : [];
+    } catch {
+      return [];
+    }
   }
 
   async function download() {
@@ -206,6 +351,7 @@ function createUpdater({
 
   return {
     getState: () => ({ ...state }),
+    getReleaseHistory,
     start,
     stop,
     checkNow,
@@ -216,4 +362,4 @@ function createUpdater({
   };
 }
 
-module.exports = { createUpdater };
+module.exports = { createUpdater, normalizeReleaseNotes };

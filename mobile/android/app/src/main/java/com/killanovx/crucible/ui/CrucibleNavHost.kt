@@ -228,7 +228,7 @@ fun CrucibleRoot(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = if (isReady) "Toque para instalar agora" else "Toque para ver e atualizar em Configurações",
+                                    text = if (isReady) "Toque para ver novidades e instalar" else "Toque para ver novidades e atualizar",
                                     style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal),
                                     color = c.textMuted,
                                     maxLines = 1,
