@@ -56,13 +56,18 @@ fun HistoryScreen(
     val quota by repo.quota.collectAsState()
     val config by repo.config.collectAsState()
     val connState by repo.connectionState.collectAsState()
+    val uiPrefs by repo.uiPrefs.collectAsState()
+    val arenaLeaderboard by repo.arenaLeaderboard.collectAsState()
 
     var search by remember { mutableStateOf("") }
     var periodDays by remember { mutableStateOf("all") } // all | 1 | 7 | 30
-    var rankBy by remember { mutableStateOf("score") } // score | tests | cost | time
+    var rankBy by remember { mutableStateOf("score") } // score | elo | tests | cost | time
 
     LaunchedEffect(connState.isConnected) {
-        if (connState.isConnected) repo.refreshHistory()
+        if (connState.isConnected) {
+            repo.refreshHistory()
+            runCatching { repo.loadArenaLeaderboard() }
+        }
     }
 
     val quotaCards = remember(quota, config) {
@@ -160,14 +165,22 @@ fun HistoryScreen(
                     Text("Histórico e uso", style = CrucibleType.h1, color = c.text)
                     Text("${filtered.size} instâncias registradas", style = CrucibleType.small, color = c.textMuted)
                 }
-                DnaSecondaryButton("Atualizar", onClick = { scope.launch { repo.refreshHistory() } })
+                DnaSecondaryButton(
+                    text = "Atualizar",
+                    onClick = {
+                        scope.launch {
+                            repo.refreshHistory()
+                            runCatching { repo.loadArenaLeaderboard() }
+                        }
+                    },
+                )
             }
         }
 
         // ANÉIS DE COTA + JANELAS EM TEMPO REAL (idêntico ao Desktop!)
         if (quotaCards.isNotEmpty()) {
             item {
-                QuotaRingsSection(cards = quotaCards)
+                QuotaRingsSection(cards = quotaCards, quotaDisplayMode = uiPrefs.quotaDisplayMode)
             }
         }
 
@@ -233,7 +246,8 @@ fun HistoryScreen(
         }
 
         // RANKING POR MODELO
-        if (byModel.isNotEmpty()) {
+        val arenaRows = arenaLeaderboard?.leaderboard.orEmpty()
+        if (byModel.isNotEmpty() || arenaRows.isNotEmpty()) {
             item {
                 DnaPanel {
                     Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
@@ -241,42 +255,93 @@ fun HistoryScreen(
                         DnaDropdown(
                             options = listOf(
                                 "score" to "Ordenar por nota média",
+                                "elo" to "Ordenar por Elo (Arena)",
                                 "tests" to "Ordenar por testes aprovados",
                                 "cost" to "Ordenar por menor custo médio",
                                 "time" to "Ordenar por menor tempo médio",
                             ),
                             selected = rankBy,
-                            onSelect = { rankBy = it },
+                            onSelect = {
+                                rankBy = it
+                                if (it == "elo") {
+                                    scope.launch { runCatching { repo.loadArenaLeaderboard() } }
+                                }
+                            },
                         )
-                        byModel.forEachIndexed { idx, m ->
-                            if (idx > 0) HorizontalDivider(color = c.border)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                ) {
-                                    ProviderIcon(m.providerKey, size = 16.dp)
-                                    Column {
-                                        Text(m.label, style = CrucibleType.h3, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${m.provider} · ${m.done}/${m.count} ok", style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal), color = c.textMuted)
+                        if (rankBy == "elo") {
+                            if (arenaRows.isEmpty()) {
+                                Text("Nenhum voto da Arena registrado ainda.", style = CrucibleType.small, color = c.textSecondary)
+                            } else {
+                                arenaRows.forEachIndexed { idx, entry ->
+                                    if (idx > 0) HorizontalDivider(color = c.border)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                        ) {
+                                            ProviderIcon(entry.provider, size = 16.dp)
+                                            Column {
+                                                Text(
+                                                    entry.modelLabel.ifBlank { entry.model },
+                                                    style = CrucibleType.h3,
+                                                    color = c.text,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    "${entry.providerLabel.ifBlank { entry.provider }} · ${entry.battles} duelos",
+                                                    style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal),
+                                                    color = c.textMuted,
+                                                )
+                                            }
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text("Elo ${entry.elo} (±${entry.ciHalf})", style = CrucibleType.numBody, color = c.text)
+                                            Text(
+                                                "${entry.wins}V · ${entry.ties}E · ${entry.losses}D",
+                                                style = CrucibleType.numCaption,
+                                                color = c.textMuted,
+                                            )
+                                        }
                                     }
                                 }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = buildString {
-                                            m.avgScore?.let { append("Nota ${Formatters.fmtScore(it)} · ") }
-                                            m.avgTestRate?.let { append("${Formatters.fmtPct(it)} testes · ") }
-                                            append(Formatters.fmtUsd(m.avgCost))
-                                        },
-                                        style = CrucibleType.numBody,
-                                        color = c.text,
-                                    )
-                                    Text(Formatters.fmtDur(m.avgDur), style = CrucibleType.numCaption, color = c.textMuted)
+                            }
+                        } else {
+                            byModel.forEachIndexed { idx, m ->
+                                if (idx > 0) HorizontalDivider(color = c.border)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    ) {
+                                        ProviderIcon(m.providerKey, size = 16.dp)
+                                        Column {
+                                            Text(m.label, style = CrucibleType.h3, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${m.provider} · ${m.done}/${m.count} ok", style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal), color = c.textMuted)
+                                        }
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = buildString {
+                                                m.avgScore?.let { append("Nota ${Formatters.fmtScore(it)} · ") }
+                                                m.avgTestRate?.let { append("${Formatters.fmtPct(it)} testes · ") }
+                                                append(Formatters.fmtUsd(m.avgCost))
+                                            },
+                                            style = CrucibleType.numBody,
+                                            color = c.text,
+                                        )
+                                        Text(Formatters.fmtDur(m.avgDur), style = CrucibleType.numCaption, color = c.textMuted)
+                                    }
                                 }
                             }
                         }

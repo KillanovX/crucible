@@ -262,16 +262,33 @@ function httpReq(baseUrl, method, reqPath, { headers = {}, body } = {}) {
     const bigResp = await sendRelayReq('GET', `/runs/${createdRun.id}/${instId}/big.html`);
     t.ok('preview grande (>450KB) trafega em chunks E2E pelo Relay sem corrupção', bigResp.status === 200 && bigResp.buf.toString('utf8') === bigPayload, `bytes=${bigResp.buf.length}`);
 
-    // Testa sincronização segura de mm.prefs via PATCH /api/settings pelo Relay (filtra chaves perigosas)
+    // Testa sincronização segura de mm.prefs via PATCH /api/settings pelo Relay (filtra chaves perigosas e enum inválido)
     const patchResp = await sendRelayReq('PATCH', '/api/settings', {
-      'mm.prefs': { previewRealtime: false, blindHideTime: true, evilKey: 'drop' },
+      'mm.prefs': { previewRealtime: false, blindHideTime: true, quotaDisplayMode: 'used', evilKey: 'drop' },
       'remote.enabled': false,
     });
     const patched = JSON.parse(patchResp.buf.toString('utf8'));
     const savedPrefs = patched.settings?.['mm.prefs'] || {};
+    const patchBadMode = await sendRelayReq('PATCH', '/api/settings', {
+      'mm.prefs': { quotaDisplayMode: 'invalid_mode' },
+    });
+    const badPrefs = JSON.parse(patchBadMode.buf.toString('utf8')).settings?.['mm.prefs'] || {};
     t.ok(
-      'PATCH /api/settings remoto aceita mm.prefs seguro e filtra chaves restritas',
-      patchResp.status === 200 && savedPrefs.previewRealtime === false && savedPrefs.blindHideTime === true && !('evilKey' in savedPrefs) && patched.settings?.['remote.enabled'] !== false
+      'PATCH /api/settings remoto aceita mm.prefs seguro e filtra chaves restritas/inválidas',
+      patchResp.status === 200 && savedPrefs.previewRealtime === false && savedPrefs.blindHideTime === true && savedPrefs.quotaDisplayMode === 'used' && !('evilKey' in savedPrefs) && badPrefs.quotaDisplayMode === 'used' && patched.settings?.['remote.enabled'] !== false
+    );
+
+    // Rotas da Onda 1 liberadas via Relay E2E: tags, search e presets
+    const rTagPost = await sendRelayReq('POST', `/api/runs/${createdRun.id}/tags`, { tags: ['relay-wave1'] });
+    const rTagList = await sendRelayReq('GET', '/api/tags');
+    const rSearch = await sendRelayReq('GET', '/api/search?tag=relay-wave1');
+    const rPreset = await sendRelayReq('POST', '/api/presets', {
+      name: 'Bancada 5G Test',
+      instances: [{ provider: 'claude', model: 'claude-sonnet-4-5', mode: 'pure' }],
+    });
+    t.ok(
+      'rotas da Onda 1 (tags, search, presets) respondem corretamente via Relay E2E',
+      rTagPost.status === 200 && rTagList.status === 200 && JSON.parse(rSearch.buf.toString('utf8')).runs?.some((x) => x.id === createdRun.id) && rPreset.status === 201
     );
 
     // 6. Revogação imediata (derruba Relay WS e invalida LAN Bearer token)

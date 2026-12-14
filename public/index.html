@@ -21,11 +21,39 @@
     <div class="brand"><svg class="brand-mark" viewBox="2 4 29 24" aria-hidden="true"><path d="M8.5 4h10.5l-6.5 24H2z"/><path d="M21 12h10l-4.3 16H16.7z"/></svg><span>Crucible</span></div>
     <nav class="nav" aria-label="Principal">
       <a href="#/" id="navNew"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>Novo benchmark</a>
+      <a href="#/prompts" id="navPrompts"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h9v11h-9z"/><path d="M5.5 6h5M5.5 8.5h5M5.5 11h3"/></svg>Prompts</a>
       <a href="#/history" id="navHistory"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13V3M6 13V7M9.5 13V5M13 13V9"/></svg>Histórico e uso</a>
       <a href="#/settings" id="navSettings"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"/><circle cx="10" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/></svg>Configurações</a>
     </nav>
     <div class="side-section" style="flex: 1; min-height: 0">
       <div class="side-head"><div class="side-label">Benchmarks</div><button type="button" class="btn btn-secondary side-act" id="newFolderBtn" title="Criar nova pasta para organizar benchmarks"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5a1 1 0 0 1 1-1h2.6l1.3 1.4h5.1a1 1 0 0 1 1 1v5.6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/><path d="M8 7v3.5M6.25 8.75h3.5"/></svg>Criar pasta</button></div>
+      <div class="side-search">
+        <div class="side-search-field">
+          <svg class="ico c3" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg>
+          <input id="sideSearch" type="search" placeholder="Buscar (Ctrl+K)" aria-label="Buscar benchmarks e suítes" autocomplete="off">
+          <button type="button" class="btn btn-text btn-icon side-filter-btn" id="sideFilterBtn" aria-label="Filtros da lista" aria-expanded="false" aria-controls="sideFilterBox">
+            <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11l-4 4.8v4.2l-3-1.5V8.8z"/></svg>
+          </button>
+        </div>
+        <div id="sideFilterBox" class="side-filter-box hidden" role="region" aria-label="Filtros da lista lateral">
+          <div class="select">
+            <button type="button" class="input select-trigger" id="sfTagBtn" aria-label="Filtrar por etiqueta" aria-haspopup="listbox" aria-expanded="false"><span class="select-value">Todas as etiquetas</span><svg class="ico chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6l3.5 4 3.5-4"/></svg></button>
+          </div>
+          <div class="select">
+            <button type="button" class="input select-trigger" id="sfStatusBtn" aria-label="Filtrar por status" aria-haspopup="listbox" aria-expanded="false"><span class="select-value">Todos os status</span><svg class="ico chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6l3.5 4 3.5-4"/></svg></button>
+          </div>
+          <div class="select">
+            <button type="button" class="input select-trigger" id="sfWinnerBtn" aria-label="Filtrar por modelo vencedor" aria-haspopup="listbox" aria-expanded="false"><span class="select-value">Qualquer vencedor</span><svg class="ico chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6l3.5 4 3.5-4"/></svg></button>
+          </div>
+          <label class="check t-small"><input type="checkbox" id="sfOnlyErrors"> Somente com erros</label>
+          <button type="button" class="btn btn-text t-caption hidden" id="sfClearBtn">Limpar filtros</button>
+        </div>
+        <div id="sideFilterStatus" class="side-filter-status c3 t-caption hidden"></div>
+      </div>
+      <button type="button" class="btn btn-text side-schedules-btn hidden" id="schedulesNavBtn">
+        <span>Agendados</span>
+        <span class="num c3" id="schedulesNavCount">0</span>
+      </button>
       <nav id="history" class="history" aria-label="Benchmarks"></nav>
     </div>
     <div class="side-foot">
@@ -50,6 +78,7 @@
           <button type="button" data-new-tab="neutral" aria-pressed="false">Neutralidade</button>
         </div>
         <div class="run-topbar-right new-topbar-right">
+          <button type="button" class="btn btn-secondary" id="scheduleBtn">Agendar…</button>
           <button type="button" class="btn btn-primary btn-metallic" id="runBtn" data-metallic>Rodar benchmark</button>
         </div>
       </div>
@@ -70,6 +99,7 @@
             <div class="lib-row">
               <div class="field"><label for="promptLib">Biblioteca</label>
                 <select id="promptLib"><option value="">Prompt livre</option></select></div>
+              <button type="button" class="btn btn-text" id="managePromptsBtn">Gerenciar / Novo</button>
               <span id="promptLibInfo" class="hint"></span>
             </div>
             <div class="field">
@@ -102,12 +132,70 @@
             <div id="followUps" class="stack-sm"></div>
             <span class="hint" id="followHint">Opcional. Cada turno vai na mesma conversa, para todas as instâncias, quando o anterior termina.</span>
           </div>
+          <div class="stack-sm ws-box" id="workspaceBox">
+            <div class="section-head">
+              <span class="label">Workspace</span>
+              <div class="seg" id="wsModeSeg" role="group" aria-label="Tipo de workspace">
+                <button type="button" data-ws-mode="clean" aria-pressed="true">Pasta limpa</button>
+                <button type="button" data-ws-mode="git" aria-pressed="false">Repositório Git</button>
+              </div>
+            </div>
+            <div id="gitRepoPanel" class="stack-sm git-panel hidden">
+              <div class="row git-pick-row">
+                <div class="field" style="flex:1;min-width:180px">
+                  <label for="gitRepoSelect">Repositório</label>
+                  <select id="gitRepoSelect" aria-label="Repositório Git autorizado"></select>
+                </div>
+                <button type="button" class="btn btn-secondary" id="gitBrowseBtn">Escolher repositório…</button>
+              </div>
+              <div id="gitCustomPathRow" class="row hidden">
+                <div class="field" style="flex:1">
+                  <label for="gitCustomPath">Caminho da pasta Git</label>
+                  <input type="text" id="gitCustomPath" placeholder="/caminho/para/repositorio" autocomplete="off" spellcheck="false">
+                </div>
+                <button type="button" class="btn btn-secondary" id="gitInspectBtn">Verificar</button>
+              </div>
+              <div id="gitRepoSummary" class="git-summary t-small c3 hidden"></div>
+              <div class="grid-2 git-opts-grid">
+                <div class="field">
+                  <label for="gitRefInput">Branch ou commit base</label>
+                  <input type="text" id="gitRefInput" value="HEAD" placeholder="HEAD ou nome da branch" autocomplete="off" spellcheck="false">
+                  <div class="row git-refs-row" id="gitRefsRow"></div>
+                </div>
+                <div class="field">
+                  <label for="gitRulesStrategy">Arquivo CLAUDE.md do repo</label>
+                  <select id="gitRulesStrategy">
+                    <option value="preserve_repo">Preservar do repositório</option>
+                    <option value="append">Anexar regras do benchmark</option>
+                    <option value="replace">Substituir pelo padrão do Crucible</option>
+                  </select>
+                </div>
+              </div>
+              <label class="check hidden" id="gitDirtyWrap">
+                <input type="checkbox" id="gitIncludeDirty">
+                <span>Incluir alterações não commitadas (via snapshot temporário, sem alterar sua pasta)</span>
+              </label>
+              <div class="field form-narrow">
+                <label for="gitVerifyCmd">Comando de verificação no worktree (opcional)</label>
+                <input type="text" id="gitVerifyCmd" placeholder="Ex.: npm test ou pytest" autocomplete="off" spellcheck="false">
+              </div>
+            </div>
+          </div>
+          <div class="field form-narrow">
+            <label for="newTagsInput">Etiquetas (opcional)</label>
+            <input type="text" id="newTagsInput" autocomplete="off" placeholder="Ex.: landing, release-v5">
+            <span class="hint">Separe por vírgula para organizar e filtrar depois.</span>
+          </div>
         </div>
 
         <div class="stack np-instances">
           <div class="section-head">
             <h2>Instâncias</h2>
             <div class="row">
+              <select id="presetSelect" aria-label="Bancada salva" style="width: 220px"><option value="">Bancadas salvas…</option></select>
+              <button type="button" class="btn btn-text" id="savePresetBtn">Salvar bancada</button>
+              <button type="button" class="btn btn-text" id="managePresetsBtn">Gerenciar</button>
+              <button type="button" class="btn btn-text" id="abWizardBtn" title="Comparar Skills, Regras, Prompt ou MCP com modelo fixo">Teste A/B</button>
               <button type="button" class="btn btn-text" id="tripleBtn" title="Duplica a última instância nos modos só o modelo, com skills e livre">Variar modos</button>
               <button type="button" class="btn btn-secondary" id="addInstBtn">Adicionar instância</button>
             </div>
@@ -129,7 +217,7 @@
             <label class="label" for="timeoutMin">Tempo limite (min)</label>
             <input id="timeoutMin" type="number" min="1" max="240" value="20">
             <label class="label" for="repeats">Repetições por instância</label>
-            <input id="repeats" type="number" min="1" max="10" value="1">
+            <input id="repeats" type="number" min="1" max="20" value="1">
             <label class="label" for="schedule">Execução</label>
             <select id="schedule">
               <option value="parallel">Paralela, todas juntas</option>
@@ -137,6 +225,10 @@
             </select>
             <label class="label" for="maxParallel" id="maxParallelLabel">Simultâneas no máximo</label>
             <input id="maxParallel" type="number" min="0" max="20" value="4" title="0 = sem limite">
+            <label class="label" for="runMaxCostUsd">Teto deste benchmark ($)</label>
+            <input id="runMaxCostUsd" type="number" min="0" max="10000" step="0.01" placeholder="Global">
+            <label class="label" for="runMaxQuota5hPct">Teto de cota 5h (%)</label>
+            <input id="runMaxQuota5hPct" type="number" min="0" max="100" step="1" placeholder="Global">
             <span></span>
             <label class="check"><input type="checkbox" id="measureQuota" checked> Ler a cota do Claude ao final</label>
           </div>
@@ -162,14 +254,17 @@
         <div>
           <h1 id="suiteTitle"></h1>
           <p class="sub" id="suiteDate"></p>
+          <div class="tag-strip" id="suiteTagsBar"></div>
         </div>
         <div class="row">
           <button type="button" class="btn btn-text" id="suiteRenameBtn">Renomear</button>
           <button type="button" class="btn btn-text danger" id="suiteDeleteBtn">Excluir</button>
+          <button type="button" class="btn btn-secondary" id="suiteReportBtn">Relatório visual</button>
           <button type="button" class="btn btn-secondary" id="suiteActionBtn"></button>
         </div>
       </header>
       <section class="metrics" id="suiteTotals" aria-label="Totais"></section>
+      <div class="notice hidden" id="suiteNotice" role="status"></div>
       <section class="panel">
         <div class="panel-head"><h2>Placar por configuração</h2><span class="t-small c3" id="suiteBoardNote"></span></div>
         <div class="table-wrap"><table id="suiteBoard"></table></div>
@@ -191,6 +286,7 @@
           <button type="button" data-run-view="cards" aria-pressed="true">Cards</button>
           <button type="button" data-run-view="table" aria-pressed="false">Tabela</button>
           <button type="button" data-run-view="compare" aria-pressed="false">Comparar</button>
+          <button type="button" data-run-view="arena" aria-pressed="false" id="runArenaTabBtn" class="hidden">Arena</button>
         </div>
         <div class="run-topbar-right">
           <div class="search-pill">
@@ -216,11 +312,23 @@
         <div>
           <h1 id="runTitle"></h1>
           <p class="sub" id="runDate"></p>
+          <div class="tag-strip" id="runTagsBar"></div>
+        </div>
+        <div class="row">
+          <button type="button" class="btn btn-text" id="saveRunPresetBtn">Salvar bancada</button>
         </div>
       </header>
 
       <section class="metrics" id="runTotals" aria-label="Totais"></section>
       <div class="notice hidden" id="runNotice" role="status"></div>
+      <section class="panel hidden" id="regressionPanel">
+        <div class="panel-head"><h2>Regressões detectadas</h2><span class="t-small c3" id="regressionNote"></span></div>
+        <div id="regressionBody" class="stack-sm"></div>
+      </section>
+      <section class="panel hidden" id="abSummaryPanel">
+        <div class="panel-head"><h2>Resumo A/B vs. Controle</h2><span class="t-small c3" id="abSummaryNote"></span></div>
+        <div id="abSummaryBody" class="table-wrap"></div>
+      </section>
 
       <div id="cards" class="cards"></div>
 
@@ -229,8 +337,15 @@
         <div class="table-wrap"><table id="compare"></table></div>
       </section>
       <section class="panel hidden" id="repeatsPanel">
-        <div class="panel-head"><h2>Repetições</h2><span class="t-small c3" id="repeatsNote"></span></div>
+        <div class="panel-head">
+          <h2>Consistência em repetições</h2>
+          <div class="row" style="gap: var(--s2)">
+            <span class="t-small c3" id="repeatsNote"></span>
+            <div class="seg hidden" id="repeatsKSeg" role="group" aria-label="Valor de k"></div>
+          </div>
+        </div>
         <div class="table-wrap"><table id="repeatsTable"></table></div>
+        <div id="repeatsFlakiness" class="stack-sm hidden" style="margin-top: var(--s3)"></div>
       </section>
 
       <div id="compareTabView" class="stack hidden">
@@ -242,6 +357,7 @@
           <div class="panel-head"><h2>Prompt enviado</h2></div>
           <pre class="prompt-text prompt-open" id="runPromptText"></pre>
           <div id="runFollowUps"></div>
+          <div id="runPromptVariants" class="stack-sm"></div>
         </section>
         <section class="panel" id="runConfigPanel">
           <div class="panel-head"><h2>Configuração</h2></div>
@@ -249,10 +365,77 @@
         </section>
       </div>
 
+      <div id="arenaTabView" class="stack hidden">
+        <section class="panel">
+          <div class="arena-bar">
+            <div class="row" style="gap: var(--s2)">
+              <span class="strong-text">Arena cega em pares</span>
+              <span class="t-small c3 num" id="arenaProgressText">0 de 0 pares julgados</span>
+            </div>
+            <div class="row" style="gap: var(--s2)">
+              <div class="seg" id="arenaContentSeg" role="group" aria-label="Conteúdo da Arena">
+                <button type="button" data-arena-content="preview" aria-pressed="true">Preview</button>
+                <button type="button" data-arena-content="tests" aria-pressed="false">Testes</button>
+                <button type="button" data-arena-content="files" aria-pressed="false">Arquivos</button>
+                <button type="button" data-arena-content="prompt" aria-pressed="false">Prompt</button>
+              </div>
+              <div class="seg" id="arenaDeviceSeg" role="group" aria-label="Largura na Arena">
+                <button type="button" data-arena-device="desktop" aria-pressed="true">Desktop</button>
+                <button type="button" data-arena-device="tablet" aria-pressed="false">Tablet</button>
+                <button type="button" data-arena-device="mobile" aria-pressed="false">Mobile</button>
+              </div>
+              <button type="button" class="btn btn-secondary" id="arenaRevealBtn">Revelar placar</button>
+            </div>
+          </div>
+          <div id="arenaBattleBox" class="arena-battle">
+            <div class="arena-split" id="arenaSplit">
+              <div class="arena-pane">
+                <div class="arena-pane-head">
+                  <span class="strong-text" id="arenaLeftTitle">Esquerda</span>
+                  <span class="t-caption c3" id="arenaLeftMeta"></span>
+                </div>
+                <div class="arena-stage" id="arenaLeftStage"></div>
+              </div>
+              <div class="arena-pane">
+                <div class="arena-pane-head">
+                  <span class="strong-text" id="arenaRightTitle">Direita</span>
+                  <span class="t-caption c3" id="arenaRightMeta"></span>
+                </div>
+                <div class="arena-stage" id="arenaRightStage"></div>
+              </div>
+            </div>
+            <div class="arena-verdicts" id="arenaVerdictBar">
+              <button type="button" class="btn btn-primary" data-arena-vote="a">Esquerda vence (1)</button>
+              <button type="button" class="btn btn-secondary" data-arena-vote="tie">Empate (2)</button>
+              <button type="button" class="btn btn-primary" data-arena-vote="b">Direita vence (3)</button>
+              <button type="button" class="btn btn-secondary" data-arena-vote="both_bad">Ambos ruins (4)</button>
+              <button type="button" class="btn btn-text" id="arenaSkipBtn">Pular (S)</button>
+              <button type="button" class="btn btn-text" id="arenaUndoBtn">Desfazer (Z)</button>
+            </div>
+          </div>
+          <div id="arenaEmptyBox" class="t-small c3 hidden"></div>
+        </section>
+        <section class="panel hidden" id="arenaResultPanel">
+          <div class="panel-head">
+            <h2>Placar Elo (Bradley-Terry)</h2>
+            <div class="row">
+              <span class="t-small c3" id="arenaResultNote"></span>
+              <button type="button" class="btn btn-text hidden" id="arenaNextRoundBtn">Continuar votação</button>
+            </div>
+          </div>
+          <div class="table-wrap"><table id="arenaBoardTable"></table></div>
+          <div class="stack-sm" style="margin-top: var(--s4)">
+            <span class="strong-text t-small">Confrontos diretos (H2H)</span>
+            <div class="table-wrap"><table id="arenaH2hTable"></table></div>
+          </div>
+        </section>
+      </div>
+
       <div class="dock" id="runDock" role="toolbar" aria-label="Ações do benchmark">
         <button type="button" class="round" id="blindBtn" aria-pressed="false" aria-label="Avaliação às cegas" data-tip="Avaliação às cegas"><span class="ico-swap"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg></span></button>
         <button type="button" class="round" id="reuseBtn" aria-label="Reusar configuração" data-tip="Reusar configuração"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3"/></svg></button>
         <button type="button" class="round" id="runCsvBtn" aria-label="Baixar CSV" data-tip="Baixar CSV"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/></svg></button>
+        <button type="button" class="round" id="reportBtn" aria-label="Relatório visual" data-tip="Relatório visual"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h7l3 3v8H3z"/><path d="M5.5 9.5h5M5.5 11.5h3M10 2.5v3h3"/></svg></button>
         <button type="button" class="round" id="diffBtn" aria-label="Comparar código" data-tip="Comparar código"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3v10M10.5 3v10M3 5.5h5M8 10.5h5"/></svg></button>
         <button type="button" class="round" id="renameBtn" aria-label="Renomear" data-tip="Renomear"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z"/></svg></button>
         <button type="button" class="round" id="purgeWsBtn" aria-label="Limpar arquivos do workspace" data-tip="Limpar arquivos"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h4l1.5 1.5H14v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4.5zM6 9.5h4"/></svg></button>
@@ -267,13 +450,23 @@
         <button type="button" class="btn btn-secondary" id="csvBtn">Exportar CSV</button>
       </header>
       <div class="tools history-tools" role="search">
-        <label class="field-pill"><span class="sr-only">Buscar</span><svg class="ico c3" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg><input id="hSearch" class="pill-input" type="search" placeholder="Buscar prompt ou modelo" aria-label="Buscar"></label>
+        <label class="field-pill"><span class="sr-only">Buscar</span><svg class="ico c3" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg><input id="hSearch" class="pill-input" type="search" placeholder="Buscar prompt, modelo ou etiqueta" aria-label="Buscar"></label>
         <select id="hProvider" aria-label="Ferramenta"><option value="">Todas as ferramentas</option></select>
         <select id="hPrompt" aria-label="Prompt"><option value="">Todos os prompts</option></select>
         <select id="hCategory" aria-label="Tipo de prompt"><option value="">Todos os tipos</option></select>
         <select id="hPeriod" aria-label="Período">
           <option value="">Todo o período</option><option value="1">Hoje</option><option value="7">7 dias</option><option value="30">30 dias</option>
         </select>
+        <select id="hTag" aria-label="Etiqueta"><option value="">Todas as etiquetas</option></select>
+        <select id="hStatus" aria-label="Status">
+          <option value="">Todos os status</option>
+          <option value="done">Concluída</option>
+          <option value="error">Com falha</option>
+          <option value="interrupted">Interrompida</option>
+          <option value="running">Rodando</option>
+        </select>
+        <select id="hWinner" aria-label="Modelo vencedor"><option value="">Qualquer vencedor</option></select>
+        <label class="pill-toggle"><input type="checkbox" id="hOnlyErrors"><span>Somente com erros</span></label>
       </div>
       <section class="metrics" id="hTiles" aria-label="Totais"></section>
       <section class="panel">
@@ -286,13 +479,26 @@
       </section>
       <section class="panel">
         <div class="panel-head"><h2>Ranking</h2>
-          <select id="hRankBy" aria-label="Ordenar ranking por" style="width: 220px">
+          <select id="hRankBy" aria-label="Ordenar ranking por" style="width: 240px">
             <option value="score">Nota média</option><option value="check">Checklist médio</option><option value="tests">Testes médio</option>
+            <option value="pass1">Consistência (pass@1)</option><option value="passPow3">Confiabilidade (pass^3)</option>
+            <option value="elo">Rating Elo (Arena)</option>
             <option value="costPerTest">Menor custo por teste</option>
             <option value="cost">Menor custo médio</option><option value="time">Menor tempo médio</option>
           </select>
         </div>
         <div class="table-wrap"><table id="hRank"></table></div>
+      </section>
+      <section class="panel hidden" id="hArenaPanel">
+        <div class="panel-head">
+          <h2>Ranking Arena (Bradley-Terry)</h2>
+          <div class="row">
+            <span class="t-small c3" id="hArenaNote"></span>
+            <button type="button" class="btn btn-text" id="hArenaH2hBtn">Ver confrontos diretos</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table id="hArenaTable"></table></div>
+        <div id="hArenaH2hBox" class="table-wrap hidden" style="margin-top: var(--s3)"></div>
       </section>
       <section class="panel"><div class="panel-head"><h2>Por modelo</h2></div><div class="table-wrap"><table id="hByModel"></table></div></section>
       <section class="panel"><div class="panel-head"><h2>Cota do Claude por benchmark</h2></div><div class="table-wrap"><table id="hQuota"></table></div></section>
@@ -316,6 +522,16 @@
               <button type="button" data-theme-opt="light" aria-pressed="false">Claro</button>
               <button type="button" data-theme-opt="dark" aria-pressed="true">Escuro</button>
             </div>
+          </div>
+          <div class="stack-sm">
+            <span class="strong-text">Exibição nas bolhas de cota</span>
+            <div>
+              <div class="seg" id="prefQuotaModeSeg" role="group" aria-label="Exibição das bolhas de cota">
+                <button type="button" data-quota-mode="free" aria-pressed="true">% livre</button>
+                <button type="button" data-quota-mode="used" aria-pressed="false">% usada</button>
+              </div>
+            </div>
+            <p class="t-small c3">Escolhe se os anéis e detalhes de cota mostram quanto resta ou quanto já foi consumido.</p>
           </div>
         </div>
       </section>
@@ -361,6 +577,54 @@
             <span><span class="strong-text">Ocultar log, linha do tempo e pasta</span><br><span class="c3 t-small">Esconde os botões Ver log, Linha do tempo, Ver arquivos e Abrir pasta nos cards e evita exibir trechos do log na miniatura.</span></span>
             <input type="checkbox" role="switch" class="switch" id="prefBlindHideInspect">
           </label>
+        </div>
+      </section>
+      <section class="panel settings-panel" id="guardrailsPanel" aria-labelledby="guardrailsTitle">
+        <div class="panel-head"><h2 id="guardrailsTitle">Alertas de custo, cota e regressão</h2></div>
+        <div class="stack form-narrow">
+          <p class="t-small c3">Defina tetos para evitar gastos inesperados ou consumo excessivo da janela de cota. Valores vazios ou zero deixam o limite desligado.</p>
+          <div class="settings">
+            <label class="label" for="grMaxRunCostUsd">Teto por benchmark ($)</label>
+            <input id="grMaxRunCostUsd" type="number" min="0" max="10000" step="0.05" placeholder="Desligado">
+            <label class="label" for="grMaxSuiteCostUsd">Teto por suíte ($)</label>
+            <input id="grMaxSuiteCostUsd" type="number" min="0" max="50000" step="0.1" placeholder="Desligado">
+            <label class="label" for="grMaxClaudeQuota5hPct">Teto de cota Claude 5h (%)</label>
+            <input id="grMaxClaudeQuota5hPct" type="number" min="0" max="100" step="1" placeholder="Desligado">
+            <label class="label" for="grMaxRunQuotaDeltaPp">Consumo máx. no benchmark (pp)</label>
+            <input id="grMaxRunQuotaDeltaPp" type="number" min="0" max="100" step="1" placeholder="Desligado">
+            <label class="label" for="grWarnAtPct">Avisar antecipado (% do teto)</label>
+            <input id="grWarnAtPct" type="number" min="10" max="99" step="1" value="80">
+            <label class="label" for="grBudgetAction">Ação ao atingir teto</label>
+            <select id="grBudgetAction">
+              <option value="warn">Só avisar</option>
+              <option value="pause_queue">Pausar fila</option>
+              <option value="cancel_active">Pausar e cancelar ativas</option>
+            </select>
+          </div>
+          <label class="pref-row">
+            <span><span class="strong-text">Detectar regressões automaticamente</span><br><span class="c3 t-small">Compara cada execução concluída com a baseline fixada ou a mediana histórica do mesmo prompt e modelo.</span></span>
+            <input type="checkbox" role="switch" class="switch" id="grRegEnabled" checked>
+          </label>
+          <div class="settings" id="grRegThresholds">
+            <label class="label" for="grMinBaselineRuns">Mínimo de execuções baseline</label>
+            <input id="grMinBaselineRuns" type="number" min="1" max="10" value="2">
+            <label class="label" for="grTestDropPp">Queda máx. em testes (pp)</label>
+            <input id="grTestDropPp" type="number" min="1" max="100" value="10">
+            <label class="label" for="grCostJumpPct">Salto máx. de custo (%)</label>
+            <input id="grCostJumpPct" type="number" min="5" max="1000" value="35">
+            <label class="label" for="grTimeJumpPct">Salto máx. de tempo (%)</label>
+            <input id="grTimeJumpPct" type="number" min="5" max="1000" value="50">
+            <label class="label" for="grScoreDrop">Queda máx. na nota</label>
+            <input id="grScoreDrop" type="number" min="0.1" max="10" step="0.1" value="1.0">
+          </div>
+          <div class="row">
+            <button type="button" class="btn btn-secondary" id="grSaveBtn">Salvar limites</button>
+            <span class="t-small c3" id="grStatus" role="status"></span>
+          </div>
+          <div class="stack-sm">
+            <span class="strong-text t-small">Baselines fixadas</span>
+            <div id="grBaselinesList" class="stack-sm"></div>
+          </div>
         </div>
       </section>
       <section class="panel settings-panel" aria-labelledby="pricingTitle">
@@ -410,6 +674,26 @@
             </div>
           </div>
           <p class="t-small" id="storageResult" role="status"></p>
+          <hr class="sep">
+          <div class="stack-sm">
+            <div class="section-head">
+              <span class="strong-text">Repositórios Git autorizados</span>
+              <div class="row">
+                <button type="button" class="btn btn-secondary" id="gitAddAuthorizedBtn">Autorizar pasta…</button>
+                <button type="button" class="btn btn-secondary" id="gitPruneOrphansBtn">Limpar worktrees órfãos</button>
+              </div>
+            </div>
+            <p class="t-small c3">Pastas autorizadas ficam disponíveis também no app Android sem expor caminhos do sistema.</p>
+            <div id="gitAddInlineBox" class="storage-inline hidden">
+              <div class="row">
+                <input type="text" id="gitAddPathInput" placeholder="/caminho/para/repositorio" autocomplete="off" spellcheck="false" style="flex:1">
+                <button type="button" class="btn btn-primary" id="gitAddConfirmBtn">Adicionar</button>
+                <button type="button" class="btn btn-text" id="gitAddCancelBtn">Cancelar</button>
+              </div>
+            </div>
+            <div id="gitAuthorizedList" class="stack-sm"></div>
+            <p class="t-small c3" id="gitPruneStatus" role="status"></p>
+          </div>
         </div>
       </section>
       <section class="panel settings-panel hidden" id="updatesPanel" aria-labelledby="updatesTitle">
@@ -576,6 +860,173 @@
         </div>
       </section>
     </section>
+
+    <!-- EDITOR DE PROMPTS PRÓPRIOS -->
+    <section id="promptsView" class="view hidden" aria-label="Editor de prompts próprios">
+      <header class="page-head">
+        <div>
+          <h1>Editor de prompts e verificadores</h1>
+          <p class="c3 t-small">Crie prompts reutilizáveis com checklist oculto, arquivos de entrada e validação automática sem sair do app.</p>
+        </div>
+        <div class="row">
+          <button type="button" class="btn btn-secondary" id="cpImportBtn">Importar .md</button>
+          <input type="file" id="cpImportFile" accept=".md,.txt" class="hidden">
+          <button type="button" class="btn btn-primary" id="cpNewBtn">Novo prompt</button>
+        </div>
+      </header>
+
+      <div class="prompts-grid">
+        <aside class="panel prompts-side">
+          <div class="stack-sm">
+            <input type="search" id="cpSearch" placeholder="Filtrar prompts" aria-label="Filtrar prompts" autocomplete="off">
+            <div class="seg" id="cpFilterSeg" role="group" aria-label="Origem dos prompts">
+              <button type="button" data-cp-filter="all" aria-pressed="true">Todos</button>
+              <button type="button" data-cp-filter="custom" aria-pressed="false">Meus</button>
+              <button type="button" data-cp-filter="builtin" aria-pressed="false">Biblioteca</button>
+            </div>
+          </div>
+          <div id="cpList" class="cp-list" role="listbox" aria-label="Prompts cadastrados"></div>
+        </aside>
+
+        <div class="panel prompts-editor" id="cpEditor">
+          <div id="cpBuiltinNotice" class="cp-notice hidden">
+            <span class="t-small">Prompt da biblioteca oficial (somente leitura). Duplique para editar prompt, checklist ou verificador.</span>
+            <button type="button" class="btn btn-primary" id="cpDuplicateBuiltinBtn">Duplicar e editar</button>
+          </div>
+
+          <div class="stack">
+            <div class="cp-meta-grid">
+              <div class="field cp-span-2">
+                <label for="cpTitle">Título do prompt</label>
+                <input type="text" id="cpTitle" maxlength="100" placeholder="Ex.: API de reservas com testes Jest" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="cpCategory">Categoria</label>
+                <input type="text" id="cpCategory" maxlength="40" placeholder="Personalizado" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="cpType">Tipo de saída</label>
+                <select id="cpType">
+                  <option value="web">Página web</option>
+                  <option value="backend">Backend / API</option>
+                  <option value="data">Dados / Planilha</option>
+                  <option value="sql">SQL</option>
+                  <option value="calc">Cálculo / Algoritmo</option>
+                  <option value="image">Imagem</option>
+                  <option value="video">Vídeo</option>
+                  <option value="repo">Repositório / Projeto</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="cpDifficulty">Dificuldade</label>
+                <select id="cpDifficulty">
+                  <option value="fácil">Fácil</option>
+                  <option value="média">Média</option>
+                  <option value="difícil">Difícil</option>
+                </select>
+              </div>
+              <div class="field cp-span-2">
+                <label for="cpTags">Etiquetas (separadas por vírgula)</label>
+                <input type="text" id="cpTags" placeholder="Ex.: api, regressao, rapido" autocomplete="off">
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="cpBody">Texto do prompt</label>
+              <textarea id="cpBody" rows="7" placeholder="Descreva a tarefa exatamente como será enviada para as instâncias."></textarea>
+            </div>
+
+            <details class="cp-section" id="cpTurnsSection">
+              <summary class="cp-summary">Turnos seguintes padrão <span class="c3 t-caption" id="cpFollowUpsCount"></span></summary>
+              <div class="stack-sm">
+                <span class="hint">Opcional: mensagens enviadas automaticamente nos turnos 2..6 após cada resposta.</span>
+                <div id="cpFollowUpsList" class="stack-sm"></div>
+                <div class="row">
+                  <button type="button" class="btn btn-secondary" id="cpAddFollowUpBtn">Adicionar turno</button>
+                </div>
+              </div>
+            </details>
+
+            <div class="cp-section stack-sm">
+              <div class="section-head">
+                <div>
+                  <span class="strong-text">Checklist oculto</span>
+                  <span class="hint">Nunca é enviado ao modelo — usado na avaliação.</span>
+                </div>
+                <button type="button" class="btn btn-secondary" id="cpAddCheckBtn">Adicionar item</button>
+              </div>
+              <div id="cpChecklistList" class="stack-sm"></div>
+            </div>
+
+            <div class="cp-section stack-sm">
+              <div class="section-head">
+                <div>
+                  <span class="strong-text">Arquivos iniciais (fixtures)</span>
+                  <span class="hint" id="cpFixturesHint">Salve o prompt primeiro para anexar arquivos de entrada copiados ao workspace de cada instância.</span>
+                </div>
+                <div class="row">
+                  <button type="button" class="btn btn-secondary" id="cpFixtureAddBtn">Enviar arquivos…</button>
+                  <input type="file" id="cpFixtureFile" multiple class="hidden">
+                </div>
+              </div>
+              <div id="cpFixturesList" class="cp-fixtures-list"></div>
+            </div>
+
+            <div class="cp-section stack-sm">
+              <div class="section-head">
+                <div>
+                  <span class="strong-text">Verificador automático</span>
+                  <span class="hint">Executa ao final de cada instância com ambiente isolado (sem chaves/tokens).</span>
+                </div>
+                <div class="seg" id="cpVerifierSeg" role="group" aria-label="Tipo de verificador">
+                  <button type="button" data-vk="none" aria-pressed="true">Sem verificador</button>
+                  <button type="button" data-vk="command" aria-pressed="false">Comandos e arquivos</button>
+                  <button type="button" data-vk="script" aria-pressed="false">Script verify.js</button>
+                </div>
+              </div>
+
+              <div id="cpVerifierCommandBox" class="stack-sm hidden">
+                <div id="cpVerifierSteps" class="stack-sm"></div>
+                <div class="row">
+                  <button type="button" class="btn btn-secondary" id="cpAddCmdStepBtn">Adicionar comando</button>
+                  <button type="button" class="btn btn-secondary" id="cpAddFileStepBtn">Adicionar arquivo</button>
+                </div>
+              </div>
+
+              <div id="cpVerifierScriptBox" class="stack-sm hidden">
+                <div class="row">
+                  <button type="button" class="btn btn-text" id="cpInsertKitTplBtn">Inserir exemplo createKit()</button>
+                </div>
+                <textarea id="cpVerifierScript" class="mono cp-code" rows="10" spellcheck="false" placeholder="// Escreva o verificador usando createKit()"></textarea>
+              </div>
+
+              <div id="cpTestBox" class="cp-test-box hidden">
+                <div class="row">
+                  <button type="button" class="btn btn-secondary" id="cpTestEmptyBtn">Testar em pasta vazia</button>
+                  <button type="button" class="btn btn-secondary" id="cpTestDirBtn">Testar numa pasta…</button>
+                </div>
+                <div id="cpTestDirWrap" class="row hidden">
+                  <input type="text" id="cpTestDirPath" placeholder="Caminho absoluto da pasta para testar" autocomplete="off" spellcheck="false">
+                  <button type="button" class="btn btn-primary" id="cpTestDirGoBtn">Executar teste</button>
+                </div>
+                <div id="cpTestResult" class="cp-test-result hidden" role="status"></div>
+              </div>
+            </div>
+
+            <div class="cp-foot" id="cpEditorFoot">
+              <span class="t-small" id="cpEditorMsg" role="status"></span>
+              <div class="row">
+                <button type="button" class="btn btn-text danger hidden" id="cpDeleteBtn">Excluir</button>
+                <button type="button" class="btn btn-secondary hidden" id="cpExportBtn">Exportar .md</button>
+                <button type="button" class="btn btn-secondary hidden" id="cpDuplicateBtn">Duplicar</button>
+                <button type="button" class="btn btn-secondary" id="cpUseBtn">Usar no novo benchmark</button>
+                <button type="button" class="btn btn-primary" id="cpSaveBtn">Salvar prompt</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- PREVIEW -->
@@ -621,6 +1072,7 @@
   <div id="diffModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="diffTitle">
     <div class="modal-bar">
       <span class="title" id="diffTitle">Comparar código</span>
+      <span id="diffGitLabel" class="t-small c2 hidden"></span>
       <select id="diffA" aria-label="Instância A" style="width: 240px"></select>
       <select id="diffB" aria-label="Instância B" style="width: 240px"></select>
       <span class="spacer"></span>
@@ -735,6 +1187,144 @@
     </div>
   </div>
 
+  <!-- SALVAR BANCADA -->
+  <div id="savePresetModal" class="dialog-backdrop hidden">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="savePresetTitle">
+      <div class="panel-head"><h2 id="savePresetTitle">Salvar bancada de modelos</h2>
+        <button type="button" class="btn btn-text btn-icon" data-dialog-close aria-label="Fechar"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="stack">
+        <div class="field">
+          <label for="spName">Nome da bancada</label>
+          <input type="text" id="spName" maxlength="60" placeholder="Ex.: Stack principal" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="spDesc">Descrição (opcional)</label>
+          <input type="text" id="spDesc" maxlength="200" placeholder="Opus + Neon + Codex para APIs" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="spTags">Etiquetas padrão (opcional)</label>
+          <input type="text" id="spTags" placeholder="Ex.: release, rapido" autocomplete="off">
+        </div>
+        <label class="check"><input type="checkbox" id="spIncludeRules"> Incluir regras do workspace atuais</label>
+        <label class="check"><input type="checkbox" id="spDefault"> Usar como bancada padrão ao abrir Novo benchmark</label>
+        <p class="error" id="spError" role="alert"></p>
+        <div class="row">
+          <button type="button" class="btn btn-primary" id="spConfirmBtn">Salvar bancada</button>
+          <button type="button" class="btn btn-text" data-dialog-close>Cancelar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GERENCIAR BANCADAS -->
+  <div id="presetsModal" class="dialog-backdrop hidden">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="presetsTitle">
+      <div class="panel-head"><h2 id="presetsTitle">Bancadas salvas</h2>
+        <button type="button" class="btn btn-text btn-icon" data-dialog-close aria-label="Fechar"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="stack">
+        <p class="t-small c3">Reutilize combinações de modelos, esforços, modos e padronização em um clique ou dispare pelo celular.</p>
+        <ul id="presetsList" class="preset-list"></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- TESTE A/B EM 1 CLIQUE -->
+  <div id="abModal" class="dialog-backdrop hidden">
+    <div class="dialog dialog-lg" role="dialog" aria-modal="true" aria-labelledby="abTitle">
+      <div class="panel-head">
+        <h2 id="abTitle">Teste A/B em 1 clique</h2>
+        <button type="button" class="btn btn-text btn-icon" data-dialog-close aria-label="Fechar"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="stack">
+        <p class="t-small c3">Compare variações mantendo o mesmo modelo fixo para isolar o efeito real de skills, regras, prompt ou MCP.</p>
+        <div class="ab-model-grid">
+          <div class="field"><label for="abProvider">Ferramenta fixa</label><select id="abProvider"></select></div>
+          <div class="field"><label for="abModel">Modelo</label><input type="text" id="abModel" placeholder="Modelo" autocomplete="off"></div>
+          <div class="field"><label for="abEffort">Esforço</label><select id="abEffort"></select></div>
+          <div class="field"><label for="abRepeats">Repetições</label><input type="number" id="abRepeats" min="1" max="20" value="1" title="Sugestão: 3 repetições para medir variância"></div>
+        </div>
+        <div class="field">
+          <label>O que variar no teste A/B</label>
+          <div class="seg" id="abAxisSeg" role="group" aria-label="Eixo do teste A/B">
+            <button type="button" data-ab-axis="skills" aria-pressed="true">Skills</button>
+            <button type="button" data-ab-axis="rules" aria-pressed="false">Regras (CLAUDE.md)</button>
+            <button type="button" data-ab-axis="prompt" aria-pressed="false">Prompt (v1 vs v2)</button>
+            <button type="button" data-ab-axis="mcp" aria-pressed="false">MCP (Claude)</button>
+          </div>
+        </div>
+
+        <div id="abPaneSkills" class="stack-sm">
+          <label class="check"><input type="checkbox" id="abIncludeControl" checked> Incluir Controle (Só o modelo, sem skills)</label>
+          <div id="abSkillsPick" class="ab-pick-box"></div>
+        </div>
+
+        <div id="abPaneRules" class="stack-sm hidden">
+          <span class="hint">Variante A (Controle) usa as regras atuais do workspace. Edite ou adicione variantes abaixo:</span>
+          <div id="abRulesList" class="stack-sm"></div>
+          <div><button type="button" class="btn btn-secondary" id="abAddRuleVarBtn">Adicionar variante de regras</button></div>
+        </div>
+
+        <div id="abPanePrompt" class="stack-sm hidden">
+          <span class="hint">Variante A (Controle) usa o prompt atual do formulário. Compare versões v2 / v3 mantendo os mesmos turnos seguintes:</span>
+          <div id="abPromptList" class="stack-sm"></div>
+          <div><button type="button" class="btn btn-secondary" id="abAddPromptVarBtn">Adicionar variante de prompt</button></div>
+        </div>
+
+        <div id="abPaneMcp" class="stack-sm hidden">
+          <span class="hint">Variante A (Controle) roda sem servidores MCP externos (--strict-mcp-config). Cole o objeto mcpServers da Variante B:</span>
+          <p class="text-warning t-small hidden" id="abMcpWarn"></p>
+          <div id="abMcpList" class="stack-sm"></div>
+          <div><button type="button" class="btn btn-secondary" id="abAddMcpVarBtn">Adicionar variante MCP</button></div>
+        </div>
+
+        <p class="error" id="abError" role="alert"></p>
+        <div class="row">
+          <button type="button" class="btn btn-primary" id="abApplyBtn">Aplicar bancada A/B</button>
+          <button type="button" class="btn btn-secondary" id="abRunNowBtn">Rodar A/B agora</button>
+          <button type="button" class="btn btn-text" data-dialog-close>Cancelar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RELATÓRIO VISUAL E EXPORTAÇÃO -->
+  <div id="reportModal" class="dialog-backdrop hidden">
+    <div class="dialog dialog-lg" role="dialog" aria-modal="true" aria-labelledby="reportModalTitle">
+      <div class="panel-head">
+        <h2 id="reportModalTitle">Exportar relatório visual</h2>
+        <button type="button" class="btn btn-text btn-icon" data-dialog-close aria-label="Fechar"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="stack">
+        <div class="report-controls">
+          <div class="seg" id="reportAspectSeg" role="group" aria-label="Formato do card">
+            <button type="button" data-rp-aspect="landscape" aria-pressed="true">16:9</button>
+            <button type="button" data-rp-aspect="portrait" aria-pressed="false">4:5</button>
+            <button type="button" data-rp-aspect="compact" aria-pressed="false">Compacto</button>
+          </div>
+          <div class="seg" id="reportThemeSeg" role="group" aria-label="Tema do card">
+            <button type="button" data-rp-theme="dark" aria-pressed="true">Escuro</button>
+            <button type="button" data-rp-theme="light" aria-pressed="false">Claro</button>
+          </div>
+          <div class="seg" id="reportBlindSeg" role="group" aria-label="Identidade">
+            <button type="button" data-rp-blind="0" aria-pressed="true">Identificado</button>
+            <button type="button" data-rp-blind="1" aria-pressed="false">Às cegas</button>
+          </div>
+        </div>
+        <div id="reportSvgPreview" class="report-preview" aria-label="Prévia do card visual"></div>
+        <p class="error" id="reportError" role="alert"></p>
+        <div class="row report-actions">
+          <button type="button" class="btn btn-primary" id="reportDownloadPngBtn">Baixar PNG (2×)</button>
+          <button type="button" class="btn btn-secondary" id="reportCopyPngBtn">Copiar imagem</button>
+          <button type="button" class="btn btn-secondary" id="reportCopyMdBtn">Copiar Markdown</button>
+          <button type="button" class="btn btn-secondary" id="reportDownloadMdBtn">Baixar .md</button>
+          <button type="button" class="btn btn-secondary" id="reportExportPdfBtn">Exportar PDF</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <template id="instRowTpl">
     <div class="inst-row">
       <button type="button" class="drag-handle" aria-label="Reordenar instância. Arraste ou use as setas para cima e para baixo" title="Arraste para reordenar"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4h6M5 8h6M5 12h6"/></svg></button>
@@ -748,6 +1338,11 @@
       </select>
       <span class="iso"></span>
       <button type="button" class="btn btn-text btn-icon f-remove" aria-label="Remover instância"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      <div class="variant-bar hidden">
+        <span class="c3 t-caption">Variante:</span>
+        <input type="text" class="f-variant" maxlength="60" placeholder="Ex.: Controle" aria-label="Rótulo da variante">
+        <span class="variant-chips"></span>
+      </div>
       <div class="inst-opts"></div>
       <div class="plugins-pick hidden"></div>
       <div class="skills-pick hidden"></div>
@@ -845,10 +1440,112 @@
     </div>
   </section>
 
+  <!-- AGENDAR EXECUÇÃO -->
+  <div id="scheduleModal" class="dialog-backdrop hidden">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="schedTitle" style="max-width: 580px">
+      <div class="panel-head">
+        <h2 id="schedTitle">Agendar execução</h2>
+        <button type="button" class="btn btn-text btn-icon" data-dialog-close aria-label="Fechar"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="stack">
+        <div class="field">
+          <label for="schedTitleInput">Nome na fila (opcional)</label>
+          <input type="text" id="schedTitleInput" maxlength="140" placeholder="Ex.: Suíte noturna release">
+        </div>
+        <div class="field">
+          <span class="label">Quando iniciar</span>
+          <div class="seg" id="schedModeSeg" role="group" aria-label="Modo de agendamento">
+            <button type="button" data-sched-mode="on_quota_reset" aria-pressed="true">No reset da cota 5h</button>
+            <button type="button" data-sched-mode="at_time" aria-pressed="false">Horário / Madrugada</button>
+            <button type="button" data-sched-mode="window" aria-pressed="false">Janela noturna</button>
+          </div>
+        </div>
+        <div id="schedPaneQuota" class="stack-sm">
+          <p class="t-small c2" id="schedQuotaNextHint">Detectando janela atual de cota…</p>
+        </div>
+        <div id="schedPaneTime" class="stack-sm hidden">
+          <div class="row sched-quick-row">
+            <button type="button" class="btn btn-secondary t-small" data-sched-quick="today23">Hoje 23:00</button>
+            <button type="button" class="btn btn-secondary t-small" data-sched-quick="dawn02">Madrugada 02:00</button>
+            <button type="button" class="btn btn-secondary t-small" data-sched-quick="plus1h">+1 hora</button>
+          </div>
+          <div class="sched-time-grid">
+            <div class="field">
+              <label for="schedDaySel">Dia</label>
+              <select id="schedDaySel"></select>
+            </div>
+            <div class="field">
+              <label for="schedHourSel">Hora</label>
+              <select id="schedHourSel"></select>
+            </div>
+            <div class="field">
+              <label for="schedMinSel">Minuto</label>
+              <select id="schedMinSel"></select>
+            </div>
+          </div>
+        </div>
+        <div id="schedPaneWindow" class="stack-sm hidden">
+          <div class="grid-2">
+            <div class="field">
+              <label for="schedWinStartSel">Início da janela</label>
+              <select id="schedWinStartSel"></select>
+            </div>
+            <div class="field">
+              <label for="schedWinEndSel">Fim da janela</label>
+              <select id="schedWinEndSel"></select>
+            </div>
+          </div>
+          <p class="t-caption c3">Fora dessa faixa horária, os prompts seguintes da suíte ficam pausados automaticamente e retomam quando a janela reabrir.</p>
+        </div>
+        <div class="stack-sm">
+          <label class="check">
+            <input type="checkbox" id="schedQuotaPauseCheck" checked>
+            <span>Pausar automaticamente se cota atingir o limite e retomar após reset de 5h</span>
+          </label>
+          <div class="row" style="align-items:center;gap:var(--s2)">
+            <label for="schedQuotaPausePct" class="t-small c3">Limiar de cota usada (%)</label>
+            <input type="number" id="schedQuotaPausePct" min="10" max="100" step="5" value="85" style="width:90px">
+          </div>
+        </div>
+        <div class="field">
+          <label for="schedMissedSel">Se o computador estiver desligado no horário</label>
+          <select id="schedMissedSel">
+            <option value="pause">Pausar e aguardar confirmação</option>
+            <option value="run_now">Rodar ao ligar</option>
+            <option value="skip">Ignorar</option>
+          </select>
+        </div>
+        <p class="t-small c3" id="schedImpactHint"></p>
+        <p class="error" id="schedError" role="alert"></p>
+        <div class="dialog-foot">
+          <button type="button" class="btn btn-text" data-dialog-close>Cancelar</button>
+          <button type="button" class="btn btn-primary" id="schedConfirmBtn">Agendar na fila</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FILA AGENDADA -->
+  <div id="schedulesModal" class="dialog-backdrop hidden">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="schedulesListTitle" style="max-width: 680px">
+      <div class="panel-head">
+        <h2 id="schedulesListTitle">Fila agendada</h2>
+        <button type="button" class="btn btn-text btn-icon" data-dialog-close aria-label="Fechar"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="stack">
+        <div id="schedulesList" class="stack-sm"></div>
+        <div class="dialog-foot">
+          <button type="button" class="btn btn-secondary" data-dialog-close>Fechar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toaster" class="toaster" aria-live="polite" aria-atomic="false"></div>
 
   <script src="/chrome-arcs.js"></script>
   <script src="/glyph-background.js"></script>
+  <script src="/stats.js"></script>
   <script src="/app.js"></script>
   <script src="/metallic-button.js"></script>
 </body>

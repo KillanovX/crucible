@@ -56,7 +56,9 @@ import com.killanovx.crucible.data.CrucibleRepository
 import com.killanovx.crucible.data.model.ConnectionMode
 import com.killanovx.crucible.data.updater.UpdateState
 import com.killanovx.crucible.ui.components.LiquidMetalShell
+import com.killanovx.crucible.ui.screens.CompareSwipeScreen
 import com.killanovx.crucible.ui.screens.ConnectionScreen
+import com.killanovx.crucible.ui.screens.DiffScreen
 import com.killanovx.crucible.ui.screens.FilesScreen
 import com.killanovx.crucible.ui.screens.HistoryScreen
 import com.killanovx.crucible.ui.screens.LiveLogScreen
@@ -419,12 +421,58 @@ fun CrucibleRoot(
                     onOpenPreview = { rId, iId, path, t ->
                         nav.navigate("preview/${encArg(rId)}/${encArg(iId)}/${encArg(path)}/${encArg(t)}")
                     },
+                    onOpenCompare = { rId, mode, blind ->
+                        nav.navigate("compare/${encArg(rId)}?mode=$mode&blind=$blind")
+                    },
+                    onOpenDiff = { rId, blind ->
+                        nav.navigate("diff/${encArg(rId)}?blind=$blind")
+                    },
                     onReuseConfig = {
                         nav.navigate("new") {
                             popUpTo("runs") { saveState = true }
                             launchSingleTop = true
                         }
                     },
+                )
+            }
+
+            composable(
+                route = "compare/{runId}?mode={mode}&blind={blind}",
+                arguments = listOf(
+                    navArgument("runId") { type = NavType.StringType },
+                    navArgument("mode") { type = NavType.StringType; defaultValue = "swipe" },
+                    navArgument("blind") { type = NavType.BoolType; defaultValue = false },
+                ),
+            ) { entry ->
+                val runId = decArg(entry.arguments?.getString("runId"))
+                val mode = entry.arguments?.getString("mode") ?: "swipe"
+                val blind = entry.arguments?.getBoolean("blind") ?: false
+                CompareSwipeScreen(
+                    repo = repo,
+                    runId = runId,
+                    initialMode = mode,
+                    initialBlind = blind,
+                    onOpenPreview = { rId, iId, path, t ->
+                        nav.navigate("preview/${encArg(rId)}/${encArg(iId)}/${encArg(path)}/${encArg(t)}")
+                    },
+                    onBack = { nav.popBackStack() },
+                )
+            }
+
+            composable(
+                route = "diff/{runId}?blind={blind}",
+                arguments = listOf(
+                    navArgument("runId") { type = NavType.StringType },
+                    navArgument("blind") { type = NavType.BoolType; defaultValue = false },
+                ),
+            ) { entry ->
+                val runId = decArg(entry.arguments?.getString("runId"))
+                val blind = entry.arguments?.getBoolean("blind") ?: false
+                DiffScreen(
+                    repo = repo,
+                    runId = runId,
+                    initialBlind = blind,
+                    onBack = { nav.popBackStack() },
                 )
             }
 

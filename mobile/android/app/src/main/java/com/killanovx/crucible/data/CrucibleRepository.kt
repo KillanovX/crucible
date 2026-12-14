@@ -1,28 +1,44 @@
 package com.killanovx.crucible.data
 
 import android.content.Context
+import com.killanovx.crucible.data.model.ArenaGlobalResponse
+import com.killanovx.crucible.data.model.ArenaStateResponse
+import com.killanovx.crucible.data.model.ArenaVoteRequest
 import com.killanovx.crucible.data.model.CloudStatus
 import com.killanovx.crucible.data.model.ConfigResponse
 import com.killanovx.crucible.data.model.ConnectionMode
 import com.killanovx.crucible.data.model.ConnectionState
+import com.killanovx.crucible.data.model.CreatePresetRequest
 import com.killanovx.crucible.data.model.CreateRunRequest
+import com.killanovx.crucible.data.model.CreateScheduleRequest
 import com.killanovx.crucible.data.model.CreateSuiteRequest
+import com.killanovx.crucible.data.model.DiffFileResponse
+import com.killanovx.crucible.data.model.DiffManifestResponse
 import com.killanovx.crucible.data.model.EstimateResponse
 import com.killanovx.crucible.data.model.FileEntry
 import com.killanovx.crucible.data.model.FolderInfo
+import com.killanovx.crucible.data.model.GitDiffResponse
+import com.killanovx.crucible.data.model.GitRepoInfo
+import com.killanovx.crucible.data.model.GuardrailAlert
 import com.killanovx.crucible.data.model.HistoryRow
 import com.killanovx.crucible.data.model.HostProfile
+import com.killanovx.crucible.data.model.PresetInfo
 import com.killanovx.crucible.data.model.PricingSyncResponse
 import com.killanovx.crucible.data.model.PromptItem
+import com.killanovx.crucible.data.model.QuickRunPresetRequest
+import com.killanovx.crucible.data.model.QuickRunPresetResponse
 import com.killanovx.crucible.data.model.RateRequest
 import com.killanovx.crucible.data.model.RealtimeEvent
 import com.killanovx.crucible.data.model.RunDetail
 import com.killanovx.crucible.data.model.RunSummary
+import com.killanovx.crucible.data.model.ScheduledJob
 import com.killanovx.crucible.data.model.ShareInfo
 import com.killanovx.crucible.data.model.ShareRequest
+import com.killanovx.crucible.data.model.ShareVotesResponse
 import com.killanovx.crucible.data.model.StorageStats
 import com.killanovx.crucible.data.model.SuiteDetail
 import com.killanovx.crucible.data.model.SuiteSummary
+import com.killanovx.crucible.data.model.TagInfo
 import com.killanovx.crucible.data.model.ThemePreference
 import com.killanovx.crucible.data.model.TimelineResponse
 import com.killanovx.crucible.data.model.TransportPreference
@@ -40,6 +56,8 @@ import com.killanovx.crucible.service.NotificationHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -113,6 +131,9 @@ class CrucibleRepository(context: Context) {
     private val _folders = MutableStateFlow<List<FolderInfo>>(emptyList())
     val folders: StateFlow<List<FolderInfo>> = _folders.asStateFlow()
 
+    private val _tags = MutableStateFlow<List<TagInfo>>(emptyList())
+    val tags: StateFlow<List<TagInfo>> = _tags.asStateFlow()
+
     private val _history = MutableStateFlow<List<HistoryRow>>(emptyList())
     val history: StateFlow<List<HistoryRow>> = _history.asStateFlow()
 
@@ -121,6 +142,21 @@ class CrucibleRepository(context: Context) {
 
     private val _suiteDetails = MutableStateFlow<Map<String, SuiteDetail>>(emptyMap())
     val suiteDetails: StateFlow<Map<String, SuiteDetail>> = _suiteDetails.asStateFlow()
+
+    private val _arenaStates = MutableStateFlow<Map<String, ArenaStateResponse>>(emptyMap())
+    val arenaStates: StateFlow<Map<String, ArenaStateResponse>> = _arenaStates.asStateFlow()
+
+    private val _arenaLeaderboard = MutableStateFlow<ArenaGlobalResponse?>(null)
+    val arenaLeaderboard: StateFlow<ArenaGlobalResponse?> = _arenaLeaderboard.asStateFlow()
+
+    private val _gitRepos = MutableStateFlow<List<GitRepoInfo>>(emptyList())
+    val gitRepos: StateFlow<List<GitRepoInfo>> = _gitRepos.asStateFlow()
+
+    private val _schedules = MutableStateFlow<List<ScheduledJob>>(emptyList())
+    val schedules: StateFlow<List<ScheduledJob>> = _schedules.asStateFlow()
+
+    private val _presets = MutableStateFlow<List<PresetInfo>>(emptyList())
+    val presets: StateFlow<List<PresetInfo>> = _presets.asStateFlow()
 
     // Últimas linhas de log ao vivo por "${runId}/${instId}"
     private val _liveLogs = MutableStateFlow<Map<String, List<String>>>(emptyMap())
@@ -200,6 +236,13 @@ class CrucibleRepository(context: Context) {
                 scope.launch { runCatching { _folders.value = api.getFolders().folders } }
             }
 
+            "tags" -> {
+                scope.launch {
+                    runCatching { _tags.value = api.getTags().tags }
+                    runCatching { refreshRunsAndSuites() }
+                }
+            }
+
             "quota" -> {
                 scope.launch { runCatching { _quota.value = api.getQuota() } }
             }
@@ -247,6 +290,49 @@ class CrucibleRepository(context: Context) {
                     runCatching { refreshRunsAndSuites() }
                     if (_suiteDetails.value.containsKey(suiteId)) runCatching { loadSuiteDetail(suiteId) }
                 }
+            }
+
+            "guardrail_alert" -> {
+                val alert = evt.alert ?: return
+                if (_notifyOnFinish.value || alert.severity == "danger") {
+                    NotificationHelper.notifyGuardrailAlert(appContext, alert)
+                }
+                scope.launch {
+                    runCatching { refreshRunsAndSuites() }
+                    alert.runId?.let { id ->
+                        if (_runDetails.value.containsKey(id)) runCatching { loadRunDetail(id) }
+                    }
+                    alert.suiteId?.let { sid ->
+                        if (_suiteDetails.value.containsKey(sid)) runCatching { loadSuiteDetail(sid) }
+                    }
+                }
+            }
+
+            "arena" -> {
+                val runId = evt.runId
+                scope.launch {
+                    if (runId != null && _arenaStates.value.containsKey(runId)) {
+                        runCatching { loadRunArena(runId) }
+                    }
+                    runCatching { loadArenaLeaderboard() }
+                }
+            }
+
+            "schedules", "schedule_started", "schedule_waiting", "schedule_paused", "schedule_done", "schedule_failed", "schedule_resumed" -> {
+                if (evt.jobs != null) {
+                    _schedules.value = evt.jobs
+                } else {
+                    scope.launch { runCatching { _schedules.value = api.listSchedules().jobs } }
+                }
+                scope.launch { runCatching { refreshRunsAndSuites() } }
+            }
+
+            "git_repos" -> {
+                scope.launch { runCatching { _gitRepos.value = api.listGitRepos().repos } }
+            }
+
+            "presets" -> {
+                scope.launch { runCatching { _presets.value = api.listPresets().presets } }
             }
 
             "active_changed" -> {
@@ -360,9 +446,13 @@ class CrucibleRepository(context: Context) {
         _runs.value = emptyList()
         _suites.value = emptyList()
         _folders.value = emptyList()
+        _tags.value = emptyList()
         _history.value = emptyList()
         _runDetails.value = emptyMap()
         _suiteDetails.value = emptyMap()
+        _gitRepos.value = emptyList()
+        _schedules.value = emptyList()
+        _presets.value = emptyList()
         _liveLogs.value = emptyMap()
     }
 
@@ -372,18 +462,33 @@ class CrucibleRepository(context: Context) {
         if (!connectionState.value.isConnected) return
         _isRefreshing.value = true
         try {
-            runCatching { api.getConfig() }.onSuccess { cfg ->
-                _config.value = cfg
-                _quota.value = cfg.quota
-                if (cfg.settings.containsKey("mm.prefs")) {
-                    val synced = UiPrefs.fromSettingsMap(cfg.settings)
-                    _uiPrefs.value = synced
-                    hostStore.setUiPrefs(synced)
+            coroutineScope {
+                val cfgDef = async { runCatching { api.getConfig() }.getOrNull() }
+                val promptsDef = async { runCatching { api.getPrompts() }.getOrNull() }
+                val runsDef = async { runCatching { refreshRunsAndSuites() } }
+                val foldersDef = async { runCatching { api.getFolders() }.getOrNull() }
+                val tagsDef = async { runCatching { api.getTags() }.getOrNull() }
+                val gitDef = async { runCatching { api.listGitRepos() }.getOrNull() }
+                val schedDef = async { runCatching { api.listSchedules() }.getOrNull() }
+                val presetsDef = async { runCatching { api.listPresets() }.getOrNull() }
+
+                cfgDef.await()?.let { cfg ->
+                    _config.value = cfg
+                    _quota.value = cfg.quota
+                    if (cfg.settings.containsKey("mm.prefs")) {
+                        val synced = UiPrefs.fromSettingsMap(cfg.settings)
+                        _uiPrefs.value = synced
+                        hostStore.setUiPrefs(synced)
+                    }
                 }
+                promptsDef.await()?.let { _prompts.value = it }
+                runsDef.await()
+                foldersDef.await()?.let { _folders.value = it.folders }
+                tagsDef.await()?.let { _tags.value = it.tags }
+                gitDef.await()?.let { _gitRepos.value = it.repos }
+                schedDef.await()?.let { _schedules.value = it.jobs }
+                presetsDef.await()?.let { _presets.value = it.presets }
             }
-            runCatching { api.getPrompts() }.onSuccess { _prompts.value = it }
-            refreshRunsAndSuites()
-            runCatching { api.getFolders() }.onSuccess { _folders.value = it.folders }
         } finally {
             _isRefreshing.value = false
         }
@@ -493,9 +598,43 @@ class CrucibleRepository(context: Context) {
         runCatching { loadRunDetail(runId); refreshRunsAndSuites() }
     }
 
-    suspend fun resumeRun(runId: String) {
-        api.resumeRun(runId)
+    suspend fun resumeRun(runId: String, ignoreBudget: Boolean = false) {
+        api.resumeRun(runId, ignoreBudget)
         runCatching { loadRunDetail(runId); refreshRunsAndSuites() }
+    }
+
+    suspend fun ackAlert(runId: String, alertId: String) {
+        api.ackAlert(alertId)
+        runCatching { loadRunDetail(runId); refreshRunsAndSuites() }
+    }
+
+    suspend fun loadRunArena(runId: String): ArenaStateResponse {
+        val res = api.getRunArena(runId)
+        _arenaStates.update { it + (runId to res) }
+        return res
+    }
+
+    suspend fun submitArenaVote(runId: String, req: ArenaVoteRequest): ArenaStateResponse {
+        val res = api.submitArenaVote(runId, req)
+        _arenaStates.update { it + (runId to res) }
+        return res
+    }
+
+    suspend fun deleteArenaVote(runId: String, voteId: String): ArenaStateResponse {
+        val res = api.deleteArenaVote(runId, voteId)
+        _arenaStates.update { it + (runId to res) }
+        return res
+    }
+
+    suspend fun loadArenaLeaderboard(
+        provider: String = "",
+        category: String = "",
+        period: String = "",
+        tag: String = "",
+    ): ArenaGlobalResponse {
+        val res = api.getArenaLeaderboard(provider, category, period, tag)
+        _arenaLeaderboard.value = res
+        return res
     }
 
     suspend fun purgeRunWorkspace(runId: String) {
@@ -506,6 +645,7 @@ class CrucibleRepository(context: Context) {
     suspend fun deleteRun(runId: String) {
         api.deleteRun(runId)
         _runDetails.update { it - runId }
+        _arenaStates.update { it - runId }
         runCatching { refreshRunsAndSuites() }
     }
 
@@ -520,8 +660,8 @@ class CrucibleRepository(context: Context) {
         runCatching { loadSuiteDetail(suiteId); refreshRunsAndSuites() }
     }
 
-    suspend fun resumeSuite(suiteId: String) {
-        api.resumeSuite(suiteId)
+    suspend fun resumeSuite(suiteId: String, ignoreBudget: Boolean = false) {
+        api.resumeSuite(suiteId, ignoreBudget)
         runCatching { loadSuiteDetail(suiteId); refreshRunsAndSuites() }
     }
 
@@ -534,5 +674,105 @@ class CrucibleRepository(context: Context) {
     suspend fun recheckProviders() {
         api.recheckProviders()
         refreshAll()
+    }
+
+    suspend fun setRunTags(runId: String, tags: List<String>) {
+        api.setRunTags(runId, tags)
+        runCatching { _tags.value = api.getTags().tags }
+        runCatching { loadRunDetail(runId); refreshRunsAndSuites() }
+    }
+
+    suspend fun setSuiteTags(suiteId: String, tags: List<String>) {
+        api.setSuiteTags(suiteId, tags)
+        runCatching { _tags.value = api.getTags().tags }
+        runCatching { loadSuiteDetail(suiteId); refreshRunsAndSuites() }
+    }
+
+    suspend fun createSchedule(req: CreateScheduleRequest): ScheduledJob {
+        val job = api.createSchedule(req)
+        runCatching { _schedules.value = api.listSchedules().jobs }
+        return job
+    }
+
+    suspend fun pauseSchedule(id: String) {
+        api.pauseSchedule(id)
+        runCatching { _schedules.value = api.listSchedules().jobs }
+    }
+
+    suspend fun resumeSchedule(id: String) {
+        api.resumeSchedule(id)
+        runCatching { _schedules.value = api.listSchedules().jobs }
+    }
+
+    suspend fun runScheduleNow(id: String) {
+        api.runScheduleNow(id)
+        runCatching { _schedules.value = api.listSchedules().jobs; refreshRunsAndSuites() }
+    }
+
+    suspend fun cancelSchedule(id: String) {
+        api.cancelSchedule(id)
+        runCatching { _schedules.value = api.listSchedules().jobs; refreshRunsAndSuites() }
+    }
+
+    suspend fun deleteSchedule(id: String) {
+        api.deleteSchedule(id)
+        runCatching { _schedules.value = api.listSchedules().jobs }
+    }
+
+    // ---------------- ONDA 5: PRESETS, DIFF, RELATÓRIO E SHARES ----------------
+
+    suspend fun refreshPresets(): List<PresetInfo> {
+        val list = api.listPresets().presets
+        _presets.value = list
+        return list
+    }
+
+    suspend fun createPreset(req: CreatePresetRequest): PresetInfo {
+        val preset = api.createPreset(req)
+        runCatching { refreshPresets() }
+        return preset
+    }
+
+    suspend fun deletePreset(presetId: String) {
+        api.deletePreset(presetId)
+        runCatching { refreshPresets() }
+    }
+
+    suspend fun quickRunPreset(presetId: String, req: QuickRunPresetRequest): QuickRunPresetResponse {
+        val res = api.quickRunPreset(presetId, req)
+        res.run?.let { r -> _runDetails.update { it + (r.id to r) } }
+        res.suite?.let { s -> _suiteDetails.update { it + (s.id to s) } }
+        runCatching { refreshRunsAndSuites() }
+        runCatching { refreshPresets() }
+        return res
+    }
+
+    suspend fun getRunDiffManifest(
+        runId: String,
+        a: String,
+        b: String,
+        onlyChanged: Boolean = false,
+    ): DiffManifestResponse = api.getRunDiffManifest(runId, a, b, onlyChanged)
+
+    suspend fun getRunDiffFile(
+        runId: String,
+        a: String,
+        b: String,
+        file: String,
+    ): DiffFileResponse = api.getRunDiffFile(runId, a, b, file)
+
+    suspend fun getGitDiff(runId: String, instId: String): GitDiffResponse =
+        api.getGitDiff(runId, instId)
+
+    suspend fun fetchReportMarkdown(runId: String, blind: Boolean): String =
+        api.getReportMarkdown(runId, blind)
+
+    suspend fun getShareVotes(runId: String, shareId: String): ShareVotesResponse =
+        api.getShareVotes(runId, shareId)
+
+    suspend fun revokeShare(runId: String, shareId: String): ShareInfo {
+        val updated = api.revokeShare(runId, shareId)
+        runCatching { loadRunDetail(runId) }
+        return updated
     }
 }

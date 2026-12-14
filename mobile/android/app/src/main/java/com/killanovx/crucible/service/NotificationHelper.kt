@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.killanovx.crucible.MainActivity
 import com.killanovx.crucible.R
+import com.killanovx.crucible.data.model.GuardrailAlert
 
 object NotificationHelper {
     const val CHANNEL_EVENTS = "crucible_events"
@@ -119,6 +120,36 @@ object NotificationHelper {
             .build()
         try {
             NotificationManagerCompat.from(context).notify(suiteId.hashCode(), n)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun notifyGuardrailAlert(context: Context, alert: GuardrailAlert) {
+        if (!canPostNotifications(context)) return
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            alert.runId?.let { putExtra(EXTRA_NAV_RUN_ID, it) }
+        }
+        val reqCode = alert.id.ifBlank { alert.runId ?: "guardrail" }.hashCode()
+        val pi = PendingIntent.getActivity(
+            context,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = if (alert.kind == "regression") "Regressão detectada" else "Alerta de orçamento e cota"
+        val body = alert.message.ifBlank { "Um limite configurado foi atingido." }
+        val n = NotificationCompat.Builder(context, CHANNEL_EVENTS)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(pi)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(reqCode, n)
         } catch (_: SecurityException) {
         }
     }

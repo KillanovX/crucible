@@ -14,10 +14,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -33,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.killanovx.crucible.data.CrucibleRepository
+import com.killanovx.crucible.data.model.PresetInfo
+import com.killanovx.crucible.data.model.QuickRunPresetRequest
 import com.killanovx.crucible.data.model.QuotaParser
 import com.killanovx.crucible.data.model.RunSummary
 import com.killanovx.crucible.data.model.SuiteSummary
@@ -42,7 +49,9 @@ import com.killanovx.crucible.ui.components.DnaSearchPill
 import com.killanovx.crucible.ui.components.DnaSecondaryButton
 import com.killanovx.crucible.ui.components.DnaSegmentedControl
 import com.killanovx.crucible.ui.components.DnaStatusText
+import com.killanovx.crucible.ui.components.DnaTextField
 import com.killanovx.crucible.ui.components.MetallicPillButton
+import com.killanovx.crucible.ui.components.ProviderIcon
 import com.killanovx.crucible.ui.components.QuotaRingsSection
 import com.killanovx.crucible.ui.components.RunningPixelGrid
 import com.killanovx.crucible.ui.theme.CrucibleDimens
@@ -51,6 +60,7 @@ import com.killanovx.crucible.ui.theme.LocalCrucibleColors
 import com.killanovx.crucible.util.Formatters
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RunsScreen(
     repo: CrucibleRepository,
@@ -63,13 +73,21 @@ fun RunsScreen(
     val runs by repo.runs.collectAsState()
     val suites by repo.suites.collectAsState()
     val folders by repo.folders.collectAsState()
+    val tags by repo.tags.collectAsState()
     val quota by repo.quota.collectAsState()
     val config by repo.config.collectAsState()
+    val uiPrefs by repo.uiPrefs.collectAsState()
+    val schedules by repo.schedules.collectAsState()
+    val presets by repo.presets.collectAsState()
+    val prompts by repo.prompts.collectAsState()
     val refreshing by repo.isRefreshing.collectAsState()
 
     var tab by remember { mutableStateOf("runs") } // runs | suites
     var query by remember { mutableStateOf("") }
     var selectedFolderId by remember { mutableStateOf<String?>(null) }
+    var selectedTag by remember { mutableStateOf<String?>(null) }
+    var onlyErrors by remember { mutableStateOf(false) }
+    var quickPreset by remember { mutableStateOf<PresetInfo?>(null) }
 
     val quotaCards = remember(quota, config) {
         QuotaParser.parseProviderCards(
@@ -86,24 +104,34 @@ fun RunsScreen(
         f.items.filter { it.type == targetType }.map { it.id }.toSet()
     }
 
-    val filteredRuns = remember(runs, query, folderItemIds) {
+    val filteredRuns = remember(runs, query, folderItemIds, selectedTag, onlyErrors) {
         val q = query.trim().lowercase()
         runs.filter { r ->
             (folderItemIds == null || r.id in folderItemIds) &&
-                (q.isEmpty() || r.displayName().lowercase().contains(q) || r.prompt.lowercase().contains(q))
+                (selectedTag == null || r.tags.any { it.equals(selectedTag, ignoreCase = true) }) &&
+                (!onlyErrors || r.hasAnyError) &&
+                (q.isEmpty() || r.displayName().lowercase().contains(q) || r.prompt.lowercase().contains(q) ||
+                    r.tags.any { it.lowercase().contains(q) } ||
+                    (r.winner?.modelLabel?.lowercase()?.contains(q) == true))
         }
     }
 
-    val filteredSuites = remember(suites, query, folderItemIds) {
+    val filteredSuites = remember(suites, query, folderItemIds, selectedTag, onlyErrors) {
         val q = query.trim().lowercase()
         suites.filter { s ->
             (folderItemIds == null || s.id in folderItemIds) &&
-                (q.isEmpty() || s.name.lowercase().contains(q))
+                (selectedTag == null || s.tags.any { it.equals(selectedTag, ignoreCase = true) }) &&
+                (!onlyErrors || s.hasErrors) &&
+                (q.isEmpty() || s.name.lowercase().contains(q) || s.tags.any { it.lowercase().contains(q) })
         }
     }
 
     val activeRuns = remember(runs) { runs.filter { it.isRunning } }
+    val pendingSchedules = remember(schedules) {
+        schedules.filter { it.status in setOf("pending", "waiting_quota", "waiting_window", "running", "paused") }
+    }
 
+    Box(modifier = Modifier.fillMaxSize().background(c.bg)) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -122,10 +150,10 @@ fun RunsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Benchmarks", style = CrucibleType.h1, color = c.text)
                     val totalRunning = activeRuns.size
-                    val subtitle = if (totalRunning > 0) {
-                        "$totalRunning em andamento · ${runs.size} no total"
-                    } else {
-                        "${runs.size} benchmarks · ${suites.size} suítes"
+                    val subtitle = when {
+                        totalRunning > 0 -> "$totalRunning em andamento · ${runs.size} no total"
+                        pendingSchedules.isNotEmpty() -> "${pendingSchedules.size} na fila agendada"
+                        else -> "${runs.size} benchmarks · ${suites.size} suítes"
                     }
                     Text(subtitle, style = CrucibleType.small, color = c.textMuted)
                 }
@@ -140,7 +168,107 @@ fun RunsScreen(
         // Anéis de cota estilo barra lateral do Desktop
         if (quotaCards.isNotEmpty()) {
             item {
-                QuotaRingsSection(cards = quotaCards)
+                QuotaRingsSection(cards = quotaCards, quotaDisplayMode = uiPrefs.quotaDisplayMode)
+            }
+        }
+
+        if (presets.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+                    Text("Bancadas rápidas", style = CrucibleType.h3, color = c.text, modifier = Modifier.padding(horizontal = 4.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+                        items(presets, key = { it.id }) { preset ->
+                            val distinctProviders = preset.instances.map { it.provider }.distinct().take(3)
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(CrucibleDimens.rMd))
+                                    .background(c.surface)
+                                    .border(1.dp, c.surfaceBorder, RoundedCornerShape(CrucibleDimens.rMd))
+                                    .clickable { quickPreset = preset }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (distinctProviders.isNotEmpty()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        distinctProviders.forEach { p -> ProviderIcon(p, size = 14.dp) }
+                                    }
+                                }
+                                Column {
+                                    Text(
+                                        text = preset.name.ifBlank { "Bancada" },
+                                        style = CrucibleType.h3,
+                                        color = c.text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${preset.instances.size} instâncias",
+                                        style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal),
+                                        color = c.textMuted,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (pendingSchedules.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+                    Text("Fila agendada", style = CrucibleType.h3, color = c.text, modifier = Modifier.padding(horizontal = 4.dp))
+                    pendingSchedules.forEach { job ->
+                        DnaPanel(
+                            onClick = {
+                                when {
+                                    !job.resultSuiteId.isNullOrBlank() -> onOpenSuite(job.resultSuiteId)
+                                    !job.resultRunId.isNullOrBlank() -> onOpenRun(job.resultRunId)
+                                }
+                            }
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = job.title.ifBlank { "Agendamento" },
+                                        style = CrucibleType.h3,
+                                        color = c.text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    val stText = when (job.status) {
+                                        "waiting_quota" -> "Aguardando reset 5h"
+                                        "waiting_window" -> "Janela ${job.windowStart ?: ""}"
+                                        "running" -> "Rodando"
+                                        "paused" -> "Pausado"
+                                        else -> "Agendado"
+                                    }
+                                    Text(stText, style = CrucibleType.caption, color = c.textMuted)
+                                }
+                                if (job.lastError.isNotBlank()) {
+                                    Text(job.lastError, style = CrucibleType.small, color = c.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+                                    if (job.status != "running") {
+                                        DnaSecondaryButton("Rodar agora", onClick = { scope.launch { runCatching { repo.runScheduleNow(job.id) } } })
+                                    }
+                                    if (job.status == "paused") {
+                                        DnaSecondaryButton("Retomar", onClick = { scope.launch { runCatching { repo.resumeSchedule(job.id) } } })
+                                    } else if (job.status in setOf("pending", "waiting_quota", "waiting_window")) {
+                                        DnaSecondaryButton("Pausar", onClick = { scope.launch { runCatching { repo.pauseSchedule(job.id) } } })
+                                    }
+                                    DnaSecondaryButton("Cancelar", onClick = { scope.launch { runCatching { repo.cancelSchedule(job.id) } } })
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -169,11 +297,11 @@ fun RunsScreen(
             DnaSearchPill(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = if (tab == "runs") "Buscar benchmark ou prompt" else "Buscar suíte",
+                placeholder = if (tab == "runs") "Buscar benchmark, prompt ou etiqueta" else "Buscar suíte ou etiqueta",
             )
         }
 
-        if (folders.isNotEmpty()) {
+        if (folders.isNotEmpty() || tags.isNotEmpty() || runs.any { it.hasAnyError }) {
             item {
                 Row(
                     modifier = Modifier
@@ -181,16 +309,34 @@ fun RunsScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s2),
                 ) {
-                    FolderChip(
-                        label = "Todos",
-                        selected = selectedFolderId == null,
-                        onClick = { selectedFolderId = null },
-                    )
-                    folders.forEach { f ->
+                    if (folders.isNotEmpty()) {
                         FolderChip(
-                            label = f.name,
-                            selected = selectedFolderId == f.id,
-                            onClick = { selectedFolderId = if (selectedFolderId == f.id) null else f.id },
+                            label = "Todos",
+                            selected = selectedFolderId == null && selectedTag == null && !onlyErrors,
+                            onClick = {
+                                selectedFolderId = null
+                                selectedTag = null
+                                onlyErrors = false
+                            },
+                        )
+                        folders.forEach { f ->
+                            FolderChip(
+                                label = f.name,
+                                selected = selectedFolderId == f.id,
+                                onClick = { selectedFolderId = if (selectedFolderId == f.id) null else f.id },
+                            )
+                        }
+                    }
+                    FolderChip(
+                        label = "Só erros",
+                        selected = onlyErrors,
+                        onClick = { onlyErrors = !onlyErrors },
+                    )
+                    tags.forEach { tg ->
+                        FolderChip(
+                            label = "#${tg.name}",
+                            selected = selectedTag == tg.name,
+                            onClick = { selectedTag = if (selectedTag == tg.name) null else tg.name },
                         )
                     }
                 }
@@ -227,6 +373,127 @@ fun RunsScreen(
         }
 
         item { Spacer(Modifier.height(CrucibleDimens.s4)) }
+    }
+
+    quickPreset?.let { preset ->
+        var promptSearch by remember(preset.id) { mutableStateOf("") }
+        var selectedPromptId by remember(preset.id) { mutableStateOf("") }
+        var customPrompt by remember(preset.id) { mutableStateOf("") }
+        var dispatching by remember(preset.id) { mutableStateOf(false) }
+        var dispatchErr by remember(preset.id) { mutableStateOf<String?>(null) }
+        val filteredPrompts = remember(prompts, promptSearch) {
+            val pq = promptSearch.trim().lowercase()
+            if (pq.isEmpty()) prompts.take(8)
+            else prompts.filter {
+                it.title.lowercase().contains(pq) ||
+                    it.category.lowercase().contains(pq) ||
+                    it.effectivePrompt().lowercase().contains(pq)
+            }.take(8)
+        }
+        ModalBottomSheet(
+            onDismissRequest = { if (!dispatching) quickPreset = null },
+            containerColor = c.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = CrucibleDimens.s4)
+                    .padding(bottom = CrucibleDimens.s6),
+                verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3),
+            ) {
+                Text(preset.name.ifBlank { "Bancada" }, style = CrucibleType.h2, color = c.text)
+                Text(
+                    text = "${preset.instances.size} instâncias · selecione um prompt para disparar",
+                    style = CrucibleType.small,
+                    color = c.textMuted,
+                )
+                if (prompts.isNotEmpty()) {
+                    DnaSearchPill(
+                        value = promptSearch,
+                        onValueChange = { promptSearch = it },
+                        placeholder = "Buscar prompt salvo",
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(CrucibleDimens.rMd))
+                            .background(c.field)
+                            .border(1.dp, c.border, RoundedCornerShape(CrucibleDimens.rMd)),
+                    ) {
+                        filteredPrompts.forEachIndexed { idx, pItem ->
+                            if (idx > 0) HorizontalDivider(color = c.border)
+                            val active = selectedPromptId == pItem.id
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (active) c.fieldHover else c.field)
+                                    .clickable {
+                                        selectedPromptId = pItem.id
+                                        customPrompt = ""
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = pItem.title.ifBlank { pItem.id },
+                                    style = if (active) CrucibleType.h3 else CrucibleType.small,
+                                    color = c.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (active) {
+                                    Text("Selecionado", style = CrucibleType.caption, color = c.success)
+                                }
+                            }
+                        }
+                    }
+                }
+                DnaTextField(
+                    value = customPrompt,
+                    onValueChange = {
+                        customPrompt = it
+                        if (it.isNotBlank()) selectedPromptId = ""
+                    },
+                    label = "Ou escreva um prompt",
+                    placeholder = "Descreva a tarefa para rodar agora",
+                    singleLine = false,
+                    minLines = 2,
+                )
+                if (!dispatchErr.isNullOrBlank()) {
+                    Text(dispatchErr!!, style = CrucibleType.small, color = c.danger)
+                }
+                MetallicPillButton(
+                    text = if (dispatching) "Disparando…" else "Disparar",
+                    enabled = !dispatching && (selectedPromptId.isNotBlank() || customPrompt.isNotBlank()),
+                    onClick = {
+                        dispatching = true
+                        dispatchErr = null
+                        scope.launch {
+                            runCatching {
+                                repo.quickRunPreset(
+                                    preset.id,
+                                    QuickRunPresetRequest(
+                                        promptId = selectedPromptId.ifBlank { null },
+                                        prompt = customPrompt.trim().ifBlank { null },
+                                    ),
+                                )
+                            }.onSuccess { res ->
+                                dispatching = false
+                                quickPreset = null
+                                res.run?.let { onOpenRun(it.id) } ?: res.suite?.let { onOpenSuite(it.id) }
+                            }.onFailure { err ->
+                                dispatching = false
+                                dispatchErr = err.message ?: "Não foi possível disparar a bancada."
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
     }
 }
 
@@ -305,6 +572,15 @@ private fun RunCard(run: RunSummary, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (run.tags.isNotEmpty()) {
+                Text(
+                    text = run.tags.joinToString(" · ") { "#$it" },
+                    style = CrucibleType.caption,
+                    color = c.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (run.isRunning && total > 0) {
                 DnaProgressBar(fraction = done.toFloat() / total.toFloat())
             }
@@ -355,6 +631,15 @@ private fun SuiteCard(suite: SuiteSummary, onClick: () -> Unit) {
                     modifier = Modifier.weight(1f).padding(end = CrucibleDimens.s2),
                 )
                 DnaStatusText(status = statusCode, label = statusText)
+            }
+            if (suite.tags.isNotEmpty()) {
+                Text(
+                    text = suite.tags.joinToString(" · ") { "#$it" },
+                    style = CrucibleType.caption,
+                    color = c.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (suite.count > 0) {
                 DnaProgressBar(fraction = suite.finished.toFloat() / suite.count.toFloat())

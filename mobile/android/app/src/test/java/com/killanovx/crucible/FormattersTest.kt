@@ -30,5 +30,13 @@ class FormattersTest {
         assertEquals("41%", Formatters.fmtPct(0.41))
         assertEquals("Modelo A", Formatters.blindLetter(0))
         assertEquals("Modelo AA", Formatters.blindLetter(26))
+
+        // Modo de exibição de cota (% livre vs % usada)
+        assertEquals("75% livre", Formatters.fmtQuotaLabel(0.75, "free"))
+        assertEquals("25% usada", Formatters.fmtQuotaLabel(0.75, "used"))
+        assertEquals("74% usada", Formatters.fmtQuotaLabel(0.256, "used"))
+        assertEquals("—", Formatters.fmtQuotaLabel(null, "used"))
+        assertEquals(0.75, Formatters.quotaDisplayFraction(0.75, "free") ?: -1.0, 1e-6)
+        assertEquals(0.25, Formatters.quotaDisplayFraction(0.75, "used") ?: -1.0, 1e-6)
     }
 }

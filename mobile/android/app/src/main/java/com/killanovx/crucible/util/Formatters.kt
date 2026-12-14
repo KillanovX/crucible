@@ -144,4 +144,16 @@ object Formatters {
         } while (n >= 0)
         return "Modelo $sb"
     }
+
+    fun quotaDisplayFraction(remFrac: Double?, mode: String): Double? {
+        if (remFrac == null || !remFrac.isFinite()) return null
+        val clamped = remFrac.coerceIn(0.0, 1.0)
+        return if (mode == "used") 1.0 - clamped else clamped
+    }
+
+    fun fmtQuotaLabel(remFrac: Double?, mode: String): String {
+        val disp = quotaDisplayFraction(remFrac, mode) ?: return "—"
+        val pct = (disp * 100.0).roundToInt()
+        return if (mode == "used") "${pct}% usada" else "${pct}% livre"
+    }
 }

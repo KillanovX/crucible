@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,9 +15,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -34,15 +39,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.killanovx.crucible.data.CrucibleRepository
+import com.killanovx.crucible.data.model.CreatePresetRequest
 import com.killanovx.crucible.data.model.CreateRunRequest
+import com.killanovx.crucible.data.model.CreateScheduleRequest
 import com.killanovx.crucible.data.model.CreateSuiteRequest
 import com.killanovx.crucible.data.model.EstimateResponse
+import com.killanovx.crucible.data.model.GitRepoSettings
 import com.killanovx.crucible.data.model.NewInstanceSpec
+import com.killanovx.crucible.data.model.QuotaPolicy
 import com.killanovx.crucible.data.model.RunSettings
+import com.killanovx.crucible.data.model.SchedulePayload
 import com.killanovx.crucible.ui.components.DnaDropdown
 import com.killanovx.crucible.ui.components.DnaPanel
+import com.killanovx.crucible.ui.components.DnaPrimaryButton
 import com.killanovx.crucible.ui.components.DnaSecondaryButton
 import com.killanovx.crucible.ui.components.DnaSegmentedControl
 import com.killanovx.crucible.ui.components.DnaSwitchRow
@@ -66,6 +78,7 @@ private data class DraftInstance(
     val mode: String,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NewBenchmarkScreen(
     repo: CrucibleRepository,
@@ -76,6 +89,8 @@ fun NewBenchmarkScreen(
     val scope = rememberCoroutineScope()
     val config by repo.config.collectAsState()
     val prompts by repo.prompts.collectAsState()
+    val gitRepos by repo.gitRepos.collectAsState()
+    val presets by repo.presets.collectAsState()
     val connState by repo.connectionState.collectAsState()
     val reuseDraft by repo.reuseDraft.collectAsState()
     val uiPrefs by repo.uiPrefs.collectAsState()
@@ -105,10 +120,14 @@ fun NewBenchmarkScreen(
     var maxParallelText by remember { mutableStateOf("4") }
     var measureQuota by remember { mutableStateOf(true) }
     var rulesText by remember { mutableStateOf("") }
+    var selectedGitRepoId by remember { mutableStateOf("") }
+    var gitRef by remember { mutableStateOf("HEAD") }
+    var gitVerifyCmd by remember { mutableStateOf("") }
 
     var estimate by remember { mutableStateOf<EstimateResponse?>(null) }
     var submitting by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var scheduleMsg by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(config, availableProviders) {
         val cfg = config ?: return@LaunchedEffect
@@ -134,6 +153,9 @@ fun NewBenchmarkScreen(
         schedule = draft.settings.schedule
         maxParallelText = draft.settings.maxParallel.toString()
         measureQuota = draft.settings.measureQuota
+        selectedGitRepoId = draft.settings.gitRepo?.repoId.orEmpty()
+        gitRef = draft.settings.gitRepo?.ref?.ifBlank { "HEAD" } ?: "HEAD"
+        gitVerifyCmd = draft.settings.gitRepo?.verifyCmd.orEmpty()
         if (draft.rules.isNotBlank()) rulesText = draft.rules
         instances.clear()
         val seenGroups = mutableSetOf<String>()
@@ -148,10 +170,17 @@ fun NewBenchmarkScreen(
     fun buildSettings(): RunSettings = RunSettings(
         permissions = permissions,
         timeoutMin = (timeoutMinText.toIntOrNull() ?: 20).coerceIn(1, 240),
-        repeats = (repeatsText.toIntOrNull() ?: 1).coerceIn(1, 10),
+        repeats = (repeatsText.toIntOrNull() ?: 1).coerceIn(1, 20),
         schedule = schedule,
         maxParallel = (maxParallelText.toIntOrNull() ?: 4).coerceIn(0, 20),
         measureQuota = measureQuota,
+        gitRepo = selectedGitRepoId.takeIf { it.isNotBlank() }?.let { gid ->
+            GitRepoSettings(
+                repoId = gid,
+                ref = gitRef.trim().ifBlank { "HEAD" },
+                verifyCmd = gitVerifyCmd.trim().ifBlank { null },
+            )
+        },
     )
 
     fun buildSpecs(): List<NewInstanceSpec> = instances.map {
@@ -176,8 +205,9 @@ fun NewBenchmarkScreen(
         }.onSuccess { estimate = it }
     }
 
-    fun launchBenchmark() {
+    fun launchBenchmark(scheduleOnReset: Boolean = false) {
         errorMsg = null
+        scheduleMsg = null
         if (!connState.isConnected) {
             errorMsg = "Conecte-se ao PC antes de enviar um benchmark."
             return
@@ -191,15 +221,49 @@ fun NewBenchmarkScreen(
             return
         }
         val cleanFollowUps = followUps.map { it.trim() }.filter { it.isNotEmpty() }
+        if (isSuite && selectedSuitePrompts.isEmpty()) {
+            errorMsg = "Selecione ao menos um prompt para a suíte."
+            return
+        }
+        if (!isSuite && promptText.trim().isEmpty()) {
+            errorMsg = "Digite um prompt ou escolha um da biblioteca."
+            return
+        }
 
         submitting = true
         scope.launch {
-            if (isSuite) {
-                if (selectedSuitePrompts.isEmpty()) {
+            if (scheduleOnReset) {
+                runCatching {
+                    repo.createSchedule(
+                        CreateScheduleRequest(
+                            title = if (isSuite) suiteName.trim().ifBlank { "Suíte (${selectedSuitePrompts.size} prompts)" } else promptText.lineSequence().firstOrNull()?.take(60).orEmpty(),
+                            kind = if (isSuite) "suite" else "run",
+                            scheduleKind = "on_quota_reset",
+                            quotaPolicy = QuotaPolicy(enabled = true, pauseAtPct = 85, resumeMarginMin = 2),
+                            missedPolicy = "pause",
+                            payload = SchedulePayload(
+                                name = if (isSuite) suiteName.trim().ifBlank { "Suíte de prompts" } else null,
+                                prompt = if (isSuite) "" else promptText,
+                                promptId = if (isSuite) null else selectedPromptId.ifBlank { null },
+                                promptIds = if (isSuite) selectedSuitePrompts.toList() else emptyList(),
+                                followUps = cleanFollowUps,
+                                rules = rulesText.ifBlank { null },
+                                settings = buildSettings(),
+                                instances = buildSpecs(),
+                            ),
+                        )
+                    )
+                }.onSuccess {
                     submitting = false
-                    errorMsg = "Selecione ao menos um prompt para a suíte."
-                    return@launch
+                    scheduleMsg = "Adicionado à fila agendada (aguarda janela 5h livre)."
+                }.onFailure { err ->
+                    submitting = false
+                    errorMsg = err.message ?: "Não foi possível agendar a execução."
                 }
+                return@launch
+            }
+
+            if (isSuite) {
                 runCatching {
                     repo.createSuite(
                         CreateSuiteRequest(
@@ -219,11 +283,6 @@ fun NewBenchmarkScreen(
                     errorMsg = err.message ?: "Não foi possível criar a suíte."
                 }
             } else {
-                if (promptText.trim().isEmpty()) {
-                    submitting = false
-                    errorMsg = "Digite um prompt ou escolha um da biblioteca."
-                    return@launch
-                }
                 runCatching {
                     repo.createRun(
                         CreateRunRequest(
@@ -259,6 +318,9 @@ fun NewBenchmarkScreen(
         }.joinToString(" · ")
     }
 
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+    var presetNotice by remember { mutableStateOf<String?>(null) }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -273,10 +335,56 @@ fun NewBenchmarkScreen(
             ) {
                 Text("Novo benchmark", style = CrucibleType.h1, color = c.text)
                 Text(
-                    text = estSummary.ifBlank { "Enviado para execução imediata no seu PC." },
-                    style = if (estSummary.isNotBlank()) CrucibleType.numCaption else CrucibleType.small,
-                    color = c.textMuted,
+                    text = presetNotice ?: estSummary.ifBlank { "Enviado para execução imediata no seu PC." },
+                    style = if (estSummary.isNotBlank() && presetNotice == null) CrucibleType.numCaption else CrucibleType.small,
+                    color = if (presetNotice != null) c.success else c.textMuted,
                 )
+            }
+        }
+
+        if (presets.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+                    Text("Bancadas salvas", style = CrucibleType.h3, color = c.text, modifier = Modifier.padding(horizontal = 4.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+                        items(presets, key = { it.id }) { preset ->
+                            val distinctProviders = preset.instances.map { it.provider }.distinct().take(3)
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(CrucibleDimens.rMd))
+                                    .background(c.surface)
+                                    .border(1.dp, c.surfaceBorder, RoundedCornerShape(CrucibleDimens.rMd))
+                                    .clickable {
+                                        instances.clear()
+                                        preset.instances.forEach { spec ->
+                                            instances.add(DraftInstance(nextUid++, spec.provider, spec.model, spec.effort, spec.mode))
+                                        }
+                                        permissions = preset.settings.permissions
+                                        timeoutMinText = preset.settings.timeoutMin.toString()
+                                        repeatsText = preset.settings.repeats.toString()
+                                        schedule = preset.settings.schedule
+                                        maxParallelText = preset.settings.maxParallel.toString()
+                                        measureQuota = preset.settings.measureQuota
+                                        preset.rules?.takeIf { it.isNotBlank() }?.let { rulesText = it }
+                                        presetNotice = "Bancada \"${preset.name}\" aplicada."
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (distinctProviders.isNotEmpty()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        distinctProviders.forEach { p -> ProviderIcon(p, size = 14.dp) }
+                                    }
+                                }
+                                Column {
+                                    Text(preset.name, style = CrucibleType.h3, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${preset.instances.size} instâncias", style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal), color = c.textMuted)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -412,15 +520,17 @@ fun NewBenchmarkScreen(
 
         // INSTÂNCIAS
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Instâncias (${instances.size})", style = CrucibleType.h2, color = c.text)
-                Row(horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+            Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+                Text("Instâncias (${instances.size})", style = CrucibleType.h2, color = c.text, modifier = Modifier.padding(horizontal = 4.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s2),
+                    verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2),
+                ) {
+                    DnaTextButton(
+                        text = "Salvar bancada",
+                        enabled = instances.isNotEmpty(),
+                        onClick = { showSavePresetDialog = true },
+                    )
                     DnaTextButton(
                         text = "Variar modos",
                         enabled = instances.isNotEmpty(),
@@ -618,6 +728,34 @@ fun NewBenchmarkScreen(
                             minLines = 3,
                             mono = true,
                         )
+                        if (gitRepos.isNotEmpty()) {
+                            val repoOpts = listOf("" to "Pasta limpa (isolada)") + gitRepos.map { r ->
+                                r.id to "${r.name}${if (r.branch.isNotBlank()) " · ${r.branch}" else ""}"
+                            }
+                            DnaDropdown(
+                                label = "Repositório Git autorizado",
+                                options = repoOpts,
+                                selected = selectedGitRepoId,
+                                onSelect = { selectedGitRepoId = it },
+                            )
+                            if (selectedGitRepoId.isNotBlank()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
+                                    DnaTextField(
+                                        value = gitRef,
+                                        onValueChange = { gitRef = it },
+                                        label = "Branch ou commit",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    DnaTextField(
+                                        value = gitVerifyCmd,
+                                        onValueChange = { gitVerifyCmd = it },
+                                        label = "Comando verificar",
+                                        placeholder = "Ex.: npm test",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -634,6 +772,14 @@ fun NewBenchmarkScreen(
                         modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
+                if (!scheduleMsg.isNullOrBlank()) {
+                    Text(
+                        text = scheduleMsg!!,
+                        style = CrucibleType.small,
+                        color = c.success,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
                 MetallicPillButton(
                     text = when {
                         submitting -> "Enviando para o PC…"
@@ -641,12 +787,80 @@ fun NewBenchmarkScreen(
                         else -> "Rodar benchmark no PC"
                     },
                     enabled = !submitting && connState.isConnected,
-                    onClick = { launchBenchmark() },
+                    onClick = { launchBenchmark(false) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                DnaSecondaryButton(
+                    text = "Agendar no reset 5h",
+                    enabled = !submitting && connState.isConnected,
+                    onClick = { launchBenchmark(true) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
 
         item { Spacer(Modifier.height(CrucibleDimens.s4)) }
+    }
+
+    if (showSavePresetDialog) {
+        var presetName by remember { mutableStateOf("") }
+        var presetDesc by remember { mutableStateOf("") }
+        var savingPreset by remember { mutableStateOf(false) }
+        var presetErr by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { if (!savingPreset) showSavePresetDialog = false },
+            containerColor = c.surface,
+            title = { Text("Salvar bancada", style = CrucibleType.h2, color = c.text) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
+                    DnaTextField(
+                        value = presetName,
+                        onValueChange = { presetName = it },
+                        label = "Nome da bancada",
+                        placeholder = "Ex.: Opus + Codex padrão",
+                    )
+                    DnaTextField(
+                        value = presetDesc,
+                        onValueChange = { presetDesc = it },
+                        label = "Descrição (opcional)",
+                        placeholder = "Notas sobre o conjunto de modelos",
+                    )
+                    if (!presetErr.isNullOrBlank()) {
+                        Text(presetErr!!, style = CrucibleType.small, color = c.danger)
+                    }
+                }
+            },
+            confirmButton = {
+                DnaPrimaryButton(
+                    text = if (savingPreset) "Salvando…" else "Salvar",
+                    enabled = !savingPreset && presetName.isNotBlank() && instances.isNotEmpty(),
+                    onClick = {
+                        savingPreset = true
+                        presetErr = null
+                        scope.launch {
+                            runCatching {
+                                repo.createPreset(
+                                    CreatePresetRequest(
+                                        name = presetName.trim(),
+                                        description = presetDesc.trim(),
+                                        instances = buildSpecs(),
+                                        settings = buildSettings(),
+                                        rules = rulesText.ifBlank { null },
+                                    )
+                                )
+                            }.onSuccess { saved ->
+                                savingPreset = false
+                                showSavePresetDialog = false
+                                presetNotice = "Bancada \"${saved.name}\" salva."
+                            }.onFailure { err ->
+                                savingPreset = false
+                                presetErr = err.message ?: "Não foi possível salvar a bancada."
+                            }
+                        }
+                    },
+                )
+            },
+            dismissButton = { DnaTextButton("Cancelar", enabled = !savingPreset, onClick = { showSavePresetDialog = false }) },
+        )
     }
 }

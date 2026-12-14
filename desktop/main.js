@@ -110,8 +110,10 @@ const buildInfo = loadBuildInfo(rootDir, resourcesDir);
 function syncPowerSaveBlocker() {
   const mode = remoteSnapshot?.keepAwake || 'always';
   const remoteOn = !!remoteSnapshot?.enabled;
+  const hasSched = !!srv?.hasScheduledPending?.();
+  const keepAwakeSched = srv?.store?.getSetting('desktop.keepAwakeForSchedules', true) !== false;
   const busy = activeCount > 0 || !!srv?.hasActiveRuns();
-  const shouldKeepAwake = (mode === 'always' && remoteOn) || (mode === 'when_active' && busy);
+  const shouldKeepAwake = (mode === 'always' && remoteOn) || (mode === 'when_active' && busy) || (hasSched && keepAwakeSched);
 
   if (shouldKeepAwake) {
     if (powerBlockerId === null || !powerSaveBlocker.isStarted(powerBlockerId)) {
@@ -167,9 +169,17 @@ function showWindow(hash = null) {
 
 function updateTrayMenu() {
   if (!tray) return;
+  const hasSched = !!srv?.hasScheduledPending?.();
+  const schedJobs = hasSched ? (srv?.store?.listScheduledJobs?.() || []).filter((j) => ['pending', 'waiting_quota', 'waiting_window', 'running'].includes(j.status)) : [];
+  const waitingQuotaCount = schedJobs.filter((j) => j.status === 'waiting_quota').length;
   const statusLabel = activeCount > 0
     ? `${activeCount} execução${activeCount > 1 ? 'ões' : ''} ativa${activeCount > 1 ? 's' : ''}`
     : 'Ocioso';
+  const schedLabel = schedJobs.length > 0
+    ? (waitingQuotaCount > 0
+      ? `Fila agendada: ${schedJobs.length} aguardando reset 5h`
+      : `Fila agendada: ${schedJobs.length} aguardando`)
+    : null;
   let remoteLabel = 'Acesso remoto: desligado';
   if (remoteSnapshot?.enabled) {
     const relayPart = remoteSnapshot.relayState === 'connected' ? ' + relay' : '';
@@ -180,6 +190,7 @@ function updateTrayMenu() {
   const menu = Menu.buildFromTemplate([
     { label: 'Abrir Crucible', click: () => showWindow() },
     { label: statusLabel, enabled: false },
+    ...(schedLabel ? [{ label: schedLabel, enabled: false }] : []),
     { label: remoteLabel, click: () => showWindow('#/settings') },
     { type: 'separator' },
     {
@@ -193,16 +204,16 @@ function updateTrayMenu() {
     {
       label: 'Sair',
       click: async () => {
-        if (srv?.hasActiveRuns()) {
+        if (srv?.hasActiveRuns() || srv?.hasScheduledPending?.()) {
           showWindow();
           const res = await dialog.showMessageBox(mainWindow, {
             type: 'warning',
             buttons: ['Continuar rodando', 'Cancelar e sair'],
             defaultId: 0,
             cancelId: 0,
-            title: 'Benchmarks em andamento',
-            message: 'Há benchmarks em execução no momento.',
-            detail: 'Se você sair agora, os processos ativos serão interrompidos e marcados para retomada posterior.',
+            title: 'Benchmarks ou agendamentos pendentes',
+            message: 'Há benchmarks em execução ou agendamentos pendentes.',
+            detail: 'Se você sair agora, os processos ativos serão interrompidos e a fila agendada ficará pausada.',
           });
           if (res.response !== 1) return;
         }
@@ -214,6 +225,7 @@ function updateTrayMenu() {
   tray.setContextMenu(menu);
   const tipParts = ['Crucible'];
   if (activeCount > 0) tipParts.push(statusLabel);
+  if (schedLabel) tipParts.push(schedLabel);
   if (remoteSnapshot?.enabled) tipParts.push('Remoto ativo');
   tray.setToolTip(tipParts.join(' — '));
 }
@@ -230,7 +242,7 @@ function handleServerEvent(evt) {
     activeCount = Number(evt.count) || 0;
     syncPowerSaveBlocker();
     updateTrayMenu();
-    if (activeCount === 0 && !srv?.hasActiveRuns()) updater?.notifyRunsIdle?.();
+    if (activeCount === 0 && !srv?.hasActiveRuns() && !srv?.hasScheduledPending?.()) updater?.notifyRunsIdle?.();
     return;
   }
   if (evt.type === 'run_finished' && evt.run) {
@@ -254,6 +266,47 @@ function handleServerEvent(evt) {
         icon: resolveAppIcon(),
       });
       n.on('click', () => showWindow(`#/suite/${encodeURIComponent(evt.suite.id)}`));
+      n.show();
+    }
+  }
+  if (evt.type === 'guardrail_alert' && evt.alert && evt.alert.severity === 'danger') {
+    if (Notification.isSupported() && (!mainWindow || !mainWindow.isVisible() || !mainWindow.isFocused())) {
+      const n = new Notification({
+        title: 'Alerta Crucible',
+        body: evt.alert.message || 'Um limite configurado foi atingido durante a execução.',
+        icon: resolveAppIcon(),
+      });
+      if (evt.alert.runId) {
+        n.on('click', () => showWindow(`#/run/${encodeURIComponent(evt.alert.runId)}`));
+      }
+      n.show();
+    }
+  }
+  if (['schedule_started', 'schedule_waiting', 'schedule_paused', 'schedule_done', 'schedule_failed', 'schedule_resumed'].includes(evt.type)) {
+    syncPowerSaveBlocker();
+    updateTrayMenu();
+    if (evt.type === 'schedule_done' && !srv?.hasActiveRuns() && !srv?.hasScheduledPending?.()) {
+      updater?.notifyRunsIdle?.();
+    }
+    if (Notification.isSupported() && (!mainWindow || !mainWindow.isVisible() || !mainWindow.isFocused())) {
+      const titles = {
+        schedule_started: 'Agendamento iniciado',
+        schedule_resumed: 'Agendamento retomado',
+        schedule_waiting: 'Agendamento em espera',
+        schedule_paused: 'Agendamento pausado',
+        schedule_done: 'Agendamento concluído',
+        schedule_failed: 'Falha no agendamento',
+      };
+      const n = new Notification({
+        title: titles[evt.type] || 'Fila agendada',
+        body: evt.message || evt.job?.title || 'Status atualizado.',
+        icon: resolveAppIcon(),
+      });
+      n.on('click', () => {
+        if (evt.job?.resultSuiteId) showWindow(`#/suite/${encodeURIComponent(evt.job.resultSuiteId)}`);
+        else if (evt.job?.resultRunId) showWindow(`#/run/${encodeURIComponent(evt.job.resultRunId)}`);
+        else showWindow();
+      });
       n.show();
     }
   }
@@ -345,7 +398,8 @@ function createMainWindow(appOrigin) {
   win.on('close', (e) => {
     if (isQuitting) return;
     const hasActive = !!srv?.hasActiveRuns();
-    const keepInTray = hasActive || !!srv?.isRemoteEnabled();
+    const hasSched = !!srv?.hasScheduledPending?.();
+    const keepInTray = hasActive || hasSched || !!srv?.isRemoteEnabled();
     if (keepInTray) {
       e.preventDefault();
       win.hide();
@@ -355,7 +409,9 @@ function createMainWindow(appOrigin) {
           title: 'Crucible continua rodando',
           body: hasActive
             ? 'Os benchmarks continuam em segundo plano na bandeja do sistema.'
-            : 'O acesso remoto continua ativo em segundo plano na bandeja do sistema.',
+            : hasSched
+              ? 'A fila de agendamentos continua aguardando em segundo plano na bandeja do sistema.'
+              : 'O acesso remoto continua ativo em segundo plano na bandeja do sistema.',
           icon: resolveAppIcon(),
         }).show();
       }
@@ -454,7 +510,7 @@ function registerIpc() {
       const dst = path.join(newDir, name);
       if (fs.existsSync(src)) fs.cpSync(src, dst, { recursive: true, force: true });
     };
-    for (const sub of ['workspaces', 'logs', 'verify', 'shares', 'backups', 'skills', 'secrets.enc', 'cloudflare.json', 'cloudflare-relay.json', 'remote-host.json']) {
+    for (const sub of ['workspaces', 'logs', 'verify', 'shares', 'backups', 'skills', 'custom-prompts', 'secrets.enc', 'cloudflare.json', 'cloudflare-relay.json', 'remote-host.json']) {
       copyIfExists(sub);
     }
 
@@ -467,6 +523,52 @@ function registerIpc() {
     const nextOrigin = `http://127.0.0.1:${srv.getPort()}`;
     await mainWindow.loadURL(nextOrigin);
     return { ok: true, dataDir: newDir };
+  });
+
+  ipcMain.handle('desktop:export-pdf', async (_ev, opts) => {
+    const port = srv?.getPort?.();
+    if (!port) return { error: 'Servidor local indisponível.' };
+    const appOrigin = `http://127.0.0.1:${port}`;
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(String(opts?.reportUrl || ''), appOrigin);
+    } catch {
+      return { error: 'Endereço de relatório inválido.' };
+    }
+    if (parsedUrl.origin !== appOrigin || !/^\/api\/(runs|suites)\/[^/]+\/report$/.test(parsedUrl.pathname)) {
+      return { error: 'URL de relatório não autorizada para exportação PDF.' };
+    }
+    const defaultName = String(opts?.defaultFilename || 'crucible-relatorio.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const pick = await dialog.showSaveDialog(mainWindow, {
+      title: 'Exportar relatório em PDF',
+      defaultPath: path.join(app.getPath('documents') || dataDir, defaultName.endsWith('.pdf') ? defaultName : `${defaultName}.pdf`),
+      filters: [{ name: 'Documento PDF', extensions: ['pdf'] }],
+    });
+    if (pick.canceled || !pick.filePath) return { cancelled: true };
+
+    const win = new BrowserWindow({
+      show: false,
+      width: 1120,
+      height: 1580,
+      webPreferences: {
+        sandbox: true,
+        nodeIntegration: false,
+        contextIsolation: true,
+      },
+    });
+    try {
+      await win.loadURL(parsedUrl.toString());
+      await win.webContents.executeJavaScript('document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true');
+      const pdfBuf = await win.webContents.printToPDF({
+        printBackground: true,
+        pageSize: 'A4',
+        preferCSSPageSize: true,
+      });
+      fs.writeFileSync(pick.filePath, pdfBuf);
+      return { ok: true, filePath: pick.filePath, bytes: pdfBuf.length };
+    } finally {
+      try { if (!win.isDestroyed()) win.close(); } catch {}
+    }
   });
 
   ipcMain.handle('desktop:updates-get-state', () => updater?.getState?.() || { status: 'dev' });
@@ -499,7 +601,7 @@ app.whenReady().then(async () => {
       updater = createUpdater({
         isPackaged: app.isPackaged,
         getSetting: (k, d) => srv?.store?.getSetting(k, d),
-        hasActiveRuns: () => !!srv?.hasActiveRuns(),
+        hasActiveRuns: () => !!(srv?.hasActiveRuns() || srv?.hasScheduledPending?.()),
         onStateChange: (st) => {
           if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('desktop:update-state', st);

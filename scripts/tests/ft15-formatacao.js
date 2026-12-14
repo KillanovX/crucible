@@ -70,4 +70,18 @@ eq('agoText agora', F.agoText(new Date(now - 20000).toISOString(), now), 'agora'
 eq('agoText 59,6 min', F.agoText(new Date(now - 59.6 * 60000).toISOString(), now), 'há 1 h');
 eq('codexWindowLabel 7 dias', F.codexWindowLabel(10080), '7 dias');
 
+// Exibição de cota (% livre vs % usada)
+const qFree = F.quotaDisplay(0.75, 'free');
+eq('quotaDisplay free 0.75 text', qFree.text, '75% livre');
+eq('quotaDisplay free 0.75 displayFrac', qFree.displayFrac, 0.75);
+eq('quotaDisplay free 0.75 healthFrac', qFree.healthFrac, 0.75);
+const qUsed = F.quotaDisplay(0.75, 'used');
+eq('quotaDisplay used 0.75 text', qUsed.text, '25% usada');
+t.ok('quotaDisplay used 0.75 displayFrac ~0.25', Math.abs(qUsed.displayFrac - 0.25) < 1e-9);
+t.ok('quotaDisplay used 0.75 mantém healthFrac = 0.75', Math.abs(qUsed.healthFrac - 0.75) < 1e-9);
+eq('quotaDisplay used 0.256 (100-25.6=74.4 -> 74%)', F.quotaDisplay(0.256, 'used').text, '74% usada');
+eq('quotaDisplay clamp <0 livre', F.quotaDisplay(-0.4, 'free').text, '0% livre');
+eq('quotaDisplay clamp >1 usada', F.quotaDisplay(1.5, 'used').text, '0% usada');
+eq('quotaDisplay null', F.quotaDisplay(null, 'used').text, '—');
+
 t.end();

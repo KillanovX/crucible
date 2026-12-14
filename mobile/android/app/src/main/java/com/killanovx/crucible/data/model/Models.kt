@@ -108,6 +108,7 @@ data class UiPrefs(
     val blindHideTokens: Boolean = false,
     val blindHideActivity: Boolean = false,
     val blindHideInspect: Boolean = false,
+    val quotaDisplayMode: String = "free",
 ) {
     fun toJsonObject(): JsonObject = JsonObject(
         mapOf(
@@ -119,12 +120,14 @@ data class UiPrefs(
             "blindHideTokens" to JsonPrimitive(blindHideTokens),
             "blindHideActivity" to JsonPrimitive(blindHideActivity),
             "blindHideInspect" to JsonPrimitive(blindHideInspect),
+            "quotaDisplayMode" to JsonPrimitive(if (quotaDisplayMode == "used") "used" else "free"),
         )
     )
 
     companion object {
         fun fromSettingsMap(settings: Map<String, JsonElement>): UiPrefs {
             val obj = runCatching { settings["mm.prefs"]?.jsonObject }.getOrNull() ?: return UiPrefs()
+            val modeRaw = runCatching { obj["quotaDisplayMode"]?.jsonPrimitive?.contentOrNull }.getOrNull()
             return UiPrefs(
                 previewRealtime = obj["previewRealtime"]?.jsonPrimitive?.booleanOrNull ?: true,
                 previewHover = obj["previewHover"]?.jsonPrimitive?.booleanOrNull ?: false,
@@ -134,6 +137,7 @@ data class UiPrefs(
                 blindHideTokens = obj["blindHideTokens"]?.jsonPrimitive?.booleanOrNull ?: false,
                 blindHideActivity = obj["blindHideActivity"]?.jsonPrimitive?.booleanOrNull ?: false,
                 blindHideInspect = obj["blindHideInspect"]?.jsonPrimitive?.booleanOrNull ?: false,
+                quotaDisplayMode = if (modeRaw == "used") "used" else "free",
             )
         }
     }
@@ -284,6 +288,37 @@ data class RunListInstance(
 )
 
 @Serializable
+data class RunWinner(
+    val provider: String = "",
+    val model: String = "",
+    val modelLabel: String = "",
+    val basis: String = "",
+)
+
+@Serializable
+data class TagInfo(
+    val id: String = "",
+    val name: String = "",
+    val count: Int = 0,
+)
+
+@Serializable
+data class TagsResponse(
+    val tags: List<TagInfo> = emptyList(),
+)
+
+@Serializable
+data class TagsUpdateResponse(
+    val tags: List<String> = emptyList(),
+)
+
+@Serializable
+data class SearchResponse(
+    val runs: List<RunSummary> = emptyList(),
+    val suites: List<SuiteSummary> = emptyList(),
+)
+
+@Serializable
 data class RunSummary(
     val id: String,
     val name: String? = null,
@@ -294,6 +329,10 @@ data class RunSummary(
     val held: Boolean = false,
     val workspacePurged: Boolean = false,
     val instances: List<RunListInstance> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val statusSummary: String? = null,
+    val hasErrors: Boolean = false,
+    val winner: RunWinner? = null,
 ) {
     fun displayName(): String = name?.takeIf { it.isNotBlank() }
         ?: title?.takeIf { it.isNotBlank() }
@@ -303,6 +342,7 @@ data class RunSummary(
     val isRunning: Boolean get() = instances.any { it.status == "running" || it.status == "queued" }
     val doneCount: Int get() = instances.count { it.status == "done" }
     val failCount: Int get() = instances.count { it.status == "error" || it.status == "timeout" }
+    val hasAnyError: Boolean get() = hasErrors || failCount > 0 || instances.any { it.status == "interrupted" }
 }
 
 @Serializable
@@ -316,6 +356,19 @@ data class PromptRef(
 )
 
 @Serializable
+data class GitRepoSettings(
+    val repoId: String? = null,
+    val repoName: String? = null,
+    val branch: String? = null,
+    val ref: String = "HEAD",
+    val baseSha: String? = null,
+    val shortSha: String? = null,
+    val includeDirty: Boolean = false,
+    val rulesStrategy: String = "preserve_repo",
+    val verifyCmd: String? = null,
+)
+
+@Serializable
 data class RunSettings(
     val permissions: String = "full",
     val timeoutMin: Int = 20,
@@ -323,6 +376,10 @@ data class RunSettings(
     val schedule: String = "parallel",
     val maxParallel: Int = 4,
     val measureQuota: Boolean = true,
+    val holdReason: String? = null,
+    val holdMessage: String? = null,
+    val ignoreBudget: Boolean = false,
+    val gitRepo: GitRepoSettings? = null,
 )
 
 @Serializable
@@ -383,6 +440,7 @@ data class RunInstance(
     val effort: String = "",
     val mode: String = "pure",
     val skills: List<String> = emptyList(),
+    val variantLabel: String? = null,
     val status: String = "queued",
     val blindLabel: String? = null,
     val blindOrder: Int? = null,
@@ -417,6 +475,8 @@ data class RunInstance(
     val askedQuestion: Boolean = false,
     val exitCode: Int? = null,
     val permissionDenials: Int? = null,
+    val gitAppliedBranch: String? = null,
+    val gitResult: JsonObject? = null,
 ) {
     fun effectiveCost(): Double? = costUsd ?: costEstimate
     fun isCostEstimated(): Boolean = costUsd == null && costEstimate != null
@@ -458,6 +518,7 @@ data class ShareInfo(
     val expiresAt: String? = null,
     val revoked: Boolean = false,
     val createdAt: String = "",
+    val mapping: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -480,6 +541,10 @@ data class RunDetail(
     val instances: List<RunInstance> = emptyList(),
     val shares: List<ShareInfo> = emptyList(),
     val quota: JsonObject? = null,
+    val tags: List<String> = emptyList(),
+    val consistency: RunConsistency? = null,
+    val alerts: List<GuardrailAlert> = emptyList(),
+    val regressions: List<GuardrailAlert> = emptyList(),
 ) {
     fun displayName(): String = name?.takeIf { it.isNotBlank() }
         ?: title?.takeIf { it.isNotBlank() }
@@ -500,6 +565,8 @@ data class SuiteSummary(
     val running: Boolean = false,
     val cancelled: Boolean = false,
     val runIds: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val hasErrors: Boolean = false,
 )
 
 @Serializable
@@ -529,6 +596,7 @@ data class SuiteDetail(
     val runIds: List<String> = emptyList(),
     val runs: List<RunDetail> = emptyList(),
     val board: List<SuiteBoardEntry> = emptyList(),
+    val tags: List<String> = emptyList(),
 ) {
     /**
      * Calcula o placar por configuração a partir dos runs quando o servidor não envia `board` pré-calculado.
@@ -623,6 +691,7 @@ data class HistoryRow(
     val verifyTotal: Int? = null,
     val toolCalls: Int? = null,
     val suiteId: String? = null,
+    val tags: List<String> = emptyList(),
 ) {
     fun effectiveInstanceId(): String = id.ifBlank { instId }
     fun effectiveCost(): Double? = costUsd ?: costEstimate
@@ -706,6 +775,7 @@ data class CreateRunRequest(
     val rules: String? = null,
     val settings: RunSettings = RunSettings(),
     val instances: List<NewInstanceSpec>,
+    val tags: List<String> = emptyList(),
 )
 
 @Serializable
@@ -716,6 +786,7 @@ data class CreateSuiteRequest(
     val rules: String? = null,
     val settings: RunSettings = RunSettings(),
     val instances: List<NewInstanceSpec>,
+    val tags: List<String> = emptyList(),
 )
 
 @Serializable
@@ -912,6 +983,370 @@ object QuotaParser {
     }
 }
 
+// ---------------- WAVE 3: GUARDRAILS, CONSISTÊNCIA & ARENA ----------------
+
+@Serializable
+data class GuardrailAlert(
+    val id: String = "",
+    val runId: String? = null,
+    val suiteId: String? = null,
+    val instanceId: String? = null,
+    val kind: String = "",
+    val severity: String = "warning",
+    val metric: String? = null,
+    val message: String = "",
+    val acknowledged: Boolean = false,
+    val createdAt: String = "",
+)
+
+@Serializable
+data class WilsonCi(
+    val low: Double = 0.0,
+    val high: Double = 0.0,
+)
+
+@Serializable
+data class MetricSummaryStats(
+    val n: Int = 0,
+    val mean: Double? = null,
+    val median: Double? = null,
+    val sd: Double? = null,
+    val cv: Double? = null,
+    val min: Double? = null,
+    val max: Double? = null,
+)
+
+@Serializable
+data class CheckFlakiness(
+    val name: String = "",
+    val results: List<String> = emptyList(),
+    val passed: Int = 0,
+    val total: Int = 0,
+    val flaky: Boolean = false,
+)
+
+@Serializable
+data class ConsistencyGroup(
+    val group: String = "",
+    val variantLabel: String? = null,
+    val provider: String = "",
+    val providerLabel: String = "",
+    val model: String = "",
+    val modelLabel: String = "",
+    val effort: String = "",
+    val mode: String = "",
+    val n: Int = 0,
+    val doneCount: Int = 0,
+    val passCount: Int = 0,
+    val passBasis: String = "status",
+    val passAt: Map<String, Double?> = emptyMap(),
+    val passPow: Map<String, Double?> = emptyMap(),
+    val ci95: WilsonCi = WilsonCi(),
+    val duration: MetricSummaryStats = MetricSummaryStats(),
+    val cost: MetricSummaryStats = MetricSummaryStats(),
+    val score: MetricSummaryStats = MetricSummaryStats(),
+    val checks: List<CheckFlakiness> = emptyList(),
+)
+
+@Serializable
+data class RunConsistency(
+    val hasRepeats: Boolean = false,
+    val maxN: Int = 1,
+    val groups: List<ConsistencyGroup> = emptyList(),
+)
+
+@Serializable
+data class ArenaVote(
+    val id: String = "",
+    val runId: String = "",
+    val instA: String = "",
+    val instB: String = "",
+    val winner: String = "",
+    val blind: Boolean = true,
+    val notes: String = "",
+    val source: String = "local",
+    val createdAt: String = "",
+)
+
+@Serializable
+data class ArenaPair(
+    val instA: String = "",
+    val instB: String = "",
+    val pairVotes: Int = 0,
+    val totalPairs: Int = 0,
+    val uniquePairsVoted: Int = 0,
+)
+
+@Serializable
+data class ArenaProgress(
+    val uniquePairsVoted: Int = 0,
+    val totalPairs: Int = 0,
+    val totalVotes: Int = 0,
+)
+
+@Serializable
+data class ArenaLeaderboardEntry(
+    val id: String = "",
+    val blindOrder: Int? = null,
+    val blindLabel: String? = null,
+    val provider: String = "",
+    val providerLabel: String = "",
+    val model: String = "",
+    val modelLabel: String = "",
+    val effort: String = "",
+    val mode: String = "",
+    val variantLabel: String? = null,
+    val elo: Int = 1000,
+    val eloLow: Int = 1000,
+    val eloHigh: Int = 1000,
+    val ciHalf: Int = 0,
+    val battles: Int = 0,
+    val wins: Int = 0,
+    val ties: Int = 0,
+    val losses: Int = 0,
+    val bothBad: Int = 0,
+    val winRate: Double? = null,
+)
+
+@Serializable
+data class ArenaVoteRequest(
+    val instA: String,
+    val instB: String,
+    val winner: String,
+    val blind: Boolean = true,
+    val notes: String = "",
+)
+
+@Serializable
+data class ArenaStateResponse(
+    val votes: List<ArenaVote> = emptyList(),
+    val nextPair: ArenaPair? = null,
+    val leaderboard: List<ArenaLeaderboardEntry> = emptyList(),
+    val headToHead: JsonObject? = null,
+    val progress: ArenaProgress = ArenaProgress(),
+)
+
+@Serializable
+data class ArenaGlobalResponse(
+    val leaderboard: List<ArenaLeaderboardEntry> = emptyList(),
+    val headToHead: JsonObject? = null,
+    val totalVotes: Int = 0,
+)
+
+// ---------------- ONDA 4: GIT WORKTREE E AGENDAMENTO ----------------
+
+@Serializable
+data class GitRepoInfo(
+    val id: String = "",
+    val name: String = "",
+    val branch: String = "",
+    val shortSha: String = "",
+    val dirty: Boolean = false,
+    val dirtyCount: Int = 0,
+    val exists: Boolean = true,
+)
+
+@Serializable
+data class GitReposResponse(
+    val repos: List<GitRepoInfo> = emptyList(),
+)
+
+@Serializable
+data class QuotaPolicy(
+    val enabled: Boolean = true,
+    val pauseAtPct: Int = 85,
+    val resumeMarginMin: Int = 2,
+)
+
+@Serializable
+data class ScheduledJob(
+    val id: String = "",
+    val title: String = "",
+    val kind: String = "run",
+    val scheduleKind: String = "on_quota_reset",
+    val scheduledAt: String? = null,
+    val windowStart: String? = null,
+    val windowEnd: String? = null,
+    val quotaPolicy: QuotaPolicy = QuotaPolicy(),
+    val missedPolicy: String = "pause",
+    val status: String = "pending",
+    val nextCheckAt: String? = null,
+    val resultRunId: String? = null,
+    val resultSuiteId: String? = null,
+    val lastError: String = "",
+    val createdAt: String = "",
+    val startedAt: String? = null,
+    val finishedAt: String? = null,
+)
+
+@Serializable
+data class SchedulesResponse(
+    val jobs: List<ScheduledJob> = emptyList(),
+)
+
+@Serializable
+data class SchedulePayload(
+    val name: String? = null,
+    val prompt: String = "",
+    val promptId: String? = null,
+    val promptIds: List<String> = emptyList(),
+    val followUps: List<String> = emptyList(),
+    val rules: String? = null,
+    val settings: RunSettings = RunSettings(),
+    val instances: List<NewInstanceSpec> = emptyList(),
+    val tags: List<String> = emptyList(),
+)
+
+@Serializable
+data class CreateScheduleRequest(
+    val title: String = "",
+    val kind: String = "run",
+    val payload: SchedulePayload,
+    val scheduleKind: String = "on_quota_reset",
+    val scheduledAt: String? = null,
+    val windowStart: String? = null,
+    val windowEnd: String? = null,
+    val quotaPolicy: QuotaPolicy = QuotaPolicy(),
+    val missedPolicy: String = "pause",
+)
+
+// ---------------- ONDA 5: PRESETS, DIFF E SHARES ----------------
+
+@Serializable
+data class PresetInfo(
+    val id: String = "",
+    val name: String = "",
+    val description: String = "",
+    val instances: List<NewInstanceSpec> = emptyList(),
+    val settings: RunSettings = RunSettings(),
+    val rules: String? = null,
+    val tags: List<String> = emptyList(),
+    val isDefault: Boolean = false,
+    val position: Int = 0,
+    val usageCount: Int = 0,
+    val lastUsedAt: String? = null,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+)
+
+@Serializable
+data class PresetsResponse(
+    val presets: List<PresetInfo> = emptyList(),
+    val suggestions: List<PresetInfo> = emptyList(),
+)
+
+@Serializable
+data class CreatePresetRequest(
+    val name: String,
+    val description: String = "",
+    val instances: List<NewInstanceSpec>,
+    val settings: RunSettings = RunSettings(),
+    val rules: String? = null,
+    val tags: List<String> = emptyList(),
+    val isDefault: Boolean = false,
+)
+
+@Serializable
+data class QuickRunPresetRequest(
+    val promptId: String? = null,
+    val prompt: String? = null,
+    val promptIds: List<String>? = null,
+    val name: String? = null,
+    val followUps: List<String>? = null,
+    val tags: List<String>? = null,
+)
+
+@Serializable
+data class QuickRunPresetResponse(
+    val kind: String = "run",
+    val run: RunDetail? = null,
+    val suite: SuiteDetail? = null,
+)
+
+@Serializable
+data class DiffFileSummary(
+    val path: String = "",
+    val status: String = "changed",
+    val added: Int = 0,
+    val removed: Int = 0,
+    val sizeA: Long = 0,
+    val sizeB: Long = 0,
+    val binary: Boolean = false,
+    val tooLarge: Boolean = false,
+)
+
+@Serializable
+data class DiffSummary(
+    val changed: Int = 0,
+    val onlyA: Int = 0,
+    val onlyB: Int = 0,
+    val same: Int = 0,
+    val totalAdded: Int = 0,
+    val totalRemoved: Int = 0,
+)
+
+@Serializable
+data class DiffManifestResponse(
+    val a: String = "",
+    val b: String = "",
+    val files: List<DiffFileSummary> = emptyList(),
+    val summary: DiffSummary = DiffSummary(),
+)
+
+@Serializable
+data class DiffLine(
+    val type: String = "ctx",
+    val lnA: Int? = null,
+    val lnB: Int? = null,
+    val text: String = "",
+)
+
+@Serializable
+data class DiffHunk(
+    val startA: Int = 1,
+    val startB: Int = 1,
+    val countA: Int = 0,
+    val countB: Int = 0,
+    val lines: List<DiffLine> = emptyList(),
+)
+
+@Serializable
+data class DiffFileResponse(
+    val path: String = "",
+    val status: String = "changed",
+    val added: Int = 0,
+    val removed: Int = 0,
+    val binary: Boolean = false,
+    val tooLarge: Boolean = false,
+    val hunks: List<DiffHunk> = emptyList(),
+)
+
+@Serializable
+data class GitDiffFile(
+    val path: String = "",
+    val insertions: Int = 0,
+    val deletions: Int = 0,
+    val binary: Boolean = false,
+    val tooLarge: Boolean = false,
+)
+
+@Serializable
+data class GitDiffResponse(
+    val patch: String = "",
+    val files: List<GitDiffFile> = emptyList(),
+    val baseSha: String? = null,
+    val shortSha: String = "",
+    val repoName: String = "",
+    val branch: String = "",
+    val appliedBranch: String? = null,
+)
+
+@Serializable
+data class ShareVotesResponse(
+    val total: Int = 0,
+    val counts: Map<String, Int> = emptyMap(),
+)
+
 // ---------------- EVENTOS EM TEMPO REAL ----------------
 
 @Serializable
@@ -929,4 +1364,7 @@ data class RealtimeEvent(
     val failed: Int? = null,
     val total: Int? = null,
     val count: Int? = null,
+    val alert: GuardrailAlert? = null,
+    val jobs: List<ScheduledJob>? = null,
+    val message: String? = null,
 )

@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -392,6 +394,7 @@ fun DnaProgressBar(
 fun QuotaRingsSection(
     cards: List<ProviderQuotaCard>,
     modifier: Modifier = Modifier,
+    quotaDisplayMode: String = "free",
 ) {
     if (cards.isEmpty()) return
     val c = LocalCrucibleColors.current
@@ -411,6 +414,7 @@ fun QuotaRingsSection(
                         QuotaRingButton(
                             card = card,
                             selected = selected,
+                            quotaDisplayMode = quotaDisplayMode,
                             onClick = {
                                 expandedKey = if (selected) null else card.providerKey
                             },
@@ -456,7 +460,8 @@ fun QuotaRingsSection(
                             )
                         } else {
                             activeCard.windows.forEach { w ->
-                                val remPct = w.remainingFraction?.let { "${(it * 100.0).roundToInt()}% livre" } ?: "—"
+                                val remPct = com.killanovx.crucible.util.Formatters.fmtQuotaLabel(w.remainingFraction, quotaDisplayMode)
+                                val fillFrac = (com.killanovx.crucible.util.Formatters.quotaDisplayFraction(w.remainingFraction, quotaDisplayMode) ?: 0.0).toFloat()
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -466,7 +471,7 @@ fun QuotaRingsSection(
                                         Text(remPct, style = CrucibleType.numCaption, color = c.textSecondary)
                                     }
                                     HatchedQuotaBar(
-                                        fillFraction = (w.remainingFraction ?: 0.0).toFloat(),
+                                        fillFraction = fillFrac,
                                         remainingFraction = w.remainingFraction,
                                         height = 8.dp,
                                     )
@@ -487,6 +492,7 @@ fun QuotaRingsSection(
 private fun QuotaRingButton(
     card: ProviderQuotaCard,
     selected: Boolean,
+    quotaDisplayMode: String = "free",
     onClick: () -> Unit,
 ) {
     val c = LocalCrucibleColors.current
@@ -506,7 +512,8 @@ private fun QuotaRingButton(
             val strokeOuter = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
             drawArc(color = trackColor, startAngle = -90f, sweepAngle = 360f, useCenter = false, style = strokeOuter)
             card.remainingOuter?.let { rem ->
-                val sweep = (rem.coerceIn(0.0, 1.0) * 360.0).toFloat().coerceAtLeast(if (rem > 0) 10f else 0f)
+                val disp = com.killanovx.crucible.util.Formatters.quotaDisplayFraction(rem, quotaDisplayMode) ?: rem
+                val sweep = (disp.coerceIn(0.0, 1.0) * 360.0).toFloat().coerceAtLeast(if (disp > 0) 10f else 0f)
                 drawArc(color = outerColor, startAngle = -90f, sweepAngle = sweep, useCenter = false, style = strokeOuter)
             }
             if (card.remainingInner != null) {
@@ -522,7 +529,8 @@ private fun QuotaRingButton(
                     size = innerSize,
                     style = strokeInner,
                 )
-                val sweepIn = (card.remainingInner.coerceIn(0.0, 1.0) * 360.0).toFloat().coerceAtLeast(if (card.remainingInner > 0) 10f else 0f)
+                val dispIn = com.killanovx.crucible.util.Formatters.quotaDisplayFraction(card.remainingInner, quotaDisplayMode) ?: card.remainingInner
+                val sweepIn = (dispIn.coerceIn(0.0, 1.0) * 360.0).toFloat().coerceAtLeast(if (dispIn > 0) 10f else 0f)
                 drawArc(
                     color = innerColor,
                     startAngle = -90f,
@@ -1054,6 +1062,7 @@ fun FloatingActionDock(
             .clip(pill)
             .background(c.dock)
             .border(1.dp, c.dockLine, pill)
+            .horizontalScroll(rememberScrollState())
             .padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,

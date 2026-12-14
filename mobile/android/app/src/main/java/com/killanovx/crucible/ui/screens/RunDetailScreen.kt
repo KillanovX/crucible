@@ -4,13 +4,17 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +38,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.CompareArrows
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.OpenInFull
@@ -63,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,7 +100,11 @@ import com.killanovx.crucible.ui.components.RunningPixelGrid
 import com.killanovx.crucible.ui.theme.CrucibleDimens
 import com.killanovx.crucible.ui.theme.CrucibleType
 import com.killanovx.crucible.ui.theme.LocalCrucibleColors
+import com.killanovx.crucible.util.CardAspect
+import com.killanovx.crucible.util.CardTheme
 import com.killanovx.crucible.util.Formatters
+import com.killanovx.crucible.util.ReportCardOptions
+import com.killanovx.crucible.util.ReportCardRenderer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -114,6 +125,8 @@ fun RunDetailScreen(
     onOpenTimeline: (runId: String, instId: String, title: String) -> Unit,
     onOpenFiles: (runId: String, instId: String, title: String) -> Unit,
     onOpenPreview: (runId: String, instId: String, entryPath: String, title: String) -> Unit,
+    onOpenCompare: (runId: String, mode: String, blind: Boolean) -> Unit = { _, _, _ -> },
+    onOpenDiff: (runId: String, blind: Boolean) -> Unit = { _, _ -> },
     onReuseConfig: () -> Unit,
 ) {
     val c = LocalCrucibleColors.current
@@ -122,6 +135,7 @@ fun RunDetailScreen(
     val detailsMap by repo.runDetails.collectAsState()
     val liveLogs by repo.liveLogs.collectAsState()
     val uiPrefs by repo.uiPrefs.collectAsState()
+    val allTags by repo.tags.collectAsState()
     val run = detailsMap[runId]
 
     var loading by remember { mutableStateOf(run == null) }
@@ -135,6 +149,7 @@ fun RunDetailScreen(
     var ratingInst by remember { mutableStateOf<RunInstance?>(null) }
     var verifyDialogInst by remember { mutableStateOf<RunInstance?>(null) }
     var showRenameDialog by remember { mutableStateOf(false) }
+    var showTagsDialog by remember { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -266,7 +281,8 @@ fun RunDetailScreen(
                         else if (blindMode) {
                             (inst.blindLabel ?: Formatters.blindLetter(idx)).lowercase().contains(q)
                         } else {
-                            inst.effectiveModelLabel().lowercase().contains(q) ||
+                            (inst.variantLabel?.lowercase()?.contains(q) == true) ||
+                                inst.effectiveModelLabel().lowercase().contains(q) ||
                                 inst.effectiveProviderLabel().lowercase().contains(q) ||
                                 inst.mode.lowercase().contains(q) ||
                                 inst.effort.lowercase().contains(q)
@@ -290,10 +306,41 @@ fun RunDetailScreen(
                 item {
                     Column(
                         modifier = Modifier.padding(horizontal = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(run.displayName(), style = CrucibleType.h1, color = c.text)
                         Text(Formatters.fmtDateTime(run.createdAt), style = CrucibleType.small, color = c.textMuted)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            run.tags.forEach { tg ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(CrucibleDimens.rSm))
+                                        .background(c.field)
+                                        .border(1.dp, c.surfaceBorder, RoundedCornerShape(CrucibleDimens.rSm))
+                                        .clickable { showTagsDialog = true }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                ) {
+                                    Text("#$tg", style = CrucibleType.caption, color = c.textSecondary)
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(CrucibleDimens.rSm))
+                                    .background(c.surface)
+                                    .border(1.dp, c.surfaceBorder, RoundedCornerShape(CrucibleDimens.rSm))
+                                    .clickable { showTagsDialog = true }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = if (run.tags.isEmpty()) "+ Etiqueta" else "Editar etiquetas",
+                                    style = CrucibleType.caption,
+                                    color = c.textMuted,
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -367,10 +414,63 @@ fun RunDetailScreen(
                     }
                 }
 
-                // Aviso de status ou botão retomar interrompidas
-                if (interruptedCount > 0 || !statusNotice.isNullOrBlank()) {
+                // Aviso de teto de custo/cota, regressões ou instâncias interrompidas
+                val budgetPaused = run.held && run.settings.holdReason == "budget_exceeded"
+                val unackedRegressions = if (!blindMode) run.regressions.filter { !it.acknowledged } else emptyList()
+                if (budgetPaused || unackedRegressions.isNotEmpty() || interruptedCount > 0 || !statusNotice.isNullOrBlank()) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+                            if (budgetPaused) {
+                                DnaPanel {
+                                    Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+                                        Text(
+                                            run.settings.holdMessage?.takeIf { it.isNotBlank() } ?: "Fila pausada: teto de custo ou cota atingido.",
+                                            style = CrucibleType.small,
+                                            color = c.danger,
+                                        )
+                                        DnaPrimaryButton(
+                                            text = "Retomar ignorando teto",
+                                            onClick = {
+                                                scope.launch {
+                                                    runCatching { repo.resumeRun(run.id, ignoreBudget = true) }
+                                                        .onSuccess { statusNotice = "Execução retomada ignorando teto." }
+                                                        .onFailure { statusNotice = it.message }
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                            }
+                            if (unackedRegressions.isNotEmpty()) {
+                                DnaPanel {
+                                    Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+                                        Text("Regressões detectadas", style = CrucibleType.h3, color = c.text)
+                                        unackedRegressions.forEach { reg ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    reg.message,
+                                                    style = CrucibleType.small,
+                                                    color = if (reg.severity == "danger") c.danger else c.warning,
+                                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                                )
+                                                DnaTextButton(
+                                                    text = "Ignorar",
+                                                    onClick = {
+                                                        scope.launch {
+                                                            runCatching { repo.ackAlert(run.id, reg.id) }
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             if (interruptedCount > 0) {
                                 DnaPrimaryButton(
                                     text = "Retomar $interruptedCount interrompida${if (interruptedCount > 1) "s" else ""}",
@@ -391,12 +491,23 @@ fun RunDetailScreen(
                     }
                 }
 
-                // Segmented pill (Cards / Tabela / Prompt) estilo Desktop
+                // Segmented pill (Cards / Tabela / Prompt / Comparar) estilo Desktop
                 item {
                     DnaSegmentedControl(
-                        options = listOf("cards" to "Cards", "table" to "Tabela", "prompt" to "Prompt"),
+                        options = listOf(
+                            "cards" to "Cards",
+                            "table" to "Tabela",
+                            "prompt" to "Prompt",
+                            "compare" to "Comparar",
+                        ),
                         selectedKey = tab,
-                        onSelect = { tab = it },
+                        onSelect = { chosen ->
+                            if (chosen == "compare") {
+                                onOpenCompare(run.id, "swipe", blindMode)
+                            } else {
+                                tab = chosen
+                            }
+                        },
                         surfaceContainer = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -432,6 +543,8 @@ fun RunDetailScreen(
                         itemsIndexed(visibleInstances, key = { _, pair -> pair.second.id }) { displayIdx, (origIdx, inst) ->
                             val title = if (blindMode) {
                                 inst.blindLabel?.takeIf { it.isNotBlank() } ?: Formatters.blindLetter(displayIdx)
+                            } else if (!inst.variantLabel.isNullOrBlank()) {
+                                inst.variantLabel
                             } else {
                                 buildString {
                                     append(inst.effectiveModelLabel())
@@ -483,6 +596,8 @@ fun RunDetailScreen(
                                         if (idx > 0) HorizontalDivider(color = c.border)
                                         val label = if (blindMode) {
                                             inst.blindLabel?.takeIf { it.isNotBlank() } ?: Formatters.blindLetter(idx)
+                                        } else if (!inst.variantLabel.isNullOrBlank()) {
+                                            inst.variantLabel
                                         } else {
                                             inst.effectiveModelLabel()
                                         }
@@ -502,8 +617,13 @@ fun RunDetailScreen(
                                                 Column {
                                                     Text(label, style = CrucibleType.h3, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     if (!blindMode) {
+                                                        val subLine = listOfNotNull(
+                                                            inst.variantLabel?.takeIf { it.isNotBlank() }?.let { inst.effectiveModelLabel() },
+                                                            inst.effectiveProviderLabel().takeIf { it.isNotBlank() },
+                                                            Formatters.modeLabel(inst.mode),
+                                                        ).joinToString(" · ")
                                                         Text(
-                                                            "${inst.effectiveProviderLabel()} · ${Formatters.modeLabel(inst.mode)}",
+                                                            subLine,
                                                             style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal),
                                                             color = c.textMuted,
                                                         )
@@ -527,6 +647,47 @@ fun RunDetailScreen(
                                                 }.joinToString(" · ")
                                                 Text(
                                                     extra.ifBlank { Formatters.statusLabel(inst.status) },
+                                                    style = CrucibleType.numCaption,
+                                                    color = c.textMuted,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        val consGroups = run.consistency?.groups.orEmpty()
+                        if (!blindMode && consGroups.isNotEmpty()) {
+                            item {
+                                DnaPanel {
+                                    Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2)) {
+                                        Text("Consistência (pass@1 / pass^k / σ)", style = CrucibleType.h3, color = c.text)
+                                        consGroups.forEachIndexed { idx, g ->
+                                            if (idx > 0) HorizontalDivider(color = c.border)
+                                            val name = g.variantLabel?.takeIf { it.isNotBlank() }
+                                                ?: listOfNotNull(
+                                                    g.modelLabel.ifBlank { g.model },
+                                                    g.effort.takeIf { it.isNotBlank() },
+                                                ).joinToString(" · ")
+                                            val p1 = g.passAt["1"]?.let { "${(it * 100).roundToInt()}%" } ?: "—"
+                                            val p3 = g.passPow["3"]?.let { "${(it * 100).roundToInt()}%" }
+                                            val ci = "${(g.ci95.low * 100).roundToInt()}–${(g.ci95.high * 100).roundToInt()}%"
+                                            val durMean = g.duration.mean?.let { Formatters.fmtDur(it.toLong()) } ?: "—"
+                                            val durSd = g.duration.sd?.let { "±${Formatters.fmtDur(it.toLong())}" }.orEmpty()
+                                            val costMean = g.cost.mean?.let { Formatters.fmtUsd(it) } ?: "—"
+                                            val scoreMean = g.score.mean?.let { Formatters.fmtScore(it) } ?: "—"
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(name, style = CrucibleType.small.copy(fontWeight = FontWeight.SemiBold), color = c.text)
+                                                Text(
+                                                    buildString {
+                                                        append("${g.passCount}/${g.n} aprovadas · pass@1 $p1 (IC $ci)")
+                                                        if (p3 != null) append(" · pass^3 $p3")
+                                                    },
+                                                    style = CrucibleType.numCaption,
+                                                    color = c.textSecondary,
+                                                )
+                                                Text(
+                                                    "Tempo $durMean $durSd · Custo $costMean · Nota $scoreMean",
                                                     style = CrucibleType.numCaption,
                                                     color = c.textMuted,
                                                 )
@@ -569,6 +730,8 @@ fun RunDetailScreen(
 
         // Ilha flutuante inferior estilo Crucible Desktop (.dock — Opção D!)
         if (run != null) {
+            val hideInspect = blindMode && uiPrefs.blindHideInspect
+            val canDiff = !run.workspacePurged && !hideInspect && (run.instances.size >= 2 || run.settings.gitRepo != null || run.instances.any { it.gitResult != null })
             FloatingActionDock(
                 actions = listOf(
                     DockAction(
@@ -579,6 +742,18 @@ fun RunDetailScreen(
                             blindMode = !blindMode
                             statusNotice = if (blindMode) "Avaliação às cegas ativada." else "Avaliação às cegas desativada."
                         },
+                    ),
+                    DockAction(
+                        icon = Icons.Outlined.CompareArrows,
+                        contentDescription = "Comparar / Arena",
+                        enabled = run.instances.size >= 2,
+                        onClick = { onOpenCompare(run.id, "swipe", blindMode) },
+                    ),
+                    DockAction(
+                        icon = Icons.Outlined.Code,
+                        contentDescription = "Diff de código",
+                        enabled = canDiff,
+                        onClick = { onOpenDiff(run.id, blindMode) },
                     ),
                     DockAction(
                         icon = Icons.Outlined.Replay,
@@ -744,60 +919,395 @@ fun RunDetailScreen(
         )
     }
 
+    if (showTagsDialog && run != null) {
+        var tagsText by remember(run.tags) { mutableStateOf(run.tags.joinToString(", ")) }
+        var savingTags by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { showTagsDialog = false },
+            containerColor = c.surface,
+            title = { Text("Etiquetas do benchmark", style = CrucibleType.h2, color = c.text) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
+                    DnaTextField(
+                        value = tagsText,
+                        onValueChange = { tagsText = it },
+                        label = "Etiquetas separadas por vírgula",
+                        placeholder = "Ex.: release, rapido",
+                    )
+                    if (allTags.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            allTags.forEach { info ->
+                                val active = tagsText.split(",", ";")
+                                    .map { it.trim().lowercase() }
+                                    .filter { it.isNotEmpty() }
+                                    .contains(info.name.lowercase())
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(CrucibleDimens.rSm))
+                                        .background(if (active) c.primary else c.elevated)
+                                        .border(1.dp, if (active) c.primary else c.surfaceBorder, RoundedCornerShape(CrucibleDimens.rSm))
+                                        .clickable {
+                                            val cur = tagsText.split(",", ";")
+                                                .map { it.trim().lowercase() }
+                                                .filter { it.isNotEmpty() }
+                                                .toMutableList()
+                                            if (cur.contains(info.name.lowercase())) cur.remove(info.name.lowercase())
+                                            else if (cur.size < 10) cur.add(info.name)
+                                            tagsText = cur.joinToString(", ")
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        "#${info.name}",
+                                        style = CrucibleType.caption,
+                                        color = if (active) c.onPrimary else c.textSecondary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                DnaPrimaryButton(
+                    text = if (savingTags) "Salvando…" else "Salvar",
+                    enabled = !savingTags,
+                    onClick = {
+                        savingTags = true
+                        val next = tagsText.split(",", ";")
+                            .map { it.trim().lowercase() }
+                            .filter { it.isNotEmpty() }
+                            .distinct()
+                            .take(10)
+                        scope.launch {
+                            runCatching { repo.setRunTags(run.id, next) }
+                                .onSuccess { statusNotice = "Etiquetas atualizadas." }
+                                .onFailure { statusNotice = it.message }
+                            savingTags = false
+                            showTagsDialog = false
+                        }
+                    },
+                )
+            },
+            dismissButton = { DnaTextButton("Cancelar", onClick = { showTagsDialog = false }) },
+        )
+    }
+
     if (showShareDialog && run != null) {
+        var shareTab by remember { mutableStateOf("card") } // card | cloud | md
+        var cardTheme by remember(c.isDark) { mutableStateOf(if (c.isDark) CardTheme.DARK else CardTheme.LIGHT) }
+        var cardAspect by remember { mutableStateOf(CardAspect.LANDSCAPE) }
+        var cardBlind by remember(blindMode) { mutableStateOf(blindMode) }
+        var cardMsg by remember { mutableStateOf<String?>(null) }
+
         var shareBlind by remember { mutableStateOf(true) }
         var shareVoting by remember { mutableStateOf(false) }
         var sharing by remember { mutableStateOf(false) }
         var shareUrl by remember { mutableStateOf<String?>(null) }
         var shareErr by remember { mutableStateOf<String?>(null) }
+        var votesByShare by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+        var confirmRevokeId by remember { mutableStateOf<String?>(null) }
+
+        var mdBlind by remember(blindMode) { mutableStateOf(blindMode) }
+        var mdText by remember { mutableStateOf<String?>(null) }
+        var mdLoading by remember { mutableStateOf(false) }
+        var mdErr by remember { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(shareTab, mdBlind, run.id) {
+            if (shareTab != "md") return@LaunchedEffect
+            mdLoading = true
+            mdErr = null
+            runCatching { repo.fetchReportMarkdown(run.id, mdBlind) }
+                .onSuccess {
+                    mdText = it
+                    mdLoading = false
+                }
+                .onFailure {
+                    mdErr = it.message
+                    mdLoading = false
+                }
+        }
+
+        val previewBitmap = remember(run, cardTheme, cardAspect, cardBlind, shareTab) {
+            if (shareTab == "card") {
+                ReportCardRenderer.renderBitmap(
+                    ctx,
+                    run,
+                    ReportCardOptions(aspect = cardAspect, theme = cardTheme, blind = cardBlind),
+                )
+            } else {
+                null
+            }
+        }
+
         AlertDialog(
             onDismissRequest = { showShareDialog = false },
             containerColor = c.surface,
-            title = { Text("Compartilhar benchmark", style = CrucibleType.h2, color = c.text) },
+            title = { Text("Exportar e compartilhar", style = CrucibleType.h2, color = c.text) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3)) {
-                    DnaSwitchRow("Pacote cego", "Oculta nomes de modelos e custos", shareBlind, { shareBlind = it })
-                    DnaSwitchRow("Permitir votação", "Quem abre o link escolhe o melhor resultado", shareVoting, { shareVoting = it })
-                    if (!shareUrl.isNullOrBlank()) {
-                        Text("Link publicado:", style = CrucibleType.caption, color = c.textMuted)
-                        Text(shareUrl!!, style = CrucibleType.numCaption, color = c.text)
-                    }
-                    if (!shareErr.isNullOrBlank()) {
-                        Text(shareErr!!, style = CrucibleType.small, color = c.danger)
-                    }
-                }
-            },
-            confirmButton = {
-                if (shareUrl == null) {
-                    DnaPrimaryButton(
-                        text = if (sharing) "Publicando…" else "Publicar link",
-                        enabled = !sharing,
-                        onClick = {
-                            sharing = true
-                            shareErr = null
-                            scope.launch {
-                                runCatching {
-                                    repo.shareRun(run.id, ShareRequest(blind = shareBlind, voting = shareVoting, publish = true, days = 7))
-                                }.onSuccess { info ->
-                                    sharing = false
-                                    shareUrl = info.url ?: info.file ?: "Pacote criado"
-                                    info.url?.let { u ->
-                                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        cm?.setPrimaryClip(ClipData.newPlainText("Link Crucible", u))
-                                        statusNotice = "Link copiado para a área de transferência."
-                                    }
-                                }.onFailure { err ->
-                                    sharing = false
-                                    shareErr = err.message
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s3),
+                ) {
+                    DnaSegmentedControl(
+                        options = listOf("card" to "Card imagem", "cloud" to "Link", "md" to "Markdown"),
+                        selectedKey = shareTab,
+                        onSelect = { shareTab = it },
+                        surfaceContainer = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    when (shareTab) {
+                        "card" -> {
+                            DnaSegmentedControl(
+                                options = listOf("dark" to "Escuro", "light" to "Claro"),
+                                selectedKey = if (cardTheme == CardTheme.DARK) "dark" else "light",
+                                onSelect = { cardTheme = if (it == "dark") CardTheme.DARK else CardTheme.LIGHT },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            DnaSegmentedControl(
+                                options = listOf("land" to "16:9", "port" to "4:5"),
+                                selectedKey = if (cardAspect == CardAspect.LANDSCAPE) "land" else "port",
+                                onSelect = { cardAspect = if (it == "land") CardAspect.LANDSCAPE else CardAspect.PORTRAIT },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            DnaSwitchRow(
+                                title = "Modo cego",
+                                subtitle = "Oculta modelos e custos no card",
+                                checked = cardBlind,
+                                onCheckedChange = { cardBlind = it },
+                            )
+                            if (previewBitmap != null) {
+                                Image(
+                                    bitmap = previewBitmap.asImageBitmap(),
+                                    contentDescription = "Prévia do card",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(cardAspect.width.toFloat() / cardAspect.height.toFloat())
+                                        .clip(RoundedCornerShape(CrucibleDimens.rMd))
+                                        .border(1.dp, c.border, RoundedCornerShape(CrucibleDimens.rMd)),
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s2),
+                                ) {
+                                    DnaPrimaryButton(
+                                        text = "Compartilhar",
+                                        onClick = {
+                                            runCatching {
+                                                val uri = ReportCardRenderer.writePngToCache(ctx, previewBitmap, run.id)
+                                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "image/png"
+                                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                ctx.startActivity(Intent.createChooser(intent, "Compartilhar card"))
+                                            }.onFailure { err ->
+                                                cardMsg = err.message ?: "Não foi possível abrir compartilhamento."
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    DnaSecondaryButton(
+                                        text = "Salvar galeria",
+                                        onClick = {
+                                            val ok = ReportCardRenderer.saveCardToGallery(ctx, previewBitmap, "crucible-${run.id}")
+                                            cardMsg = if (ok) "Card salvo em Pictures/Crucible." else "Não foi possível salvar na galeria."
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
                                 }
                             }
-                        },
-                    )
-                } else {
-                    DnaPrimaryButton("Fechar", onClick = { showShareDialog = false })
+                            if (!cardMsg.isNullOrBlank()) {
+                                Text(cardMsg!!, style = CrucibleType.small, color = c.textSecondary)
+                            }
+                        }
+
+                        "cloud" -> {
+                            DnaSwitchRow("Pacote cego", "Oculta nomes de modelos e custos", shareBlind, { shareBlind = it })
+                            DnaSwitchRow("Permitir votação", "Quem abre o link escolhe o melhor resultado", shareVoting, { shareVoting = it })
+                            DnaPrimaryButton(
+                                text = if (sharing) "Publicando…" else "Publicar link",
+                                enabled = !sharing,
+                                onClick = {
+                                    sharing = true
+                                    shareErr = null
+                                    scope.launch {
+                                        runCatching {
+                                            repo.shareRun(run.id, ShareRequest(blind = shareBlind, voting = shareVoting, publish = true, days = 7))
+                                        }.onSuccess { info ->
+                                            sharing = false
+                                            shareUrl = info.url ?: info.file ?: "Pacote criado"
+                                            info.url?.let { u ->
+                                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                cm?.setPrimaryClip(ClipData.newPlainText("Link Crucible", u))
+                                                statusNotice = "Link copiado para a área de transferência."
+                                            }
+                                        }.onFailure { err ->
+                                            sharing = false
+                                            shareErr = err.message
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (!shareUrl.isNullOrBlank()) {
+                                Text(shareUrl!!, style = CrucibleType.numCaption, color = c.success)
+                            }
+                            if (!shareErr.isNullOrBlank()) {
+                                Text(shareErr!!, style = CrucibleType.small, color = c.danger)
+                            }
+                            if (run.shares.isNotEmpty()) {
+                                HorizontalDivider(color = c.border)
+                                Text("Links existentes", style = CrucibleType.h3, color = c.text)
+                                run.shares.asReversed().forEach { s ->
+                                    val expired = !s.expiresAt.isNullOrBlank() && runCatching {
+                                        Instant.parse(s.expiresAt).isBefore(Instant.now())
+                                    }.getOrDefault(false)
+                                    val stLabel = when {
+                                        s.revoked -> "Revogado"
+                                        expired -> "Expirado"
+                                        else -> "Ativo"
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(CrucibleDimens.rSm))
+                                            .background(c.field)
+                                            .padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(s.id.take(8), style = CrucibleType.numCaption, color = c.text)
+                                            Text(stLabel, style = CrucibleType.caption, color = if (s.revoked || expired) c.textMuted else c.success)
+                                        }
+                                        if (!s.url.isNullOrBlank()) {
+                                            Text(s.url, style = CrucibleType.caption.copy(fontWeight = FontWeight.Normal), color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (!s.url.isNullOrBlank()) {
+                                                DnaTextButton("Copiar", onClick = {
+                                                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                    cm?.setPrimaryClip(ClipData.newPlainText("Link Crucible", s.url))
+                                                    statusNotice = "Link copiado."
+                                                })
+                                            }
+                                            if (!s.url.isNullOrBlank() && s.voting) {
+                                                DnaTextButton("Ver votos", onClick = {
+                                                    scope.launch {
+                                                        runCatching { repo.getShareVotes(run.id, s.id) }
+                                                            .onSuccess { res ->
+                                                                val summary = if (res.total == 0) {
+                                                                    "Nenhum voto ainda."
+                                                                } else {
+                                                                    res.counts.entries
+                                                                        .filter { it.value > 0 }
+                                                                        .sortedByDescending { it.value }
+                                                                        .joinToString(", ") { (k, count) ->
+                                                                            val mappedId = s.mapping[k]
+                                                                            val inst = if (mappedId != null) run.instances.find { it.id == mappedId } else null
+                                                                            val name = inst?.effectiveModelLabel() ?: k
+                                                                            "$name: $count"
+                                                                        }
+                                                                }
+                                                                votesByShare = votesByShare + (s.id to "Votos (${res.total}): $summary")
+                                                            }
+                                                            .onFailure { err ->
+                                                                votesByShare = votesByShare + (s.id to (err.message ?: "Erro ao ler votos."))
+                                                            }
+                                                    }
+                                                })
+                                            }
+                                            if (!s.revoked && !s.url.isNullOrBlank()) {
+                                                val armed = confirmRevokeId == s.id
+                                                DnaTextButton(
+                                                    text = if (armed) "Confirmar" else "Revogar",
+                                                    danger = true,
+                                                    onClick = {
+                                                        if (!armed) {
+                                                            confirmRevokeId = s.id
+                                                        } else {
+                                                            confirmRevokeId = null
+                                                            scope.launch {
+                                                                runCatching { repo.revokeShare(run.id, s.id) }
+                                                                    .onFailure { err -> shareErr = err.message }
+                                                            }
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        }
+                                        votesByShare[s.id]?.let { voteTxt ->
+                                            Text(voteTxt, style = CrucibleType.small, color = c.textSecondary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        else -> {
+                            DnaSwitchRow(
+                                title = "Modo cego",
+                                subtitle = "Oculta identidades e custos no Markdown",
+                                checked = mdBlind,
+                                onCheckedChange = { mdBlind = it },
+                            )
+                            when {
+                                mdLoading -> Text("Gerando relatório…", style = CrucibleType.small, color = c.textMuted)
+                                !mdErr.isNullOrBlank() -> Text(mdErr!!, style = CrucibleType.small, color = c.danger)
+                                !mdText.isNullOrBlank() -> {
+                                    Text(
+                                        text = mdText!!.take(2200),
+                                        style = CrucibleType.code,
+                                        color = c.text,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(190.dp)
+                                            .clip(RoundedCornerShape(CrucibleDimens.rSm))
+                                            .background(c.field)
+                                            .padding(10.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s2),
+                                    ) {
+                                        DnaPrimaryButton(
+                                            text = "Copiar",
+                                            onClick = {
+                                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                cm?.setPrimaryClip(ClipData.newPlainText("Relatório Crucible", mdText))
+                                                statusNotice = "Markdown copiado para a área de transferência."
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        DnaSecondaryButton(
+                                            text = "Compartilhar",
+                                            onClick = {
+                                                runCatching {
+                                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                                        type = "text/plain"
+                                                        putExtra(Intent.EXTRA_TEXT, mdText)
+                                                    }
+                                                    ctx.startActivity(Intent.createChooser(intent, "Compartilhar Markdown"))
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             },
-            dismissButton = { DnaTextButton("Cancelar", onClick = { showShareDialog = false }) },
+            confirmButton = { DnaPrimaryButton("Fechar", onClick = { showShareDialog = false }) },
         )
     }
 }
@@ -863,6 +1373,7 @@ private fun DesktopInstanceCard(
                         Text(title, style = CrucibleType.h2, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (!blindMode) {
                             val sub = listOfNotNull(
+                                inst.variantLabel?.takeIf { it.isNotBlank() }?.let { inst.effectiveModelLabel() },
                                 inst.effectiveProviderLabel().takeIf { it.isNotBlank() },
                                 Formatters.modeLabel(inst.mode),
                                 if (inst.repTotal > 1) "rep ${inst.rep}/${inst.repTotal}" else null,

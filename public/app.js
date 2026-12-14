@@ -146,6 +146,7 @@ const PREF_KEY = 'mm.prefs';
 const getPrefs = () => ({
   previewRealtime: true, previewHover: false, runningGlyphAnim: true, showExperimental: false,
   blindHideTime: false, blindHideTokens: false, blindHideActivity: false, blindHideInspect: false,
+  quotaDisplayMode: 'free',
   ...store.get(PREF_KEY, {}),
 });
 const setPrefs = (patch) => { const next = { ...getPrefs(), ...patch }; store.set(PREF_KEY, next); return next; };
@@ -172,10 +173,10 @@ const arcDash = (remFrac) => {
   return p >= 99 ? '100 0' : p <= 0 ? '0 100' : `${Math.max(3, p)} 100`;
 };
 function popBarRow(name, remFrac, note) {
-  const color = quotaColor(remFrac);
-  const scale = remFrac == null ? 0 : Math.max(0, Math.min(1, remFrac)).toFixed(3);
-  const right = remFrac == null ? '—' : `${Math.round(remFrac * 100)}% livre`;
-  return `<div class="rp-row"><div class="rp-row-top"><span>${esc(name)}</span><span class="num c2">${esc(right)}</span></div><div class="rp-bar"><i style="background:${color};transform:scaleX(${scale})"></i></div>${note ? `<div class="c3 t-caption">${esc(note)}</div>` : ''}</div>`;
+  const d = MMFmt.quotaDisplay(remFrac, getPrefs().quotaDisplayMode);
+  const color = quotaColor(d.healthFrac);
+  const scale = d.displayFrac == null ? 0 : d.displayFrac.toFixed(3);
+  return `<div class="rp-row"><div class="rp-row-top"><span>${esc(name)}</span><span class="num c2">${esc(d.text)}</span></div><div class="rp-bar"><i style="background:${color};transform:scaleX(${scale})"></i></div>${note ? `<div class="c3 t-caption">${esc(note)}</div>` : ''}</div>`;
 }
 
 
@@ -259,18 +260,22 @@ function providerRingHtml(key) {
     footer = sumNote;
   }
 
-  const outerColor = quotaColor(remOuter);
-  const innerColor = quotaColor(remInner);
-  return `<div class="ring-item" tabindex="0" aria-label="${esc(p.label)}">
+  const dOuter = MMFmt.quotaDisplay(remOuter, getPrefs().quotaDisplayMode);
+  const dInner = MMFmt.quotaDisplay(remInner, getPrefs().quotaDisplayMode);
+  const outerColor = quotaColor(dOuter.healthFrac);
+  const innerColor = quotaColor(dInner.healthFrac);
+  const headText = dOuter.displayFrac != null ? dOuter.text : 'local';
+  const aria = dOuter.displayFrac != null ? `${p.label} — ${dOuter.text}` : p.label;
+  return `<div class="ring-item" tabindex="0" aria-label="${esc(aria)}">
     <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
       <circle class="t" cx="22" cy="22" r="20"></circle>
-      ${remOuter != null ? `<circle class="a" cx="22" cy="22" r="20" pathLength="100" transform="rotate(-90 22 22)" style="stroke:${outerColor};stroke-dasharray:${arcDash(remOuter)}"></circle>` : ''}
+      ${dOuter.displayFrac != null ? `<circle class="a" cx="22" cy="22" r="20" pathLength="100" transform="rotate(-90 22 22)" style="stroke:${outerColor};stroke-dasharray:${arcDash(dOuter.displayFrac)}"></circle>` : ''}
       <circle class="t" cx="22" cy="22" r="15"></circle>
-      ${remInner != null ? `<circle class="a" cx="22" cy="22" r="15" pathLength="100" transform="rotate(-90 22 22)" style="stroke:${innerColor};stroke-dasharray:${arcDash(remInner)}"></circle>` : ''}
+      ${dInner.displayFrac != null ? `<circle class="a" cx="22" cy="22" r="15" pathLength="100" transform="rotate(-90 22 22)" style="stroke:${innerColor};stroke-dasharray:${arcDash(dInner.displayFrac)}"></circle>` : ''}
     </svg>
     <span class="ring-icon" aria-hidden="true">${icon}</span>
     <div class="ring-pop" role="tooltip">
-      <div class="rp-head"><span>${esc(p.label)}</span><span class="c3 t-caption">${remOuter != null ? `${Math.round(remOuter * 100)}%` : 'local'}</span></div>
+      <div class="rp-head"><span>${esc(p.label)}</span><span class="c3 t-caption">${esc(headText)}</span></div>
       <div class="rp-list">${rows}</div>
       <div class="rp-note">${esc(footer)}</div>
     </div>
@@ -299,6 +304,10 @@ function addInstanceRow(inst = {}) {
   node.dataset.skills = JSON.stringify(inst.skills || []);
   node._opts = { ...(inst.options || {}) };
   node._plugins = Array.isArray(inst.plugins) ? [...inst.plugins] : [];
+  node._variantLabel = inst.variantLabel || '';
+  node._promptOverride = inst.promptOverride ?? null;
+  node._rulesOverride = inst.rulesOverride ?? null;
+  node._mcpConfig = inst.mcpConfig ? JSON.parse(JSON.stringify(inst.mcpConfig)) : null;
   node._openPanel = null;
   $('#instances').appendChild(node);
   [prov, effort, mode].forEach(enhanceSelect);
@@ -509,7 +518,22 @@ function addInstanceRow(inst = {}) {
   if (inst.model != null) { model.value = inst.model; syncEfforts(false); }
   if (inst.effort != null) effort.value = inst.effort;
   if (inst.mode) mode.value = inst.mode;
+  const vBar = $('.variant-bar', node), vInp = $('.f-variant', node), vChips = $('.variant-chips', node);
+  if (vBar && (node._variantLabel || node._promptOverride != null || node._rulesOverride != null || node._mcpConfig)) {
+    vBar.classList.remove('hidden');
+    if (vInp) {
+      vInp.value = node._variantLabel;
+      vInp.addEventListener('input', () => { node._variantLabel = vInp.value.trim(); });
+    }
+    const chips = [];
+    if (node._promptOverride != null) chips.push('<span class="icard-tag">Prompt personalizado</span>');
+    if (node._rulesOverride != null) chips.push('<span class="icard-tag">Regras personalizadas</span>');
+    if (node._mcpConfig?.mode === 'custom') chips.push(`<span class="icard-tag">MCP: ${esc(Object.keys(node._mcpConfig.servers || {}).join(', ') || 'custom')}</span>`);
+    else if (node._mcpConfig?.mode === 'none') chips.push('<span class="icard-tag">Sem MCP</span>');
+    if (vChips) vChips.innerHTML = chips.join('');
+  }
   refreshMode();
+  if (inst._openSkills) { node._openPanel = 'skills'; syncPickerBadges(); renderSkillDrawer(); }
 }
 
 // ---------------- REORDENAR INSTÂNCIAS ----------------
@@ -563,15 +587,21 @@ function addInstanceRow(inst = {}) {
   });
 })();
 
+let pendingExperiment = null;
 function readInstances() {
   return $$('#instances .inst-row').map((n) => {
     const provider = $('.f-provider', n).value;
     const mode = $('.f-mode', n).value;
+    const variantLabel = $('.f-variant', n)?.value?.trim() || n._variantLabel || '';
     return {
       provider, model: $('.f-model', n).value.trim(), effort: $('.f-effort', n).value,
       mode, skills: mode === 'skills' ? JSON.parse(n.dataset.skills || '[]') : [],
       options: { ...(n._opts || {}) },
       ...(provider === 'claude' ? { plugins: [...(n._plugins || [])] } : {}),
+      ...(variantLabel ? { variantLabel } : {}),
+      ...(n._promptOverride != null ? { promptOverride: n._promptOverride } : {}),
+      ...(n._rulesOverride != null ? { rulesOverride: n._rulesOverride } : {}),
+      ...(n._mcpConfig ? { mcpConfig: n._mcpConfig } : {}),
     };
   });
 }
@@ -624,7 +654,10 @@ function updatePromptLibInfo() {
 function selectLibPrompt(id) {
   $('#promptLib').value = id || '';
   const p = config.prompts.find((x) => x.id === id);
-  if (p) $('#prompt').value = p.prompt;
+  if (p) {
+    $('#prompt').value = p.prompt;
+    if (Array.isArray(p.followUps) && p.followUps.length) setFollowUps(p.followUps);
+  }
   updatePromptLibInfo();
 }
 
@@ -679,6 +712,11 @@ const setPick = (fn) => { $$('#suitePick input').forEach((x) => { x.checked = fn
 // ---------------- ESTIMATIVA ----------------
 // Custo pela média do histórico da mesma configuração; cota de 5 horas pela relação pp por dólar medida nos benchmarks anteriores.
 let estimateTimer = null, lastEstimate = null;
+const cleanPosNum = (v) => {
+  if (v === '' || v == null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
 function scheduleEstimate() { clearTimeout(estimateTimer); estimateTimer = setTimeout(updateEstimate, 400); }
 async function updateEstimate() {
   if (!config) return;
@@ -699,7 +737,14 @@ async function updateEstimate() {
   const pp = ests.every((e) => !e.claudeCost || e.pp != null) ? ests.reduce((a, e) => a + (e.pp || 0), 0) : null;
   const e0 = ests[0];
   const over = e0.hasClaude && pp != null && e0.current != null && e0.current * 100 + pp > 100;
-  lastEstimate = { over, pp, current: e0.current };
+  const gr = config.guardrails || {};
+  const costCap = isSuiteMode()
+    ? cleanPosNum(gr.maxSuiteCostUsd)
+    : (cleanPosNum($('#runMaxCostUsd')?.value) ?? cleanPosNum(gr.maxRunCostUsd));
+  const q5hCap = cleanPosNum($('#runMaxQuota5hPct')?.value) ?? cleanPosNum(gr.maxClaudeQuota5hPct);
+  const overCost = costCap != null && known.length > 0 && cost >= costCap;
+  const overQuotaCap = q5hCap != null && e0.hasClaude && pp != null && e0.current != null && (e0.current * 100 + pp) >= q5hCap;
+  lastEstimate = { over, overCost, overQuotaCap, pp, current: e0.current };
   const parts = [];
   parts.push(known.length ? `Custo estimado ~${fmtUsd(cost)}${missing ? `, sem histórico para ${missing} ${missing > 1 ? 'instâncias' : 'instância'}` : ''}.` : 'Sem histórico para estimar o custo.');
   if (e0.hasClaude) {
@@ -707,42 +752,89 @@ async function updateEstimate() {
     parts.push(pp != null && pp > 0 ? `Cota de 5 horas: ~+${Math.max(1, Math.round(pp))} pp${now}.` : `Cota de 5 horas: sem leituras suficientes para estimar${now}.`);
   }
   if (followUps.length) parts.push('Turnos seguintes não entram na estimativa.');
-  box.className = over ? 't-small text-warning' : 't-small c3';
-  box.textContent = (over ? 'Pode passar do limite da janela de 5 horas. ' : '') + parts.join(' ');
+  const warnMsgs = [];
+  if (overCost) warnMsgs.push(`Custo estimado excede o teto de ${fmtUsd(costCap)}.`);
+  if (overQuotaCap) warnMsgs.push(`Cota estimada excede o teto de ${Math.round(q5hCap)}%.`);
+  if (over && !overQuotaCap) warnMsgs.push('Pode passar do limite da janela de 5 horas.');
+  box.className = overCost || overQuotaCap ? 't-small text-danger' : over ? 't-small text-warning' : 't-small c3';
+  box.textContent = (warnMsgs.length ? warnMsgs.join(' ') + ' ' : '') + parts.join(' ');
 }
 
-async function submitRun() {
-  $('#formError').textContent = '';
+function collectRunPayload() {
   const suite = isSuiteMode();
+  const tags = parseTagInput($('#newTagsInput')?.value);
+  const runMaxCostUsd = cleanPosNum($('#runMaxCostUsd')?.value);
+  const runMaxQuota5hPct = cleanPosNum($('#runMaxQuota5hPct')?.value);
+  const guardrailsOverride = (runMaxCostUsd != null || runMaxQuota5hPct != null)
+    ? { ...(runMaxCostUsd != null ? { maxRunCostUsd: runMaxCostUsd } : {}), ...(runMaxQuota5hPct != null ? { maxClaudeQuota5hPct: runMaxQuota5hPct } : {}) }
+    : null;
+  let gitRepo = null;
+  if (typeof wsMode !== 'undefined' && wsMode === 'git') {
+    const selVal = $('#gitRepoSelect')?.value || '';
+    const customPath = ($('#gitCustomPath')?.value || '').trim();
+    const repoId = selVal && selVal !== '__custom__' ? selVal : '';
+    const repoPath = !repoId ? customPath : '';
+    const verifyCmd = ($('#gitVerifyCmd')?.value || '').trim();
+    gitRepo = {
+      ...(repoId ? { repoId } : {}),
+      ...(repoPath ? { repoPath } : {}),
+      ref: ($('#gitRefInput')?.value || 'HEAD').trim() || 'HEAD',
+      includeDirty: !!$('#gitIncludeDirty')?.checked,
+      rulesStrategy: $('#gitRulesStrategy')?.value || 'preserve_repo',
+      ...(verifyCmd ? { verifyCmd } : {}),
+    };
+  }
   const body = {
     promptId: suite ? undefined : $('#promptLib').value || undefined,
     prompt: suite ? undefined : $('#prompt').value,
     rules: $('#rules').value,
     instances: readInstances(),
     followUps: readFollowUps(),
+    ...(tags.length ? { tags } : {}),
     settings: {
       permissions: $('#permissions').value, timeoutMin: Number($('#timeoutMin').value), schedule: $('#schedule').value, measureQuota: $('#measureQuota').checked,
-      repeats: Math.max(1, Math.min(10, Math.round(Number($('#repeats').value)) || 1)), maxParallel: Math.max(0, Math.min(20, Math.round(Number($('#maxParallel').value)) || 0)),
+      repeats: Math.max(1, Math.min(20, Math.round(Number($('#repeats').value)) || 1)), maxParallel: Math.max(0, Math.min(20, Math.round(Number($('#maxParallel').value)) || 0)),
+      ...(pendingExperiment ? { experiment: pendingExperiment } : {}),
+      ...(guardrailsOverride ? { guardrails: guardrailsOverride } : {}),
+      ...(gitRepo ? { gitRepo } : {}),
     },
   };
-  if (suite && !readSuitePick().length) { applyNewTab('main'); return ($('#formError').textContent = 'Marque ao menos um prompt para a suíte.'); }
-  if (!suite && !body.prompt.trim()) { applyNewTab('main'); return ($('#formError').textContent = 'Escreva um prompt.'); }
-  if (!body.instances.length) { applyNewTab('main'); return ($('#formError').textContent = 'Adicione ao menos uma instância.'); }
-  if (body.instances.find((i) => i.mode === 'skills' && !i.skills.length && !(i.plugins?.length))) { applyNewTab('main'); return ($('#formError').textContent = 'Selecione ao menos uma skill ou plugin nas instâncias com skills.'); }
+  return { suite, body };
+}
 
+function validateRunPayload({ suite, body }) {
+  if (suite && !readSuitePick().length) { applyNewTab('main'); return 'Marque ao menos um prompt para a suíte.'; }
+  if (!suite && !body.prompt.trim()) { applyNewTab('main'); return 'Escreva um prompt.'; }
+  if (!body.instances.length) { applyNewTab('main'); return 'Adicione ao menos uma instância.'; }
+  if (body.instances.find((i) => i.mode === 'skills' && !i.skills.length && !(i.plugins?.length))) { applyNewTab('main'); return 'Selecione ao menos uma skill ou plugin nas instâncias com skills.'; }
+  if (body.settings?.gitRepo && !body.settings.gitRepo.repoId && !body.settings.gitRepo.repoPath) {
+    applyNewTab('main');
+    return 'Selecione ou escolha uma pasta de repositório Git válida.';
+  }
+  return null;
+}
 
+async function submitRun() {
+  $('#formError').textContent = '';
+  const { suite, body } = collectRunPayload();
+  const errMsg = validateRunPayload({ suite, body });
+  if (errMsg) return ($('#formError').textContent = errMsg);
 
   if (lastEstimate?.over && !confirm('A estimativa passa do limite da janela de 5 horas do Claude. As instâncias podem parar no meio. Rodar mesmo assim?')) return;
-  store.set('mm.lastForm', { instances: body.instances, settings: body.settings });
+  store.set('mm.lastForm', { instances: body.instances.map((i) => ({ provider: i.provider, model: i.model, effort: i.effort, mode: i.mode, skills: i.skills, options: i.options, plugins: i.plugins })), settings: body.settings });
   const label = $('#runBtn').textContent;
   $('#runBtn').disabled = true; $('#runBtn').textContent = 'Iniciando…';
   try {
     if (suite) {
       const s = await api('/api/suites', { method: 'POST', body: { ...body, promptIds: readSuitePick(), name: $('#suiteName').value } });
+      if ($('#newTagsInput')) $('#newTagsInput').value = '';
+      pendingExperiment = null;
       await loadHistory();
       location.hash = `#/suite/${s.id}`;
     } else {
       const run = await api('/api/runs', { method: 'POST', body });
+      if ($('#newTagsInput')) $('#newTagsInput').value = '';
+      pendingExperiment = null;
       await loadHistory();
       location.hash = `#/run/${run.id}`;
     }
@@ -765,8 +857,10 @@ function showView(name) {
   $('#historyView').classList.toggle('hidden', name !== 'history');
   $('#settingsView').classList.toggle('hidden', name !== 'settings');
   $('#suiteView').classList.toggle('hidden', name !== 'suite');
+  $('#promptsView')?.classList.toggle('hidden', name !== 'prompts');
   if (name !== 'suite') currentSuite = null;
   $('#navNew').classList.toggle('active', name === 'new');
+  $('#navPrompts')?.classList.toggle('active', name === 'prompts');
   $('#navHistory').classList.toggle('active', name === 'history');
   $('#navSettings').classList.toggle('active', name === 'settings');
   if (name === 'new') requestAnimationFrame(() => $('#newViewSeg')?._mm?.sync?.(true));
@@ -777,7 +871,14 @@ function showNew(prefill) {
   showView('new');
   applyNewTab('main');
   currentRun = null; markHistory();
-  const last = prefill || store.get('mm.lastForm', null);
+  if (prefill) pendingExperiment = prefill.experiment || null;
+  const savedLast = store.get('mm.lastForm', null);
+  const defPreset = (!prefill && !savedLast) ? presetsData.find((p) => p.isDefault) : null;
+  if (defPreset && !$('#instances').children.length) {
+    applyPresetToForm(defPreset, { silent: true });
+    return;
+  }
+  const last = prefill || savedLast;
   if (prefill?.prompt != null) { $('#suiteToggle').checked = false; syncSuiteMode(); $('#prompt').value = prefill.prompt; $('#promptLib').value = prefill.promptId || ''; updatePromptLibInfo(); }
   if (prefill?.suitePromptIds) {
     $('#suiteToggle').checked = true; $('#suiteName').value = prefill.suiteName || '';
@@ -785,6 +886,8 @@ function showNew(prefill) {
   }
   if (prefill) setFollowUps(prefill.followUps || []);
   if (prefill?.rules) $('#rules').value = prefill.rules;
+  if ($('#newTagsInput')) $('#newTagsInput').value = Array.isArray(prefill?.tags) ? prefill.tags.join(', ') : '';
+  if ($('#presetSelect')) $('#presetSelect').value = prefill?.presetId || '';
   if (last?.settings) {
     $('#permissions').value = last.settings.permissions || 'full';
     $('#timeoutMin').value = last.settings.timeoutMin || 20;
@@ -928,9 +1031,16 @@ function setCollapsed(id, on) {
 
 async function loadHistory() {
   const seq = ++side.seq;
-  const [runs, suites, folders] = await Promise.all([api('/api/runs'), api('/api/suites').catch(() => []), api('/api/folders').then((r) => r.folders).catch(() => [])]);
+  const [runs, suites, folders, tagsRes] = await Promise.all([
+    api('/api/runs'),
+    api('/api/suites').catch(() => []),
+    api('/api/folders').then((r) => r.folders).catch(() => []),
+    api('/api/tags').catch(() => ({ tags: [] })),
+  ]);
   if (seq !== side.seq) return; // chegou uma resposta mais nova
+  tagsData = Array.isArray(tagsRes?.tags) ? tagsRes.tags : [];
   side.data = { runs, suites, folders };
+  syncSideFilterOptions();
   drawSidebar();
 }
 function drawSidebar() {
@@ -939,27 +1049,65 @@ function drawSidebar() {
   side.pending = false;
   const { runs, suites, folders } = side.data;
   const canMove = folders.length > 0;
+  const filtering = hasActiveSideFilter();
+  const matches = (entry) => {
+    if (!filtering) return true;
+    if (sideFilter.tag && !entry.tags.includes(sideFilter.tag)) return false;
+    if (sideFilter.status && entry.statusSummary !== sideFilter.status) return false;
+    if (sideFilter.winner && entry.winnerModel !== sideFilter.winner) return false;
+    if (sideFilter.onlyErrors && !entry.hasErrors) return false;
+    if (sideFilter.q && !entry.searchText.includes(sideFilter.q)) return false;
+    return true;
+  };
   const itemHtml = (key, name, link) => `<div class="h-item" data-key="${esc(key)}">${link}${canMove
     ? `<button type="button" class="btn btn-text btn-icon h-more" data-move="${esc(key)}" aria-label="Mover ${esc(name)}" aria-haspopup="listbox" aria-expanded="false">${ICON_MORE}</button>` : ''}</div>`;
-  const items = [
+  const allItems = [
     ...runs.filter((r) => !r.suiteId || !suites.some((s) => s.id === r.suiteId)).map((r) => {
       const running = r.instances.some((i) => i.status === 'running' || i.status === 'queued');
       const key = sideKey('run', r.id), name = runName(r, 5);
-      return { key, at: r.createdAt, running, html: itemHtml(key, name, `<a href="#/run/${r.id}" data-id="${r.id}" draggable="true" title="${esc(r.prompt.slice(0, 200))}"><div class="h-prompt">${esc(name)}</div>
-        <div class="h-meta">${running ? loadingStateHtml(spinVerbFor(r.id), Date.parse(r.createdAt), 'Drive') : `${fmtDateTime(r.createdAt)} · ${r.instances.length} instâncias`}</div></a>`) };
+      const blind = !!store.get(`mm.blindOn.${r.id}`, false);
+      const tags = r.tags || [];
+      const hasErrors = r.hasErrors ?? r.instances.some((i) => i.status === 'error' || i.status === 'timeout');
+      const statusSummary = r.statusSummary || (running ? 'running' : r.held ? 'held' : r.instances.some((i) => i.status === 'interrupted') ? 'interrupted' : hasErrors ? 'error' : 'done');
+      const winnerModel = blind ? '' : (r.winner?.model || '');
+      const modelsHay = blind ? [] : (r.models || []).flatMap((m) => [m.provider, m.model, m.modelLabel]);
+      const searchText = [r.id, name, r.prompt || '', ...tags, ...modelsHay].join(' ').toLowerCase();
+      const regBadge = !blind && r.regressionsCount > 0 ? ' <span class="text-danger" title="Regressão detectada">· regressão</span>' : '';
+      return {
+        key, at: r.createdAt, running, tags, statusSummary, hasErrors, winnerModel, searchText,
+        html: itemHtml(key, name, `<a href="#/run/${r.id}" data-id="${r.id}" draggable="true" title="${esc((r.prompt || '').slice(0, 200))}"><div class="h-prompt">${esc(name)}</div>
+          <div class="h-meta">${running ? loadingStateHtml(spinVerbFor(r.id), Date.parse(r.createdAt), 'Drive') : `${fmtDateTime(r.createdAt)} · ${r.instances.length} instâncias${regBadge}`}</div>${tags.length ? `<div class="h-meta-sub">${esc(tags.map((t) => `#${t}`).join(' '))}</div>` : ''}</a>`),
+      };
     }),
     ...suites.map((s) => {
       const key = sideKey('suite', s.id);
-      return { key, at: s.createdAt, running: !!s.running, html: itemHtml(key, s.name, `<a href="#/suite/${s.id}" data-suite="${s.id}" draggable="true"><div class="h-prompt">${esc(s.name)}</div>
-        <div class="h-meta">${s.running ? `${loadingStateHtml(spinVerbFor('suite:' + s.id), Date.parse(s.createdAt), 'Drive')} · ` : ''}Suíte · ${s.finished} de ${s.count} prompts</div></a>`) };
+      const tags = s.tags || [];
+      const hasErrors = !!s.hasErrors;
+      const statusSummary = s.statusSummary || (s.running ? 'running' : s.cancelled ? 'cancelled' : 'done');
+      const searchText = [s.id, s.name || '', ...tags].join(' ').toLowerCase();
+      return {
+        key, at: s.createdAt, running: !!s.running, tags, statusSummary, hasErrors, winnerModel: '', searchText,
+        html: itemHtml(key, s.name, `<a href="#/suite/${s.id}" data-suite="${s.id}" draggable="true"><div class="h-prompt">${esc(s.name)}</div>
+          <div class="h-meta">${s.running ? `${loadingStateHtml(spinVerbFor('suite:' + s.id), Date.parse(s.createdAt), 'Drive')} · ` : ''}Suíte · ${s.finished} de ${s.count} prompts</div>${tags.length ? `<div class="h-meta-sub">${esc(tags.map((t) => `#${t}`).join(' '))}</div>` : ''}</a>`),
+      };
     }),
   ].sort((a, b) => b.at.localeCompare(a.at));
+  const items = allItems.filter(matches);
+  $('#sfClearBtn')?.classList.toggle('hidden', !filtering);
+  const statusEl = $('#sideFilterStatus');
+  if (statusEl) {
+    statusEl.classList.toggle('hidden', !filtering);
+    if (filtering) {
+      statusEl.textContent = items.length ? `Mostrando ${items.length} de ${allItems.length}` : 'Nenhum item encontrado';
+    }
+  }
   const placed = new Set();
   const folderHtml = folders.map((f) => {
     const keys = new Set(f.items.map((it) => sideKey(it.type, it.id)));
     const mine = items.filter((x) => keys.has(x.key) && !placed.has(x.key));
     mine.forEach((x) => placed.add(x.key));
-    const closed = isCollapsed(f.id);
+    if (filtering && !mine.length) return '';
+    const closed = filtering ? false : isCollapsed(f.id);
     const running = mine.filter((x) => x.running).length;
     const count = `${mine.length} ${mine.length === 1 ? 'item' : 'itens'}`;
     return `<div class="h-folder${closed ? ' is-collapsed' : ''}" data-folder="${f.id}">
@@ -972,9 +1120,9 @@ function drawSidebar() {
     </div>`;
   }).join('');
   const loose = items.filter((x) => !placed.has(x.key));
-  const rootDrop = canMove ? '<div class="h-rootdrop" aria-hidden="true">Solte aqui para tirar da pasta</div>' : '';
+  const rootDrop = canMove && !filtering ? '<div class="h-rootdrop" aria-hidden="true">Solte aqui para tirar da pasta</div>' : '';
   const historyEl = $('#history');
-  historyEl.innerHTML = (folderHtml + rootDrop + loose.map((x) => x.html).join('')) || '<span class="hint" style="padding: 0 var(--s2)">Nenhum benchmark ainda.</span>';
+  historyEl.innerHTML = (folderHtml + rootDrop + loose.map((x) => x.html).join('')) || `<span class="hint" style="padding: 0 var(--s2)">${filtering ? 'Nenhum resultado para o filtro atual.' : 'Nenhum benchmark ainda.'}</span>`;
   syncLoadingTimers();
   markHistory();
 }
@@ -1148,7 +1296,7 @@ function runName(r, words = 6) {
 // Às cegas é opcional e começa desligado (chave nova: ignora o padrão antigo, que ligava sozinho).
 const isBlind = () => currentRun && store.get(`mm.blindOn.${currentRun.id}`, false);
 function blindMask() {
-  if (!isBlind()) return { active: false, cost: false, time: false, tokens: false, activity: false, inspect: false };
+  if (!isBlind()) return { active: false, cost: false, time: false, tokens: false, activity: false, inspect: false, experiment: false };
   const p = getPrefs();
   return {
     active: true,
@@ -1157,6 +1305,7 @@ function blindMask() {
     tokens: !!p.blindHideTokens,
     activity: !!p.blindHideActivity,
     inspect: !!p.blindHideInspect,
+    experiment: true,
   };
 }
 const RUN_SORT_OPTS = [
@@ -1191,14 +1340,20 @@ function syncRunSort() {
   if (sel.value !== want) sel.value = want;
 }
 const repTag = (i) => (i.repTotal > 1 ? ` #${i.rep}` : '');
-const instTitle = (i) => (isBlind() ? i.blindLabel : `${i.modelLabel}${i.effort ? ' · ' + i.effort : ''}${repTag(i)}`);
-const instSub = (i) => (isBlind() ? MODE_LABEL[i.mode] : `${i.providerLabel} · ${MODE_LABEL[i.mode]}`);
+const instTitle = (i) => (isBlind() ? i.blindLabel : (i.variantLabel ? `${i.variantLabel}${repTag(i)}` : `${i.modelLabel}${i.effort ? ' · ' + i.effort : ''}${repTag(i)}`));
+const instSub = (i) => (isBlind()
+  ? MODE_LABEL[i.mode]
+  : (i.variantLabel ? `${i.modelLabel}${i.effort ? ' · ' + i.effort : ''} · ${i.providerLabel} · ${MODE_LABEL[i.mode]}` : `${i.providerLabel} · ${MODE_LABEL[i.mode]}`));
 // Ícone do harness à esquerda do título. Nunca na avaliação às cegas: revelaria a ferramenta.
 const instIcon = (i) => (isBlind() ? '' : MMUI.harnessIcon(i.provider));
 const instTitleHtml = (i) => `${instIcon(i)}${esc(instTitle(i))}`;
 function instTagsHtml(i) {
   if (isBlind()) return '';
   const tags = [];
+  if (i.promptOverride) tags.push('<span class="icard-tag">prompt custom</span>');
+  if (i.rulesOverride != null) tags.push('<span class="icard-tag">regras custom</span>');
+  if (i.mcpConfig?.mode === 'custom') tags.push(`<span class="icard-tag"><span class="tk">mcp</span>${esc(Object.keys(i.mcpConfig.servers || {}).join(', ') || 'custom')}</span>`);
+  else if (i.mcpConfig?.mode === 'none') tags.push('<span class="icard-tag">sem mcp</span>');
   for (const s of i.skills || []) {
     const name = s.split('::')[1] || s;
     tags.push(`<span class="icard-tag" title="${esc(s)}"><span class="tk">skill</span>${esc(name)}</span>`);
@@ -1235,16 +1390,32 @@ function leaksHtml(i) {
   return `<details class="leak-box"><summary><span>${esc(head)}</span><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary><div class="leak-list">${leaks.map((l) => `<span class="leak-chip">${esc(l)}</span>`).join('')}</div></details>`;
 }
 let runViewMode = 'cards';
+let arenaState = null;
+let arenaRevealed = false;
+let arenaContentMode = 'preview';
+let arenaDeviceWidth = '100%';
+let arenaCurrentPair = null;
+let repeatsK = 1;
 function applyRunViewMode() {
+  const hasArena = (currentRun?.instances?.length || 0) >= 2;
+  $('#runArenaTabBtn')?.classList.toggle('hidden', !hasArena);
+  if (runViewMode === 'arena' && !hasArena) runViewMode = 'cards';
   if ($('#runView')) $('#runView').dataset.view = runViewMode;
   $$('#runViewSeg button[data-run-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.runView === runViewMode)));
+  $('#runViewSeg')?._mm?.sync?.(false);
   $('#cards').classList.toggle('hidden', runViewMode !== 'cards');
   $('#comparePanel').classList.toggle('hidden', runViewMode !== 'table');
   $('#repeatsPanel').classList.toggle('hidden', runViewMode !== 'table' || !currentRun?.instances?.some((i) => i.repTotal > 1));
   $('#compareTabView').classList.toggle('hidden', runViewMode !== 'compare');
+  $('#arenaTabView')?.classList.toggle('hidden', runViewMode !== 'arena');
   if (runViewMode === 'cards') { scaleThumbs(); window.CrucibleGlyph?.mountAll($('#cards')); }
   else window.CrucibleGlyph?.disposeAll($('#cards'));
   if (runViewMode === 'compare') renderCompareSide();
+  if (runViewMode === 'arena') loadArenaState();
+  else {
+    if ($('#arenaLeftStage')) $('#arenaLeftStage').innerHTML = '';
+    if ($('#arenaRightStage')) $('#arenaRightStage').innerHTML = '';
+  }
 }
 const EYE_OPEN = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>';
 const EYE_OFF = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/><path d="M2.5 13.5L13.5 2.5"/></svg>';
@@ -1314,10 +1485,15 @@ async function showRun(id) {
   if ($('#runSearch')) $('#runSearch').value = '';
   sortState = null;
   if ($('#runSort')) $('#runSort').value = '';
+  arenaState = null;
+  arenaRevealed = false;
+  arenaCurrentPair = null;
+  repeatsK = 1;
   runViewMode = 'cards';
   applyRunViewMode();
   $('#runTitle').textContent = runName(currentRun);
   $('#runDate').textContent = fmtDate(currentRun.createdAt);
+  renderTagBar($('#runTagsBar'), 'runs', currentRun.id, currentRun.tags || []);
   $('#runPromptText').textContent = currentRun.prompt;
   $('#runFollowUps').innerHTML = (currentRun.followUps || []).map((t, k) => `<div class="follow-turn"><h3>Turno ${k + 2}</h3><pre class="prompt-text prompt-open">${esc(t)}</pre></div>`).join('');
   const s = currentRun.settings || {};
@@ -1364,41 +1540,135 @@ const ckFrac = (i, total) => (i.checkScore != null && total ? i.checkScore / tot
 const fmtStat = (s, f) => (s ? `${f(s.mean)}${s.sd != null ? ` <span class="c3">±${f(s.sd)}</span>` : ''}` : '—');
 const fmtRange = (s, f) => (s && s.n > 1 ? `${f(s.best)} / ${f(s.worst)}` : '—');
 
+function stripPlotSvg(vals, meanVal) {
+  const clean = (vals || []).filter((v) => typeof v === 'number' && Number.isFinite(v));
+  if (clean.length < 2) return '';
+  let lo = Math.min(...clean);
+  let hi = Math.max(...clean);
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  const xOf = (v) => 8 + ((v - lo) / (hi - lo)) * 104;
+  const meanX = meanVal != null ? xOf(meanVal) : null;
+  const dots = clean.map((v) => `<circle cx="${xOf(v).toFixed(1)}" cy="10" r="2.6" fill="var(--text)" fill-opacity="0.72"/>`).join('');
+  const tick = meanX != null ? `<line x1="${meanX.toFixed(1)}" y1="3" x2="${meanX.toFixed(1)}" y2="17" stroke="var(--text)" stroke-width="1.5"/>` : '';
+  return `<svg class="strip-plot" viewBox="0 0 120 20" aria-hidden="true"><line x1="8" y1="10" x2="112" y2="10" stroke="var(--border-strong)" stroke-width="1"/>${dots}${tick}</svg>`;
+}
+
 function renderRepeats() {
   const panel = $('#repeatsPanel');
+  const kSeg = $('#repeatsKSeg');
+  const flakyBox = $('#repeatsFlakiness');
   const groups = new Map();
   for (const i of currentRun.instances) { const k = i.group || i.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); }
   const multi = [...groups.values()].filter((g) => g.length > 1);
-  if (!multi.length || runViewMode !== 'table') return panel.classList.add('hidden');
+  if (!multi.length || runViewMode !== 'table') {
+    kSeg?.classList.add('hidden');
+    flakyBox?.classList.add('hidden');
+    return panel.classList.add('hidden');
+  }
   panel.classList.remove('hidden');
   if (isBlind()) {
     $('#repeatsNote').textContent = '';
+    kSeg?.classList.add('hidden');
+    if (flakyBox) { flakyBox.innerHTML = ''; flakyBox.classList.add('hidden'); }
     $('#repeatsTable').innerHTML = '<tbody><tr class="empty-row"><td>Oculto na avaliação às cegas, para não revelar quais cartões são o mesmo modelo.</td></tr></tbody>';
     return;
   }
-  const ckTotal = currentRun.promptRef?.checklist?.length;
-  $('#repeatsNote').textContent = 'Média ± desvio-padrão; melhor / pior entre as repetições';
-  $('#repeatsTable').innerHTML = `<thead><tr><th>Modelo</th><th class="r">Concluídas</th><th class="r">Tempo</th><th class="r">Melhor / pior</th><th class="r">Custo</th><th class="r">Melhor / pior</th>
-    ${ckTotal ? '<th class="r">Checklist</th><th class="r">Melhor / pior</th>' : ''}<th class="r">Nota</th><th class="r">Melhor / pior</th></tr></thead><tbody>` +
-    multi.map((g) => {
-      const i0 = g[0], fin = g.filter((i) => i.status === 'done');
-      const t = stats(fin.map((i) => i.durationMs), 'low'), c = stats(fin.map((i) => costOf(i)?.v), 'low');
-      const k = stats(g.map((i) => ckFrac(i, ckTotal))), n = stats(g.map((i) => i.score));
-      return `<tr><td class="strong">${esc(`${i0.modelLabel}${i0.effort ? ' · ' + i0.effort : ''}`)} <span class="c3">${esc(MODE_LABEL[i0.mode])}</span></td><td class="r">${fin.length}/${g.length}</td>
-        <td class="r">${fmtStat(t, (x) => fmtDur(x))}</td><td class="r">${fmtRange(t, (x) => fmtDur(x))}</td>
-        <td class="r">${fmtStat(c, fmtUsd)}</td><td class="r">${fmtRange(c, fmtUsd)}</td>
-        ${ckTotal ? `<td class="r">${fmtStat(k, fmtPctN)}</td><td class="r">${fmtRange(k, fmtPctN)}</td>` : ''}
-        <td class="r">${fmtStat(n, fmtScore)}</td><td class="r">${fmtRange(n, fmtScore)}</td></tr>`;
+
+  const cons = currentRun.consistency || window.MMStats?.analyzeRunConsistency(currentRun);
+  const consGroups = cons?.groups || [];
+  if (!consGroups.length || !window.MMStats) {
+    kSeg?.classList.add('hidden');
+    if (flakyBox) flakyBox.classList.add('hidden');
+    return panel.classList.add('hidden');
+  }
+
+  const maxN = Math.max(2, cons.maxN || 2);
+  const kOptions = [...new Set([1, 2, 3, 5, maxN].filter((k) => k >= 1 && k <= maxN))].sort((a, b) => a - b);
+  if (!kOptions.includes(repeatsK)) repeatsK = kOptions[Math.min(1, kOptions.length - 1)] || 1;
+  if (kSeg) {
+    kSeg.innerHTML = kOptions.map((k) => `<button type="button" data-rep-k="${k}" aria-pressed="${k === repeatsK}">k = ${k}</button>`).join('');
+    kSeg.classList.toggle('hidden', kOptions.length < 2);
+    if (!kSeg._mm) MMUI.enhanceSegmented(kSeg);
+    else kSeg._mm.sync(false);
+    $$('button[data-rep-k]', kSeg).forEach((b) => {
+      b.onclick = () => {
+        repeatsK = Number(b.dataset.repK) || 1;
+        renderRepeats();
+      };
+    });
+  }
+
+  const fmtRate = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`);
+  const fmtCi = (ci) => (ci ? `${Math.round(ci.low * 100)}–${Math.round(ci.high * 100)}%` : '—');
+  const fmtVarStat = (st, f, { showCv = false, rawVals = null } = {}) => {
+    if (!st || st.mean == null) return '—';
+    const cvStr = showCv && st.cv != null ? ` <span class="c3">· CV ${dec((st.cv * 100).toFixed(0))}%</span>` : '';
+    const sdStr = st.sd != null ? ` <span class="c3">±${f(st.sd)}</span>` : '';
+    const plot = rawVals ? stripPlotSvg(rawVals, st.mean) : '';
+    if (plot) {
+      return `<div class="rep-metric-cell">${plot}<span>${f(st.mean)}${sdStr}${cvStr}</span></div>`;
+    }
+    return `${f(st.mean)}${sdStr}${cvStr}`;
+  };
+
+  $('#repeatsNote').textContent = `pass@k (chance de ao menos 1 acerto), pass^k (todas k) e dispersão (IC 95% Wilson)`;
+  $('#repeatsTable').innerHTML = `<thead><tr><th>Modelo</th><th class="r">Aprovadas</th><th class="r">pass@1 (IC 95%)</th><th class="r">pass@${repeatsK}</th><th class="r">pass^${repeatsK}</th><th class="r">Tempo (média ± σ · CV)</th><th class="r">Custo (média ± σ)</th><th class="r">Nota (média ± σ)</th></tr></thead><tbody>` +
+    consGroups.map((g) => {
+      const pAtK = window.MMStats.passAtK(g.n, g.passCount, repeatsK);
+      const pPowK = window.MMStats.passPowK(g.n, g.passCount, repeatsK);
+      const label = g.variantLabel || `${g.modelLabel || g.model}${g.effort ? ' · ' + g.effort : ''}`;
+      return `<tr>
+        <td class="strong">${esc(label)} <span class="c3">${esc(MODE_LABEL[g.mode] || g.mode)}</span></td>
+        <td class="r num">${g.passCount}/${g.n}</td>
+        <td class="r num">${fmtRate(g.passAt?.['1'])} <span class="c3">(${fmtCi(g.ci95)})</span></td>
+        <td class="r num">${fmtRate(pAtK)}</td>
+        <td class="r num">${fmtRate(pPowK)}</td>
+        <td class="r num">${fmtVarStat(g.duration, (x) => fmtDur(x), { showCv: true, rawVals: g.rawDurations })}</td>
+        <td class="r num">${fmtVarStat(g.cost, fmtUsd, { rawVals: g.rawCosts })}</td>
+        <td class="r num">${fmtVarStat(g.score, fmtScore)}</td>
+      </tr>`;
     }).join('') + '</tbody>';
+
+  if (flakyBox) {
+    const groupsWithChecks = consGroups.filter((g) => Array.isArray(g.checks) && g.checks.length > 0);
+    if (!groupsWithChecks.length) {
+      flakyBox.innerHTML = '';
+      flakyBox.classList.add('hidden');
+    } else {
+      const rowsHtml = groupsWithChecks.flatMap((g) => {
+        const gTitle = g.variantLabel || `${g.modelLabel || g.model}${g.effort ? ' · ' + g.effort : ''}`;
+        return g.checks.map((chk) => {
+          const sqs = chk.results.map((r, rIdx) => {
+            const cls = r === 'pass' ? 'is-pass' : r === 'fail' ? 'is-fail' : 'is-missing';
+            const lbl = r === 'pass' ? 'passou' : r === 'fail' ? 'falhou' : 'sem leitura';
+            return `<span class="flaky-sq ${cls}" title="Rep ${rIdx + 1}: ${lbl}"></span>`;
+          }).join('');
+          return `<div class="flaky-row">
+            <span class="flaky-name"><span class="strong-text">${esc(gTitle)}</span> · ${esc(chk.name)}</span>
+            <span class="flaky-squares">${sqs}<span class="t-caption c3 num" style="margin-left:6px">${chk.passed}/${chk.total}</span>${chk.flaky ? '<span class="flaky-tag text-warning">instável</span>' : ''}</span>
+          </div>`;
+        });
+      });
+      flakyBox.innerHTML = `<span class="strong-text t-small">Estabilidade por check nas repetições</span><div class="flaky-list">${rowsHtml.join('')}</div>`;
+      flakyBox.classList.remove('hidden');
+    }
+  }
 }
 
 function renderRunTotals() {
   const insts = currentRun.instances;
+  const hasArena = insts.length >= 2;
+  $('#runArenaTabBtn')?.classList.toggle('hidden', !hasArena);
+  $('#runViewSeg')?._mm?.sync?.(false);
   const running = insts.some((i) => i.status === 'running' || i.status === 'queued');
   const sum = (f) => insts.reduce((a, i) => a + (f(i) || 0), 0);
   const costs = insts.map(costOf).filter(Boolean);
   const anyEst = costs.some((c) => !c.exact);
   const unpriced = insts.filter((i) => i.tokensOut && !costOf(i)).length;
+  const maxRep = Math.max(1, ...insts.map((i) => i.repTotal || 1));
+  const consGo = !isBlind() && maxRep > 1
+    ? `<button type="button" class="btn btn-text" style="padding:0;height:auto;font-size:var(--caption-size)" data-go-repeats>Consistência · ${maxRep} repetições</button>`
+    : '';
   const q = currentRun.quota || {};
   const w5a = q.start?.windows?.five_hour, w5b = q.end?.windows?.five_hour;
   const w7a = q.start?.windows?.seven_day, w7b = q.end?.windows?.seven_day;
@@ -1459,10 +1729,10 @@ function renderRunTotals() {
   const maxDur = Math.max(0, ...insts.map((i) => i.durationMs ?? (i.startedAt ? Date.now() - new Date(i.startedAt) : 0)));
   let fourthTile = '';
   if (quotaPages.length === 0) {
-    fourthTile = metricHtml('Tempo da rodada', maxDur ? fmtDur(maxDur) : '—', `${doneCount}/${insts.length} concluídas`);
+    fourthTile = metricHtml('Tempo da rodada', maxDur ? fmtDur(maxDur) : '—', `${doneCount}/${insts.length} concluídas`, { topRight: consGo });
   } else if (quotaPages.length === 1) {
     const p = quotaPages[0];
-    fourthTile = metricHtml(p.label, p.value, p.ctx, { topRight: p.delta ? `<span class="c3 num">${esc(p.delta)}</span>` : '', bar: p.bar });
+    fourthTile = metricHtml(p.label, p.value, p.ctx, { topRight: `${consGo}${p.delta ? `<span class="c3 num">${esc(p.delta)}</span>` : ''}`, bar: p.bar });
   } else {
     if (quotaCardPage >= quotaPages.length) quotaCardPage = 0;
     const cur = quotaPages[quotaCardPage];
@@ -1475,6 +1745,7 @@ function renderRunTotals() {
       <div class="metric-top">
         <span class="label" id="quotaPageLabel">${esc(cur.label)}</span>
         <span class="metric-top-right">
+          ${consGo}
           <span class="c3 num" id="quotaPageDelta">${esc(cur.delta || '')}</span>
           <span class="metric-nav-group">
             <button type="button" class="metric-nav" data-quota-dir="-1" aria-label="Cota anterior" title="Anterior"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5"/></svg></button>
@@ -1558,7 +1829,9 @@ function cardHtml(i, deltas) {
     hasVerify() ? `<div><span class="k">Testes</span><span class="v">${testsText(i)}</span></div>` : '',
     i.turnTotal > 1 ? `<div><span class="k">Conversa</span><span class="v">${running ? `turno ${i.turn}/${i.turnTotal}` : `${i.turnTotal} turnos`}</span></div>` : '',
     !m.activity && i.toolStats ? `<div title="Chamadas de ferramenta registradas na linha do tempo"><span class="k">Ferramentas</span><span class="v">${i.toolStats.calls}</span></div>` : '',
+    i.gitResult ? `<div><span class="k">Git diff</span><span class="v">+${i.gitResult.insertions} −${i.gitResult.deletions} · ${i.gitResult.filesChanged} arq.</span></div>` : '',
   ].filter(Boolean);
+  const hasGit = !!(i.git?.isWorktree || i.gitResult || currentRun?.settings?.gitRepo);
   return `<article class="panel icard" data-id="${i.id}">
     <div class="icard-head">
       <div><div class="icard-title">${instTitleHtml(i)}</div><div class="icard-sub">${esc(instSub(i))}</div></div>
@@ -1576,6 +1849,9 @@ function cardHtml(i, deltas) {
       ${m.inspect ? '' : `<button type="button" class="btn btn-text" data-act="timeline"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Linha do tempo</button>`}
       ${m.inspect ? '' : `<button type="button" class="btn btn-text" data-act="files"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Ver arquivos</button>`}
       ${m.inspect ? '' : `<button type="button" class="btn btn-text" data-act="open"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>Abrir pasta</button>`}
+      ${!m.inspect && hasGit ? `<button type="button" class="btn btn-text" data-act="git-diff">Git diff</button>` : ''}
+      ${!m.inspect && hasGit ? `<button type="button" class="btn btn-text" data-act="git-patch">Baixar .patch</button>` : ''}
+      ${!m.inspect && hasGit && !running ? `<button type="button" class="btn btn-text" data-act="git-apply"${currentRun?.workspacePurged ? ' disabled title="Arquivos limpos"' : ''}>${i.gitAppliedBranch ? esc(`Branch: ${i.gitAppliedBranch}`) : 'Criar branch'}</button>` : ''}
       ${running ? '<button type="button" class="btn btn-text danger push" data-act="cancel">Cancelar</button>'
         : i.status === 'interrupted' ? '<button type="button" class="btn btn-text push" data-act="rerun" title="Roda esta instância do zero, na mesma pasta">Retomar</button>'
         : '<button type="button" class="btn btn-text push" data-act="retry" title="Nova repetição da mesma configuração. Esta execução fica guardada">Rodar de novo</button>'}
@@ -1585,6 +1861,101 @@ function cardHtml(i, deltas) {
       <input type="text" placeholder="Observações" aria-label="Observações" value="${esc(i.notes || '')}" data-notes>
     </div>
   </article>`;
+}
+
+function groupAbStats(list) {
+  const testRates = list.map((i) => (i.verify?.status === 'done' && i.verify.total ? (i.verify.passed / i.verify.total) * 100 : null)).filter((v) => v != null);
+  const costs = list.map((i) => costOf(i)?.v).filter((v) => v != null && Number.isFinite(v));
+  const durs = list.map((i) => i.durationMs).filter((v) => v != null && Number.isFinite(v));
+  const scores = list.map((i) => i.score).filter((v) => v != null && Number.isFinite(v));
+  const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+  return {
+    inst: list[0],
+    testPct: avg(testRates),
+    cost: avg(costs),
+    durMs: avg(durs),
+    score: avg(scores),
+  };
+}
+
+function renderAbSummary() {
+  const panel = $('#abSummaryPanel');
+  if (!panel || !currentRun) return;
+  const exp = currentRun.settings?.experiment;
+  if (isBlind() || !exp || exp.type !== 'ab' || currentRun.instances.length < 2) {
+    panel.classList.add('hidden');
+    return;
+  }
+  const byGrp = new Map();
+  for (const i of currentRun.instances) {
+    const k = i.group || i.id;
+    if (!byGrp.has(k)) byGrp.set(k, []);
+    byGrp.get(k).push(i);
+  }
+  const groups = [...byGrp.values()];
+  if (groups.length < 2) { panel.classList.add('hidden'); return; }
+  const ctrlIdx = groups.findIndex((g) => g.some((i) => i.id === exp.controlInstanceId || i.group === exp.controlInstanceId));
+  const ctrlList = groups[ctrlIdx >= 0 ? ctrlIdx : 0];
+  const ctrl = groupAbStats(ctrlList);
+  const variants = groups.filter((_, idx) => idx !== (ctrlIdx >= 0 ? ctrlIdx : 0)).map(groupAbStats);
+  if (!variants.length) { panel.classList.add('hidden'); return; }
+
+  const axisNames = { skills: 'Skills', rules: 'Regras', prompt: 'Prompt', mcp: 'MCP', custom: 'Variantes' };
+  $('#abSummaryNote').textContent = `Controle: ${ctrl.inst.variantLabel || instTitle(ctrl.inst)} · Eixo: ${axisNames[exp.axis] || 'Variantes'}`;
+  const fmtSignedUsd = (d) => `${d >= 0 ? '+' : '-'}${fmtUsd(Math.abs(d))}`;
+  const fmtSignedSec = (ms) => { const s = Math.round(ms / 1000); return `${s >= 0 ? '+' : '-'}${Math.abs(s)}s`; };
+  panel.classList.remove('hidden');
+  $('#abSummaryBody').innerHTML = `<table>
+    <thead><tr><th>Variante</th><th class="r">Testes</th><th class="r">Custo</th><th class="r">Tempo</th><th class="r">Nota</th></tr></thead>
+    <tbody>${variants.map((v) => {
+      const tCell = ctrl.testPct != null && v.testPct != null
+        ? `${Math.round(ctrl.testPct)} > ${Math.round(v.testPct)}% <span class="c3">(${v.testPct - ctrl.testPct >= 0 ? '+' : ''}${Math.round(v.testPct - ctrl.testPct)} pp)</span>`
+        : '—';
+      const cCell = ctrl.cost != null && v.cost != null
+        ? `${fmtUsd(ctrl.cost)} > ${fmtUsd(v.cost)} <span class="c3">(${fmtSignedUsd(v.cost - ctrl.cost)})</span>`
+        : '—';
+      const dCell = ctrl.durMs != null && v.durMs != null
+        ? `${fmtDur(ctrl.durMs)} > ${fmtDur(v.durMs)} <span class="c3">(${fmtSignedSec(v.durMs - ctrl.durMs)})</span>`
+        : '—';
+      const sCell = ctrl.score != null && v.score != null
+        ? `${fmtScore(ctrl.score)} > ${fmtScore(v.score)} <span class="c3">(${v.score - ctrl.score >= 0 ? '+' : ''}${fmtScore(v.score - ctrl.score)})</span>`
+        : '—';
+      return `<tr><td class="strong">${esc(v.inst.variantLabel || instTitle(v.inst))}</td><td class="r num">${tCell}</td><td class="r num">${cCell}</td><td class="r num">${dCell}</td><td class="r num">${sCell}</td></tr>`;
+    }).join('')}</tbody>
+  </table>`;
+}
+
+function renderRunPromptVariants() {
+  const box = $('#runPromptVariants');
+  if (!box || !currentRun) return;
+  if (isBlind()) { box.innerHTML = ''; return; }
+  const seen = new Set();
+  const blocks = [];
+  for (const i of currentRun.instances) {
+    const k = i.group || i.id;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const label = i.variantLabel || instTitle(i);
+    if (i.promptOverride && i.promptOverride.trim() !== (currentRun.prompt || '').trim()) {
+      const diff = myersDiff(splitLines(currentRun.prompt || ''), splitLines(i.promptOverride));
+      const changed = diff.filter((d) => d.op !== ' ');
+      const linesHtml = diff.slice(0, 120).map((d) => {
+        const cls = d.op === '+' ? 'd-add' : d.op === '-' ? 'd-del' : 'c3';
+        return `<div class="${cls}">${d.op} ${esc(d.line)}</div>`;
+      }).join('');
+      blocks.push(`<div class="ab-diff-box"><div class="strong-text t-small">Prompt · ${esc(label)} (${changed.length} alterações)</div><div class="ab-diff-pre">${linesHtml}</div></div>`);
+    }
+    if (i.rulesOverride != null && i.rulesOverride.trim() !== (currentRun.rules || '').trim()) {
+      const diff = myersDiff(splitLines(currentRun.rules || ''), splitLines(i.rulesOverride));
+      const changed = diff.filter((d) => d.op !== ' ');
+      const linesHtml = diff.slice(0, 120).map((d) => {
+        const cls = d.op === '+' ? 'd-add' : d.op === '-' ? 'd-del' : 'c3';
+        return `<div class="${cls}">${d.op} ${esc(d.line)}</div>`;
+      }).join('');
+      blocks.push(`<div class="ab-diff-box"><div class="strong-text t-small">Regras (CLAUDE.md) · ${esc(label)} (${changed.length} alterações)</div><div class="ab-diff-pre">${linesHtml}</div></div>`);
+    }
+  }
+  box.innerHTML = blocks.join('');
 }
 
 const STAGGER_MS = [0, 45, 80, 105, 125, 140];
@@ -1602,12 +1973,16 @@ function renderCards(animate = false) {
   hydrateThumbs();
   if (runViewMode === 'cards') window.CrucibleGlyph?.mountAll($('#cards'));
   scaleThumbs();
+  renderAbSummary();
+  renderRunPromptVariants();
   renderCompare();
   // Fora da aba Comparar, descarta a versão antiga (escondida): ela guardaria nomes e ícones de antes de ligar as cegas.
   if (runViewMode === 'compare') renderCompareSide(); else $('#compareSide').innerHTML = '';
   renderRepeats();
   renderRunTotals();
   renderNotice();
+  renderRegressionBanner();
+  if (runViewMode === 'arena') renderArenaTab();
   syncShareBtn();
 }
 function hydrateThumbs() {
@@ -1640,6 +2015,7 @@ function updateCard(inst) {
     if (runViewMode === 'cards') window.CrucibleGlyph?.mountAll(fresh);
     scaleThumbs();
   }
+  renderAbSummary();
   renderCompare();
   renderRepeats();
   renderRunTotals();
@@ -1824,32 +2200,139 @@ $('#cards').addEventListener('click', async (e) => {
     case 'cancel': api(`${base}/cancel`, { method: 'POST' }); break;
     case 'timeline': openTimeline(inst); break;
     case 'rerun': if (armConfirm(btn, 'Confirmar?')) { logTails[id] = []; await api(`${base}/rerun`, { method: 'POST' }); toast('Instância reiniciada'); } break;
-    case 'retry': if (armConfirm(btn, 'Nova repetição?')) { try { await api(`${base}/retry`, { method: 'POST' }); await refreshRunQuiet(); toast('Repetição criada; a anterior fica guardada'); } catch (err) { alert(err.message); } } break;
+    case 'retry': if (armConfirm(btn, 'Nova repetição?')) { try { await api(`${base}/retry`, { method: 'POST' }); await refreshRunQuiet(); toast('Repetição criada; a anterior fica guardada'); } catch (err) { toast(err.message, 'error'); } } break;
+    case 'git-diff': await openGitDiff(inst); break;
+    case 'git-patch': {
+      try {
+        const res = await api(`${base}/git-diff`);
+        if (!res.patch) { toast('Nenhuma alteração Git para exportar.'); break; }
+        const blob = new Blob([res.patch], { type: 'text/x-patch;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${currentRun.id}-${id}.patch`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        toast('Arquivo .patch baixado');
+      } catch (err) { toast(err.message, 'error'); }
+      break;
+    }
+    case 'git-apply': {
+      const cleanSlug = (currentRun.id + '-' + (inst.modelLabel || inst.model || inst.id)).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').slice(0, 56);
+      const suggested = `crucible/${cleanSlug}`;
+      if (armConfirm(btn, `Criar ${suggested}?`)) {
+        btn.disabled = true;
+        try {
+          const applied = await api(`${base}/git-apply`, { method: 'POST', body: { branchName: suggested } });
+          inst.gitAppliedBranch = applied.branch;
+          updateCard(inst);
+          toast(`Branch criada: ${applied.branch}`);
+        } catch (err) {
+          toast(err.message, 'error');
+          btn.disabled = false;
+        }
+      }
+      break;
+    }
   }
 });
 // Recarrega o benchmark aberto (instâncias novas, retomadas) sem trocar de tela.
 async function refreshRunQuiet() {
   if (!currentRun) return;
   try { currentRun = await api(`/api/runs/${currentRun.id}`); } catch { return; }
+  if (!$('#runTagsBar .tag-add-input:focus')) {
+    renderTagBar($('#runTagsBar'), 'runs', currentRun.id, currentRun.tags || []);
+  }
   renderCards();
 }
 function renderNotice() {
   const box = $('#runNotice');
   const n = currentRun.instances.filter((i) => i.status === 'interrupted').length;
   let html = '';
-  if (currentRun.held) html = '<span>Na fila da suíte: começa quando o benchmark anterior terminar.</span>';
-  else if (currentRun.workspacePurged) html = '<span>Arquivos de workspace e logs foram limpos para economizar espaço. Métricas, notas, custos e histórico seguem preservados.</span>';
-  else if (n) html = `<span class="text-warning">${n} ${n > 1 ? 'instâncias foram interrompidas' : 'instância foi interrompida'} quando o servidor reiniciou.</span>
+  if (currentRun.held && currentRun.settings?.holdReason === 'budget_exceeded') {
+    html = `<span class="text-danger">${esc(currentRun.settings.holdMessage || 'Fila pausada: teto de custo ou cota atingido.')}</span>
+      <button type="button" class="btn btn-text" id="resumeIgnoreBudgetBtn">Retomar ignorando teto</button>`;
+  } else if (currentRun.held && (currentRun.settings?.holdReason === 'waiting_quota' || currentRun.settings?.holdReason === 'waiting_window')) {
+    html = `<span class="text-warning">${esc(currentRun.settings.holdMessage || 'Execução agendada aguardando janela ou reinício de cota.')}</span>`;
+  } else if (currentRun.held) {
+    html = '<span>Na fila da suíte: começa quando o benchmark anterior terminar.</span>';
+  } else if (currentRun.workspacePurged) {
+    html = '<span>Arquivos de workspace e logs foram limpos para economizar espaço. Métricas, notas, custos e histórico seguem preservados.</span>';
+  } else if (n) {
+    html = `<span class="text-warning">${n} ${n > 1 ? 'instâncias foram interrompidas' : 'instância foi interrompida'} quando o servidor reiniciou.</span>
     <button type="button" class="btn btn-text" id="resumeRunBtn">Retomar interrompidas</button>`;
+  }
   box.innerHTML = html;
   box.classList.toggle('hidden', !html);
 }
 $('#runNotice').addEventListener('click', async (e) => {
+  const bIgnore = e.target.closest('#resumeIgnoreBudgetBtn');
+  if (bIgnore && currentRun) {
+    bIgnore.disabled = true;
+    try {
+      await api(`/api/runs/${currentRun.id}/resume`, { method: 'POST', body: { ignoreBudget: true } });
+      await refreshRunQuiet();
+      toast('Execução retomada ignorando teto.');
+    } catch (err) {
+      alert(err.message);
+      bIgnore.disabled = false;
+    }
+    return;
+  }
   const b = e.target.closest('#resumeRunBtn');
   if (!b || !currentRun) return;
   if (!confirm('Rodar do zero as instâncias interrompidas? Os arquivos parciais delas são apagados.')) return;
   b.disabled = true;
   try { await api(`/api/runs/${currentRun.id}/resume`, { method: 'POST' }); await refreshRunQuiet(); } catch (err) { alert(err.message); b.disabled = false; }
+});
+
+function renderRegressionBanner() {
+  const panel = $('#regressionPanel');
+  const body = $('#regressionBody');
+  const note = $('#regressionNote');
+  if (!panel || !body || !currentRun) return;
+  if (isBlind()) {
+    panel.classList.add('hidden');
+    body.innerHTML = '';
+    return;
+  }
+  const list = (currentRun.regressions || []).filter((a) => !a.acknowledged);
+  if (!list.length) {
+    panel.classList.add('hidden');
+    body.innerHTML = '';
+    return;
+  }
+  if (note) note.textContent = `${list.length} ${list.length === 1 ? 'alerta comparado' : 'alertas comparados'} à mediana/baseline`;
+  body.innerHTML = list.map((a) => `<div class="reg-row">
+    <div class="reg-msg">
+      <span class="st ${a.severity === 'danger' ? 'err' : 'wait'}">${a.severity === 'danger' ? 'Crítico' : 'Aviso'}</span>
+      <span>${esc(a.message)}</span>
+    </div>
+    <div class="reg-actions">
+      ${a.instanceId ? `<button type="button" class="btn btn-text" data-pin-baseline="${esc(a.instanceId)}">Fixar como nova baseline</button>` : ''}
+      <button type="button" class="btn btn-text" data-ack-alert="${esc(a.id)}">Ignorar</button>
+    </div>
+  </div>`).join('');
+  panel.classList.remove('hidden');
+}
+$('#regressionBody')?.addEventListener('click', async (e) => {
+  const pin = e.target.closest('[data-pin-baseline]');
+  if (pin && currentRun) {
+    pin.disabled = true;
+    try {
+      await api('/api/baselines', { method: 'POST', body: { runId: currentRun.id, instanceId: pin.dataset.pinBaseline } });
+      await refreshRunQuiet();
+      toast('Baseline atualizada.');
+    } catch (err) { alert(err.message); pin.disabled = false; }
+    return;
+  }
+  const ack = e.target.closest('[data-ack-alert]');
+  if (ack && currentRun) {
+    ack.disabled = true;
+    try {
+      await api(`/api/alerts/${encodeURIComponent(ack.dataset.ackAlert)}/ack`, { method: 'POST' });
+      await refreshRunQuiet();
+    } catch (err) { alert(err.message); ack.disabled = false; }
+  }
 });
 $('#cards').addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.thumb[data-act]')) { e.preventDefault(); e.target.click(); }
@@ -1964,9 +2447,14 @@ $('#reuseBtn').onclick = () => {
   location.hash = '#/';
   showNew({
     prompt: r.prompt, promptId: r.promptRef?.id, rules: r.rules, settings: r.settings, followUps: r.followUps || [],
+    experiment: r.settings?.experiment || null,
     instances: r.instances.filter((i) => !i.rep || i.rep === 1).map((i) => ({
       provider: i.provider, model: i.model, effort: i.effort, mode: i.mode, skills: i.skills,
       options: i.options, ...(Array.isArray(i.plugins) ? { plugins: i.plugins } : {}),
+      ...(i.variantLabel ? { variantLabel: i.variantLabel } : {}),
+      ...(i.promptOverride != null ? { promptOverride: i.promptOverride } : {}),
+      ...(i.rulesOverride != null ? { rulesOverride: i.rulesOverride } : {}),
+      ...(i.mcpConfig ? { mcpConfig: i.mcpConfig } : {}),
     })),
   });
 };
@@ -2011,6 +2499,15 @@ $('#runTotals').addEventListener('click', (e) => {
     }
     return;
   }
+  const goRep = e.target.closest('[data-go-repeats]');
+  if (goRep && !isBlind()) {
+    runViewMode = 'table';
+    applyRunViewMode();
+    renderCompare();
+    renderRepeats();
+    $('#repeatsPanel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return;
+  }
   if (!e.target.closest('[data-go-cost]') || blindMask().cost) return;
   runViewMode = 'table';
   sortState = { key: 'custo', dir: 1 };
@@ -2027,11 +2524,73 @@ $('#runSort').addEventListener('change', (e) => {
 });
 $$('#runViewSeg button[data-run-view]').forEach((b) => b.onclick = () => {
   runViewMode = b.dataset.runView;
+  if (runViewMode === 'arena' && currentRun && !isBlind()) {
+    store.set(`mm.blindOn.${currentRun.id}`, true);
+    renderBlindBtn(true);
+    renderCards();
+  }
   applyRunViewMode();
 });
 
 // ---------------- HISTÓRICO E USO ----------------
 let historyData = null;
+let arenaLeaderboardData = null;
+async function refreshArenaLeaderboard() {
+  try {
+    const qs = new URLSearchParams();
+    const prov = $('#hProvider')?.value;
+    const days = $('#hPeriod')?.value;
+    const cat = $('#hCategory')?.value;
+    const tag = $('#hTag')?.value;
+    if (prov) qs.set('provider', prov);
+    if (days) qs.set('period', days);
+    if (cat) qs.set('category', cat);
+    if (tag) qs.set('tag', tag);
+    arenaLeaderboardData = await api(`/api/arena/leaderboard?${qs.toString()}`);
+  } catch {
+    arenaLeaderboardData = { leaderboard: [], headToHead: {}, totalVotes: 0 };
+  }
+  renderGlobalArenaLeaderboard();
+}
+function renderGlobalArenaLeaderboard() {
+  const panel = $('#hArenaPanel');
+  const tbl = $('#hArenaTable');
+  const h2hBox = $('#hArenaH2hBox');
+  const note = $('#hArenaNote');
+  if (!panel || !tbl) return;
+  const lb = arenaLeaderboardData?.leaderboard || [];
+  const totalVotes = arenaLeaderboardData?.totalVotes || 0;
+  if (!lb.length || totalVotes === 0) {
+    panel.classList.add('hidden');
+    tbl.innerHTML = '';
+    if (h2hBox) { h2hBox.innerHTML = ''; h2hBox.classList.add('hidden'); }
+    return;
+  }
+  panel.classList.remove('hidden');
+  if (note) note.textContent = `${totalVotes} ${totalVotes === 1 ? 'voto registrado' : 'votos registrados'}`;
+  tbl.innerHTML = `<thead><tr><th class="r">Posição</th><th>Modelo</th><th>Ferramenta e modo</th><th class="r">Elo (± IC 95%)</th><th class="r">Batalhas</th><th class="r">V / E / D</th><th class="r">Win rate</th></tr></thead><tbody>` +
+    lb.map((e, idx) => `<tr>
+      <td class="r num">${idx + 1}</td>
+      <td class="strong">${esc(e.modelLabel || e.model || e.id)}${e.effort ? ` <span class="c3">${esc(e.effort)}</span>` : ''}</td>
+      <td class="has-note">${esc(e.providerLabel || e.provider || '—')}<span class="cell-note c2">${esc(MODE_LABEL[e.mode] || e.mode || '')}</span></td>
+      <td class="r num">${e.elo}${e.ciHalf ? ` <span class="c3">±${e.ciHalf}</span>` : ''}</td>
+      <td class="r num">${e.battles}</td>
+      <td class="r num">${e.wins} / ${e.ties} / ${e.losses}${e.bothBad ? ` <span class="c3">(${e.bothBad} ruins)</span>` : ''}</td>
+      <td class="r num">${e.winRate != null ? `${Math.round(e.winRate * 100)}%` : '—'}</td>
+    </tr>`).join('') + '</tbody>';
+  if (h2hBox && !h2hBox.classList.contains('hidden')) renderH2hTableHtml(h2hBox, lb, arenaLeaderboardData.headToHead);
+}
+function renderH2hTableHtml(box, lb, headToHead) {
+  if (!box || !lb?.length) return;
+  const short = (e) => `${e.modelLabel || e.model || e.id}${e.effort ? ` ${e.effort}` : ''}`;
+  box.innerHTML = `<table><thead><tr><th>Confronto</th>${lb.map((e) => `<th class="r">${esc(short(e))}</th>`).join('')}</tr></thead><tbody>` +
+    lb.map((row) => `<tr><td class="strong">${esc(short(row))}</td>${lb.map((col) => {
+      if (row.id === col.id) return '<td class="r c3">—</td>';
+      const cell = headToHead?.[row.id]?.[col.id];
+      if (!cell || (!cell.wins && !cell.ties && !cell.losses && !cell.bothBad)) return '<td class="r c3">0</td>';
+      return `<td class="r num">${cell.wins}-${cell.ties}-${cell.losses}</td>`;
+    }).join('')}</tr>`).join('') + '</tbody></table>';
+}
 async function showHistory() {
   showView('history');
   currentRun = null; markHistory();
@@ -2045,16 +2604,47 @@ async function showHistory() {
   const ps = [...new Set(historyData.rows.map(promptKey))];
   const pSel = $('#hPrompt'), pCur = pSel.value;
   pSel.innerHTML = '<option value="">Todos os prompts</option>' + ps.map((t) => `<option ${t === pCur ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  const tSel = $('#hTag');
+  if (tSel) {
+    const tCur = tSel.value;
+    const tagSet = new Set(tagsData.map((t) => t.name));
+    for (const r of historyData.rows) for (const t of (r.tags || [])) tagSet.add(t);
+    tSel.innerHTML = '<option value="">Todas as etiquetas</option>' +
+      [...tagSet].sort().map((t) => `<option value="${esc(t)}" ${t === tCur ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  }
+  const wSel = $('#hWinner');
+  if (wSel) {
+    const wCur = wSel.value;
+    const winners = new Map();
+    for (const r of (historyData.runs || [])) {
+      if (store.get(`mm.blindOn.${r.id}`, false)) continue;
+      if (r.winner?.model && !winners.has(r.winner.model)) winners.set(r.winner.model, r.winner.modelLabel || r.winner.model);
+    }
+    wSel.innerHTML = '<option value="">Qualquer vencedor</option>' +
+      [...winners.entries()].map(([m, lbl]) => `<option value="${esc(m)}" ${m === wCur ? 'selected' : ''}>${esc(lbl)}</option>`).join('');
+  }
+  await refreshArenaLeaderboard();
   renderHistory();
 }
 // Chave do prompt: título da biblioteca, ou o começo do texto quando é prompt livre (para não juntar prompts diferentes).
 const promptKey = (r) => r.promptTitle || `Livre: ${shortTitle(r.prompt, 8)}`;
 function filteredRows() {
   const q = $('#hSearch').value.trim().toLowerCase(), prov = $('#hProvider').value, days = Number($('#hPeriod').value), pt = $('#hPrompt').value, cat = $('#hCategory').value;
+  const tag = $('#hTag')?.value || '', st = $('#hStatus')?.value || '', win = $('#hWinner')?.value || '', onlyErr = !!$('#hOnlyErrors')?.checked;
   const since = days ? Date.now() - days * 86400000 : 0;
+  const winnerByRun = new Map();
+  if (win) {
+    for (const r of (historyData.runs || [])) {
+      if (!store.get(`mm.blindOn.${r.id}`, false) && r.winner?.model) winnerByRun.set(r.id, r.winner.model);
+    }
+  }
   return historyData.rows.filter((r) => (!prov || r.provider === prov) && (!since || new Date(r.createdAt) >= since) &&
     (!pt || promptKey(r) === pt) && (!cat || r.category === cat) &&
-    (!q || `${r.prompt} ${r.modelLabel} ${r.model} ${r.providerLabel}`.toLowerCase().includes(q)));
+    (!tag || (r.tags || []).includes(tag)) &&
+    (!st || (st === 'error' ? (r.status === 'error' || r.status === 'timeout') : r.status === st)) &&
+    (!win || winnerByRun.get(r.runId) === win) &&
+    (!onlyErr || r.status === 'error' || r.status === 'timeout' || r.status === 'interrupted') &&
+    (!q || `${r.prompt} ${r.modelLabel} ${r.model} ${r.providerLabel} ${(r.tags || []).join(' ')}`.toLowerCase().includes(q)));
 }
 function renderHistory() {
   if (!historyData) return;
@@ -2076,31 +2666,61 @@ function renderHistory() {
   // Ranking: uma linha por configuração (ferramenta, modelo, esforço, modo, skills), agregando todos os benchmarks do filtro.
   // Cada repetição conta como uma amostra, então o desvio mostra a instabilidade do modelo.
   const rg = {};
-  for (const r of rows) (rg[`${r.provider}|${r.model}|${r.effort}|${r.mode}|${(r.skills || []).join('+')}`] ||= []).push(r);
+  for (const r of rows) {
+    const ck = r.configKey || `${r.provider}|${r.model}|${r.effort}|${r.mode}|${(r.skills || []).slice().sort().join(',')}`;
+    (rg[ck] ||= []).push(r);
+  }
+  const eloByConfig = new Map((arenaLeaderboardData?.leaderboard || []).map((e) => [e.id, e]));
   const rankBy = $('#hRankBy').value;
-  const entries = Object.values(rg).map((g) => {
+  const entries = Object.entries(rg).map(([ck, g]) => {
     const fin = g.filter((r) => r.status === 'done');
-    return { g, n: g.length, ok: fin.length, score: stats(g.map((r) => r.score)), ck: stats(g.map((r) => ckFrac(r, r.checkTotal))),
+    const settled = g.filter((r) => !['running', 'queued'].includes(r.status));
+    const passCount = settled.filter((r) => {
+      if (r.passed != null) return !!r.passed;
+      if (r.verifyTotal > 0) return r.verifyPassed === r.verifyTotal;
+      if (r.score != null) return r.status === 'done' && r.score >= 7;
+      return r.status === 'done';
+    }).length;
+    const pass1 = settled.length && window.MMStats ? window.MMStats.passAtK(settled.length, passCount, 1) : null;
+    const passPow3 = settled.length >= 3 && window.MMStats ? window.MMStats.passPowK(settled.length, passCount, 3) : null;
+    const eloEntry = eloByConfig.get(ck) || null;
+    return { g, configKey: ck, n: g.length, ok: fin.length, pass1, passPow3, elo: eloEntry?.elo ?? null, eloEntry,
+      score: stats(g.map((r) => r.score)), ck: stats(g.map((r) => ckFrac(r, r.checkTotal))),
       cost: stats(fin.map((r) => costOf(r)?.v), 'low'), time: stats(fin.map((r) => r.durationMs), 'low'), prompts: new Set(g.map(promptKey)).size, est: fin.some((r) => costOf(r) && !costOf(r).exact),
       tests: stats(g.map((r) => (r.verifyTotal ? r.verifyPassed / r.verifyTotal : null))), passed: stats(fin.map((r) => (r.verifyTotal ? r.verifyPassed : null))) };
   });
   // Custo por teste: custo médio dividido pelos testes que passam em média (só execuções concluídas com verificação).
   for (const e of entries) e.costPerTest = e.cost && e.passed?.mean > 0 ? e.cost.mean / e.passed.mean : null;
   const anyTests = entries.some((e) => e.tests);
-  const key = { score: (e) => e.score?.mean, check: (e) => e.ck?.mean, tests: (e) => e.tests?.mean, costPerTest: (e) => e.costPerTest, cost: (e) => e.cost?.mean, time: (e) => e.time?.mean }[rankBy];
+  const showConsCol = rankBy === 'pass1' || rankBy === 'passPow3';
+  const showEloCol = rankBy === 'elo' || entries.some((e) => e.elo != null);
+  const key = {
+    score: (e) => e.score?.mean,
+    check: (e) => e.ck?.mean,
+    tests: (e) => e.tests?.mean,
+    pass1: (e) => e.pass1,
+    passPow3: (e) => e.passPow3,
+    elo: (e) => e.elo,
+    costPerTest: (e) => e.costPerTest,
+    cost: (e) => e.cost?.mean,
+    time: (e) => e.time?.mean,
+  }[rankBy];
   const dir = ['cost', 'time', 'costPerTest'].includes(rankBy) ? 1 : -1;
   entries.sort((a, b) => { const x = key(a), y = key(b); if (x == null && y == null) return b.n - a.n; if (x == null) return 1; if (y == null) return -1; return (x - y) * dir || b.n - a.n; });
   // Modo e aviso vão como segunda linha (Ferramenta e Modelo) e o total de amostras é o denominador de Sucesso: a tabela cabe a partir de 1280px.
   $('#hRank').innerHTML = `<thead><tr><th class="r">Posição</th><th>Modelo</th><th>Ferramenta e modo</th><th class="r">Sucesso</th>
-    ${anyTests ? '<th class="r">Testes</th>' : ''}<th class="r">Nota</th><th class="r">Checklist</th><th class="r">Custo</th><th class="r">Tempo</th></tr></thead><tbody>` +
+    ${showConsCol ? '<th class="r">pass@1 / pass^3</th>' : ''}${showEloCol ? '<th class="r">Elo</th>' : ''}${anyTests ? '<th class="r">Testes</th>' : ''}<th class="r">Nota</th><th class="r">Checklist</th><th class="r">Custo</th><th class="r">Tempo</th></tr></thead><tbody>` +
     (entries.map((e, idx) => { const r0 = e.g[0];
       const note = [e.n < 3 ? 'poucas amostras' : '', e.prompts > 1 ? `mistura ${e.prompts} prompts` : ''].filter(Boolean).join(', ');
+      const consTxt = e.pass1 != null ? `${Math.round(e.pass1 * 100)}%${e.passPow3 != null ? ` / ${Math.round(e.passPow3 * 100)}%` : ''}` : '—';
+      const eloTxt = e.elo != null ? `${e.elo}${e.eloEntry?.ciHalf ? ` ±${e.eloEntry.ciHalf}` : ''}` : '—';
       return `<tr><td class="r">${key(e) != null ? idx + 1 : '—'}</td>
       <td class="strong${note ? ' has-note' : ''}">${esc(r0.modelLabel)}${r0.effort ? ` <span class="c3">${esc(r0.effort)}</span>` : ''}${note ? `<span class="cell-note text-warning">${note}</span>` : ''}</td><td class="has-note">${esc(r0.providerLabel)}<span class="cell-note c2">${MODE_LABEL[r0.mode]}</span></td>
-      <td class="r">${e.ok}/${e.n}</td>${anyTests ? `<td class="r">${fmtStat(e.tests, fmtPctN)}</td>` : ''}<td class="r">${fmtStat(e.score, fmtScore)}</td><td class="r">${fmtStat(e.ck, fmtPctN)}</td>
+      <td class="r">${e.ok}/${e.n}</td>${showConsCol ? `<td class="r num">${consTxt}</td>` : ''}${showEloCol ? `<td class="r num">${eloTxt}</td>` : ''}${anyTests ? `<td class="r">${fmtStat(e.tests, fmtPctN)}</td>` : ''}<td class="r">${fmtStat(e.score, fmtScore)}</td><td class="r">${fmtStat(e.ck, fmtPctN)}</td>
       <td class="r${e.costPerTest != null ? ' has-note' : ''}">${e.cost && e.est ? '~' : ''}${fmtStat(e.cost, fmtUsd)}${e.costPerTest != null ? `<span class="cell-note c2">${e.est ? '~' : ''}${fmtUsd(e.costPerTest)} por teste</span>` : ''}</td><td class="r">${fmtStat(e.time, (x) => fmtDur(x))}</td></tr>`; }).join('') ||
-      '<tr class="empty-row"><td colspan="9">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
+      '<tr class="empty-row"><td colspan="11">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
   renderScatter(entries);
+  renderGlobalArenaLeaderboard();
 
   const groups = {};
   for (const r of rows) (groups[`${r.provider}|${r.model}|${r.effort}|${r.mode}`] ||= []).push(r);
@@ -2135,16 +2755,29 @@ function renderHistory() {
 
   $('#hRows').innerHTML = `<thead><tr><th>Data</th><th>Prompt</th><th>Ferramenta</th><th>Modelo</th><th>Esforço</th><th>Modo</th><th>Status</th><th>Alertas</th>
     <th class="r">Tempo</th><th class="r">Entrada</th><th class="r">Cache lido</th><th class="r">Saída</th><th class="r">Custo</th><th class="r">Cota 5h no início</th><th class="r">Testes</th><th class="r">Checklist</th><th class="r">Nota</th></tr></thead><tbody>` +
-    (rows.map((r) => `<tr><td class="c2">${esc(fmtDateTime(r.createdAt))}</td><td><a href="#/run/${r.runId}">${esc(runName({ name: r.runName, title: r.promptTitle, prompt: r.prompt }))}</a></td>
+    (rows.map((r) => {
+      const alertsCell = [
+        r.regressionsCount > 0 ? '<span class="text-danger">regressão</span>' : '',
+        r.askedQuestion ? '<span class="text-warning">perguntou</span>' : '',
+      ].filter(Boolean).join(' · ') || '<span class="c3">—</span>';
+      return `<tr><td class="c2">${esc(fmtDateTime(r.createdAt))}</td><td><a href="#/run/${r.runId}">${esc(runName({ name: r.runName, title: r.promptTitle, prompt: r.prompt }))}</a></td>
       <td>${esc(r.providerLabel)}</td><td class="strong">${esc(r.modelLabel)}</td><td class="c2">${esc(r.effort || '—')}</td><td class="c2">${MODE_LABEL[r.mode]}</td>
-      <td>${statusHtml(r.status)}</td><td>${r.askedQuestion ? '<span class="text-warning">perguntou</span>' : '<span class="c3">—</span>'}</td>
+      <td>${statusHtml(r.status)}</td><td>${alertsCell}</td>
       <td class="r">${fmtDur(r.durationMs)}</td><td class="r">${fmtTok(r.tokensIn)}</td><td class="r">${fmtTok(r.usage?.cacheRead)}</td><td class="r">${fmtTok(r.tokensOut)}</td>
       <td class="r">${fmtCost(r)}</td><td class="r">${pct(r.quotaStart?.windows?.five_hour?.utilization)}</td>
       <td class="r">${r.verifyTotal != null ? `${r.verifyPassed}/${r.verifyTotal}` : '—'}</td>
-      <td class="r">${r.checkScore != null ? `${r.checkScore}/${r.checkTotal}` : '—'}</td><td class="r">${r.score ?? '—'}</td></tr>`).join('') ||
+      <td class="r">${r.checkScore != null ? `${r.checkScore}/${r.checkTotal}` : '—'}</td><td class="r">${r.score ?? '—'}</td></tr>`;
+    }).join('') ||
       '<tr class="empty-row"><td colspan="17">Nenhuma instância no filtro atual.</td></tr>') + '</tbody>';
 }
-['hSearch', 'hProvider', 'hPeriod', 'hPrompt', 'hCategory', 'hRankBy', 'hQualityAxis'].forEach((id) => $('#' + id).addEventListener('input', renderHistory));
+['hSearch', 'hProvider', 'hPeriod', 'hPrompt', 'hCategory', 'hRankBy', 'hQualityAxis', 'hTag', 'hStatus', 'hWinner'].forEach((id) => $('#' + id)?.addEventListener('input', () => {
+  if (['hProvider', 'hPeriod', 'hCategory', 'hTag'].includes(id)) refreshArenaLeaderboard();
+  renderHistory();
+}));
+['hTag', 'hStatus', 'hWinner', 'hOnlyErrors'].forEach((id) => $('#' + id)?.addEventListener('change', () => {
+  if (id === 'hTag') refreshArenaLeaderboard();
+  renderHistory();
+}));
 $('#csvBtn').onclick = () => {
   if (!historyData) return;
   const cols = ['createdAt', 'runId', 'promptTitle', 'type', 'verifyPassed', 'verifyTotal', 'checkScore', 'checkTotal', 'prompt', 'provider', 'model', 'effort', 'mode', 'status', 'durationMs', 'turns', 'tokensIn', 'cacheRead', 'tokensOut', 'costUsd', 'costEstimate', 'billing', 'quota5hStart', 'quota7dStart', 'score', 'askedQuestion', 'cliVersion'];
@@ -2285,12 +2918,48 @@ function connectEvents() {
       if (currentSuite?.runIds?.includes(msg.runId)) refreshSuiteSoon();
     } else if (msg.type === 'folders') {
       loadHistory();
+    } else if (msg.type === 'tags') {
+      loadHistory();
+      if (currentRun) refreshRunQuiet();
+      if (currentSuite) refreshSuiteSoon();
+    } else if (msg.type === 'presets') {
+      loadPresets();
+    } else if (msg.type === 'prompts') {
+      reloadPromptsData();
     } else if (msg.type === 'runs') {
       loadHistory();
       if (currentRun && (!msg.runId || currentRun.id === msg.runId)) refreshRunQuiet();
       if (currentSuite) refreshSuiteSoon();
     } else if (msg.type === 'run') {
-      if (currentRun?.id === msg.runId) { currentRun.quota = msg.quota; if (msg.agyQuota !== undefined) currentRun.agyQuota = msg.agyQuota; currentRun.probe = msg.probe; renderCards(); }
+      if (currentRun?.id === msg.runId) {
+        if (msg.quota !== undefined) currentRun.quota = msg.quota;
+        if (msg.agyQuota !== undefined) currentRun.agyQuota = msg.agyQuota;
+        if (msg.probe !== undefined) currentRun.probe = msg.probe;
+        if (msg.held !== undefined) currentRun.held = msg.held;
+        if (msg.settings !== undefined) currentRun.settings = msg.settings;
+        renderCards();
+      }
+    } else if (msg.type === 'guardrail_alert' && msg.alert) {
+      if (!isBlind() && msg.alert.message) {
+        toast(msg.alert.message, msg.alert.severity === 'danger' ? 'danger' : 'warning');
+      }
+      if (currentRun?.id === msg.alert.runId) refreshRunQuiet();
+      if (currentSuite?.runIds?.includes(msg.alert.runId)) refreshSuiteSoon();
+      loadHistory();
+    } else if (msg.type === 'guardrails' && msg.config) {
+      if (config) config.guardrails = msg.config;
+      updateEstimate();
+      if (typeof renderGuardrailsSettings === 'function') renderGuardrailsSettings();
+    } else if (msg.type === 'baselines') {
+      if (typeof loadBaselines === 'function') loadBaselines();
+    } else if (msg.type === 'arena') {
+      if (currentRun?.id === msg.runId && runViewMode === 'arena') loadArenaState();
+    } else if (msg.type === 'schedules') {
+      if (Array.isArray(msg.jobs)) renderSchedulesList(msg.jobs);
+      else if (typeof loadSchedules === 'function') loadSchedules();
+      if (currentSuite) refreshSuiteSoon();
+    } else if (msg.type === 'git_repos') {
+      if (typeof loadGitRepos === 'function') loadGitRepos();
     } else if (msg.type === 'quota') {
       config.quota[msg.provider] = msg.quota; renderQuotaBox();
     } else if (msg.type === 'models') {
@@ -2474,6 +3143,11 @@ function renderSettings() {
 }
 function renderPerfPrefs() {
   const prefs = getPrefs();
+  const qMode = prefs.quotaDisplayMode === 'used' ? 'used' : 'free';
+  $$('#prefQuotaModeSeg button[data-quota-mode]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.quotaMode === qMode));
+  });
+  $('#prefQuotaModeSeg')?._mm?.sync?.(false);
   $('#prefPreviewRealtime').checked = prefs.previewRealtime;
   $('#prefPreviewHover').checked = prefs.previewHover;
   $('#prefPreviewHover').disabled = !prefs.previewRealtime;
@@ -2485,6 +3159,12 @@ function renderPerfPrefs() {
   $('#prefBlindHideActivity').checked = !!prefs.blindHideActivity;
   $('#prefBlindHideInspect').checked = !!prefs.blindHideInspect;
 }
+$$('#prefQuotaModeSeg button[data-quota-mode]').forEach((b) => b.onclick = () => {
+  setPrefs({ quotaDisplayMode: b.dataset.quotaMode === 'used' ? 'used' : 'free' });
+  renderPerfPrefs();
+  renderQuotaBox();
+  toast('Preferência salva');
+});
 $('#prefPreviewRealtime').onchange = (e) => { setPrefs({ previewRealtime: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
 $('#prefPreviewHover').onchange = (e) => { setPrefs({ previewHover: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
 $('#prefRunningGlyph').onchange = (e) => { setPrefs({ runningGlyphAnim: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
@@ -2507,8 +3187,11 @@ async function showSettings() {
   currentRun = null; markHistory();
   renderThemeSeg(true);
   renderPerfPrefs();
+  requestAnimationFrame(() => $('#prefQuotaModeSeg')?._mm?.sync?.(true));
   renderPricingSyncStatus();
   loadStorageInfo();
+  loadGuardrailsSettings();
+  loadBaselines();
   renderUpdatesCard();
   loadRemoteStatus();
   cfEditing = false; $('#cfResult').textContent = ''; $('#cfToken').value = ''; $('#cfAccountField').classList.add('hidden');
@@ -2826,7 +3509,7 @@ $('#cfResult').addEventListener('click', (e) => {
   reopenShare = settingsReturn; location.hash = `#/run/${encodeURIComponent(settingsReturn)}`;
 });
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) { navigator.clipboard?.writeText(b.dataset.copy); b.textContent = 'Copiado'; toast('Link copiado'); setTimeout(() => (b.textContent = 'Copiar link'), 1500); } });
-$$('[data-dialog-close]').forEach((b) => b.onclick = () => $('#shareModal').classList.add('hidden'));
+$$('[data-dialog-close]').forEach((b) => b.onclick = () => b.closest('.dialog-backdrop')?.classList.add('hidden'));
 $$('input[name="shareType"]').forEach((r) => r.onchange = () => { const open = $('input[name="shareType"]:checked').value === 'open'; $('#shareLogs').disabled = !open; if (!open) $('#shareLogs').checked = false; });
 $('#shareGo').onclick = async () => {
   const btn = $('#shareGo'); btn.disabled = true; btn.textContent = 'Gerando…';
@@ -3294,13 +3977,66 @@ function fillDiffSelects() {
   $('#diffA').value = diffState.a && list.some((i) => i.id === diffState.a) ? diffState.a : list[0]?.id || '';
   $('#diffB').value = diffState.b && list.some((i) => i.id === diffState.b) ? diffState.b : list[1]?.id || list[0]?.id || '';
 }
+function setDiffModalMode(gitMode) {
+  diffState.gitMode = !!gitMode;
+  const selA = $('#diffA')?.closest('.select') || $('#diffA');
+  const selB = $('#diffB')?.closest('.select') || $('#diffB');
+  const onlyWrap = $('#diffOnlyChanged')?.closest('label');
+  selA?.classList.toggle('hidden', !!gitMode);
+  selB?.classList.toggle('hidden', !!gitMode);
+  onlyWrap?.classList.toggle('hidden', !!gitMode);
+  $('#diffGitLabel')?.classList.toggle('hidden', !gitMode);
+}
+function parseUnifiedPatchByFile(patchText) {
+  const byFile = new Map();
+  if (!patchText) return byFile;
+  const blocks = patchText.split(/^diff --git /m).filter(Boolean);
+  for (const b of blocks) {
+    const firstNl = b.indexOf('\n');
+    const header = firstNl >= 0 ? b.slice(0, firstNl) : b;
+    const m = header.match(/a\/(.+?) b\/(.+)$/);
+    const rel = m ? m[2] : header.trim();
+    byFile.set(rel, `diff --git ${b}`);
+  }
+  return byFile;
+}
+async function openGitDiff(inst) {
+  if (!currentRun || !inst) return;
+  diffState.current = null;
+  diffState.gitInst = inst;
+  setDiffModalMode(true);
+  $('#diffModal').classList.remove('hidden');
+  $('#diffFiles').innerHTML = '<p class="hint" style="padding: var(--s2)">Carregando…</p>';
+  $('#diffView').innerHTML = '';
+  try {
+    const res = await api(`/api/runs/${currentRun.id}/${inst.id}/git-diff`);
+    $('#diffGitLabel').textContent = `${res.branch || 'Git'} (${res.shortSha || 'HEAD'}) > ${instTitle(inst)}`;
+    const patchMap = parseUnifiedPatchByFile(res.patch || '');
+    diffState.files = (res.files || []).map((f) => ({
+      path: f.path,
+      state: f.binary ? 'binário' : f.tooLarge ? 'grande demais' : `+${f.insertions} −${f.deletions}`,
+      patch: patchMap.get(f.path) || '',
+      binary: !!f.binary,
+      big: !!f.tooLarge,
+    }));
+    renderDiffFiles();
+    const first = diffState.files[0];
+    if (first) showDiffFile(first.path);
+    else $('#diffView').innerHTML = '<p class="hint">Nenhuma alteração encontrada neste worktree em relação à base.</p>';
+  } catch (e) {
+    $('#diffFiles').innerHTML = '';
+    $('#diffView').innerHTML = `<p class="error">${esc(e.message)}</p>`;
+  }
+}
 async function openDiff() {
-  if (!currentRun || currentRun.instances.length < 2) return alert('Comparar código precisa de ao menos duas instâncias.');
+  if (!currentRun || currentRun.instances.length < 2) return toast('Comparar código precisa de ao menos duas instâncias.');
+  setDiffModalMode(false);
   $('#diffModal').classList.remove('hidden');
   fillDiffSelects();
   await loadDiffFiles();
 }
 async function loadDiffFiles() {
+  if (diffState.gitMode) return;
   const A = currentRun.instances.find((i) => i.id === $('#diffA').value), B = currentRun.instances.find((i) => i.id === $('#diffB').value);
   diffState.a = A?.id; diffState.b = B?.id;
   $('#diffFiles').innerHTML = '<p class="hint" style="padding: var(--s2)">Carregando…</p>'; $('#diffView').innerHTML = '';
@@ -3331,7 +4067,7 @@ async function loadDiffFiles() {
   const first = diffState.files.find((f) => visibleDiffFile(f));
   if (first) showDiffFile(first.path); else $('#diffView').innerHTML = '<p class="hint">Nenhum arquivo de texto diferente entre as duas instâncias.</p>';
 }
-const visibleDiffFile = (f) => !$('#diffOnlyChanged').checked || (f.state !== 'igual');
+const visibleDiffFile = (f) => diffState.gitMode || !$('#diffOnlyChanged').checked || (f.state !== 'igual');
 function renderDiffFiles() {
   const list = diffState.files.filter(visibleDiffFile);
   $('#diffFiles').innerHTML = list.map((f) => `<button type="button" data-path="${esc(f.path)}" aria-current="${f.path === diffState.current}">
@@ -3343,6 +4079,24 @@ function showDiffFile(p) {
   if (!f) return;
   diffState.current = p;
   renderDiffFiles();
+  if (diffState.gitMode) {
+    const inst = diffState.gitInst;
+    const head = `<div class="diff-head"><h2>${esc(p)}</h2><p class="t-small c3">${esc(f.state)} · ${esc(instTitle(inst))}</p></div>`;
+    if (f.binary) { $('#diffView').innerHTML = head + '<p class="hint">Arquivo binário alterado no worktree.</p>'; return; }
+    if (f.big) { $('#diffView').innerHTML = head + '<p class="hint">Arquivo maior que 300 KB omitido do preview. Use Baixar .patch.</p>'; return; }
+    const rawLines = splitLines(f.patch || '');
+    const out = rawLines.map((line) => {
+      if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git') || line.startsWith('index ') || line.startsWith('new file') || line.startsWith('deleted file')) {
+        return `<span class="dl gap"><span></span><span></span><span></span><span>${esc(line)}</span></span>`;
+      }
+      if (line.startsWith('@@')) return `<span class="dl gap"><span></span><span></span><span></span><span>${esc(line)}</span></span>`;
+      if (line.startsWith('+')) return `<span class="dl add"><span></span><span></span><span>+</span><span>${esc(line.slice(1))}</span></span>`;
+      if (line.startsWith('-')) return `<span class="dl del"><span></span><span></span><span>−</span><span>${esc(line.slice(1))}</span></span>`;
+      return `<span class="dl"><span></span><span></span><span></span><span>${esc(line.startsWith(' ') ? line.slice(1) : line)}</span></span>`;
+    });
+    $('#diffView').innerHTML = head + `<pre class="diff-lines">${out.join('')}</pre>`;
+    return;
+  }
   const A = currentRun.instances.find((i) => i.id === diffState.a), B = currentRun.instances.find((i) => i.id === diffState.b);
   const head = `<div class="diff-head"><h2>${esc(p)}</h2><p class="t-small c3"><span class="text-danger">−</span> ${esc(instTitle(A))} · <span class="text-success">+</span> ${esc(instTitle(B))}</p></div>`;
   if (f.big) { $('#diffView').innerHTML = head + '<p class="hint">Arquivo grande demais para comparar aqui. Abra as pastas das instâncias.</p>'; return; }
@@ -3397,6 +4151,7 @@ function renderSuite() {
   const s = currentSuite;
   $('#suiteTitle').textContent = s.name;
   $('#suiteDate').textContent = fmtDate(s.createdAt);
+  renderTagBar($('#suiteTagsBar'), 'suites', s.id, s.tags || []);
   const all = s.runs.flatMap((r) => r.instances.map((i) => ({ ...i, run: r })));
   const active = all.some((i) => i.status === 'running' || i.status === 'queued');
   const resumable = all.some((i) => i.status === 'interrupted' || (i.status === 'cancelled' && !i.startedAt && !i.durationMs));
@@ -3413,26 +4168,52 @@ function renderSuite() {
     metricHtml('Custo', costs.length ? (est ? '~' : '') + fmtUsd(costs.reduce((a, c) => a + c.v, 0)) : '—', est ? 'Parte estimada' : 'Informado pelos CLIs') +
     metricHtml('Tempo somado', fmtDur(all.reduce((a, i) => a + (i.durationMs || 0), 0)), 'Soma das instâncias');
 
+  const budgetRun = s.runs.find((r) => r.held && r.holdReason === 'budget_exceeded');
+  const waitRun = s.runs.find((r) => r.held && (r.holdReason === 'waiting_quota' || r.holdReason === 'waiting_window'));
+  const sNotice = $('#suiteNotice');
+  if (sNotice) {
+    if (budgetRun) {
+      sNotice.innerHTML = `<span class="text-danger">${esc(budgetRun.holdMessage || 'Suíte pausada: teto de custo ou cota atingido.')}</span>
+        <button type="button" class="btn btn-text" id="resumeSuiteIgnoreBudgetBtn">Retomar ignorando teto</button>`;
+      sNotice.classList.remove('hidden');
+    } else if (waitRun) {
+      sNotice.innerHTML = `<span class="text-warning">${esc(waitRun.holdMessage || 'Suíte agendada aguardando janela noturna ou reinício de cota.')}</span>`;
+      sNotice.classList.remove('hidden');
+    } else {
+      sNotice.innerHTML = '';
+      sNotice.classList.add('hidden');
+    }
+  }
+
   // Agrupa por slot (posição da configuração); cada repetição é uma amostra.
   const slots = new Map();
   for (const i of all) { const k = i.slot ?? i.group; if (!slots.has(k)) slots.set(k, []); slots.get(k).push(i); }
   const label = (g) => { const i = g[0]; return `${esc(i.modelLabel)}${i.effort ? ` <span class="c3">${esc(i.effort)}</span>` : ''}`; };
   const vFrac = (i) => (i.verify?.status === 'done' && i.verify.total ? i.verify.passed / i.verify.total : null);
-  const board = [...slots.values()].map((g) => ({
-    g, tests: stats(g.map(vFrac)), ck: stats(g.map((i) => ckFrac(i, i.run.checkTotal))), score: stats(g.map((i) => i.score)),
-    cost: g.map(costOf).filter(Boolean).reduce((a, c) => a + c.v, 0), est: g.some((i) => costOf(i) && !costOf(i).exact), time: g.reduce((a, i) => a + (i.durationMs || 0), 0),
-    ok: g.filter((i) => i.status === 'done').length,
-  }));
+  const board = [...slots.values()].map((g) => {
+    const settled = g.filter((i) => !ACTIVE_ST.has(i.status));
+    const passCount = settled.filter((i) => window.MMStats?.isInstancePass?.(i) ?? (i.verify?.total > 0 ? i.verify.passed === i.verify.total : i.score != null ? i.status === 'done' && i.score >= 7 : i.status === 'done')).length;
+    const pass1 = settled.length && window.MMStats ? window.MMStats.passAtK(settled.length, passCount, 1) : null;
+    const passPow3 = settled.length >= 3 && window.MMStats ? window.MMStats.passPowK(settled.length, passCount, 3) : null;
+    return {
+      g, pass1, passPow3, tests: stats(g.map(vFrac)), ck: stats(g.map((i) => ckFrac(i, i.run.checkTotal))), score: stats(g.map((i) => i.score)),
+      cost: g.map(costOf).filter(Boolean).reduce((a, c) => a + c.v, 0), est: g.some((i) => costOf(i) && !costOf(i).exact), time: g.reduce((a, i) => a + (i.durationMs || 0), 0),
+      ok: g.filter((i) => i.status === 'done').length,
+    };
+  });
   const keyOf = (e) => e.tests?.mean ?? e.ck?.mean ?? (e.score ? e.score.mean / 10 : null);
   board.sort((a, b) => { const x = keyOf(a), y = keyOf(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return y - x || a.cost - b.cost; });
   $('#suiteBoardNote').textContent = 'Média entre os prompts; ordem pelos testes, depois checklist e nota';
-  $('#suiteBoard').innerHTML = `<thead><tr><th class="r">Posição</th><th>Modelo</th><th>Ferramenta e modo</th><th class="r">Sucesso</th><th class="r">Testes</th><th class="r">Checklist</th>
+  $('#suiteBoard').innerHTML = `<thead><tr><th class="r">Posição</th><th>Modelo</th><th>Ferramenta e modo</th><th class="r">Sucesso</th><th class="r">pass@1 / pass^3</th><th class="r">Testes</th><th class="r">Checklist</th>
     <th class="r">Nota</th><th class="r">Custo total</th><th class="r">Tempo total</th></tr></thead><tbody>` +
-    (board.map((e, k) => `<tr><td class="r">${keyOf(e) != null ? k + 1 : '—'}</td><td class="strong">${label(e.g)}</td>
-      <td class="has-note">${esc(e.g[0].providerLabel)}<span class="cell-note c2">${MODE_LABEL[e.g[0].mode]}</span></td><td class="r">${e.ok}/${e.g.length}</td>
+    (board.map((e, k) => {
+      const pTxt = e.pass1 != null ? `${Math.round(e.pass1 * 100)}%${e.passPow3 != null ? ` / ${Math.round(e.passPow3 * 100)}%` : ''}` : '—';
+      return `<tr><td class="r">${keyOf(e) != null ? k + 1 : '—'}</td><td class="strong">${label(e.g)}</td>
+      <td class="has-note">${esc(e.g[0].providerLabel)}<span class="cell-note c2">${MODE_LABEL[e.g[0].mode]}</span></td><td class="r">${e.ok}/${e.g.length}</td><td class="r num">${pTxt}</td>
       <td class="r">${fmtStat(e.tests, fmtPctN)}</td><td class="r">${fmtStat(e.ck, fmtPctN)}</td><td class="r">${fmtStat(e.score, fmtScore)}</td>
-      <td class="r">${e.cost ? (e.est ? '~' : '') + fmtUsd(e.cost) : '—'}</td><td class="r">${fmtDur(e.time)}</td></tr>`).join('') ||
-      '<tr class="empty-row"><td colspan="9">Nenhuma instância ainda.</td></tr>') + '</tbody>';
+      <td class="r">${e.cost ? (e.est ? '~' : '') + fmtUsd(e.cost) : '—'}</td><td class="r">${fmtDur(e.time)}</td></tr>`;
+    }).join('') ||
+      '<tr class="empty-row"><td colspan="10">Nenhuma instância ainda.</td></tr>') + '</tbody>';
 
   // Matriz configuração × prompt: testes, ou checklist, ou status.
   const cell = (i, r) => {
@@ -3819,6 +4600,1270 @@ $('#obPromptGrid')?.addEventListener('click', (e) => {
 
 $('#reopenOnboardingBtn')?.addEventListener('click', () => openOnboarding(0));
 
+// ---------------- ONDA 1: BUSCA, ETIQUETAS E BANCADAS ----------------
+let tagsData = [];
+let presetsData = [];
+let suggestedPresetsData = [];
+let _presetDraft = null;
+const sideFilter = { q: '', tag: '', status: '', winner: '', onlyErrors: false };
+const parseTagInput = (str) => [...new Set(String(str || '').split(/[,;]/).map((t) => t.trim().toLowerCase()).filter(Boolean))].slice(0, 20);
+
+function hasActiveSideFilter() {
+  return !!(sideFilter.q || sideFilter.tag || sideFilter.status || sideFilter.winner || sideFilter.onlyErrors);
+}
+
+const SIDE_STATUS_OPTS = [
+  ['', 'Todos os status'],
+  ['running', 'Rodando'],
+  ['done', 'Concluído'],
+  ['interrupted', 'Interrompido'],
+  ['error', 'Com falha'],
+  ['held', 'Aguardando'],
+];
+
+function sideWinnersMap() {
+  const winners = new Map();
+  for (const r of (side.data?.runs || [])) {
+    if (store.get(`mm.blindOn.${r.id}`, false)) continue;
+    if (r.winner?.model && !winners.has(r.winner.model)) winners.set(r.winner.model, r.winner.modelLabel || r.winner.model);
+  }
+  return winners;
+}
+
+function syncSideFilterOptions() {
+  const tagVal = $('#sfTagBtn .select-value');
+  if (tagVal) tagVal.textContent = sideFilter.tag ? `#${sideFilter.tag}` : 'Todas as etiquetas';
+  const statusVal = $('#sfStatusBtn .select-value');
+  if (statusVal) {
+    const found = SIDE_STATUS_OPTS.find(([v]) => v === sideFilter.status);
+    statusVal.textContent = found ? found[1] : 'Todos os status';
+  }
+  const winnerVal = $('#sfWinnerBtn .select-value');
+  if (winnerVal) {
+    const winners = sideWinnersMap();
+    winnerVal.textContent = sideFilter.winner ? (winners.get(sideFilter.winner) || sideFilter.winner) : 'Qualquer vencedor';
+  }
+}
+
+function renderTagBar(el, kind, itemId, initialTags = []) {
+  if (!el) return;
+  let list = [...initialTags];
+  const draw = () => {
+    el.innerHTML = list.map((t) =>
+      `<span class="tag-chip">#${esc(t)}<button type="button" class="tag-chip-rm" data-tag-del="${esc(t)}" aria-label="Remover etiqueta ${esc(t)}"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></span>`
+    ).join('') + '<span class="tag-inline-edit"><input type="text" class="tag-add-input" placeholder="+ Etiqueta" aria-label="Adicionar etiqueta" autocomplete="off"></span>';
+    const inp = $('.tag-add-input', el);
+    const save = async (next) => {
+      try {
+        const res = await api(`/api/${kind}/${encodeURIComponent(itemId)}/tags`, { method: 'POST', body: { tags: next } });
+        list = res.tags || next;
+        if (kind === 'runs' && currentRun?.id === itemId) currentRun.tags = list;
+        if (kind === 'suites' && currentSuite?.id === itemId) currentSuite.tags = list;
+        draw();
+        loadHistory();
+      } catch (e) { toast(e.message, 'error'); }
+    };
+    const commitAdd = () => {
+      const added = parseTagInput(inp.value);
+      if (!added.length) return;
+      save([...new Set([...list, ...added])].slice(0, 10));
+    };
+    enhanceCombobox(inp, () => tagsData.filter((t) => !list.includes(t.name)).map((t) => ({ value: t.name, label: `${t.name} (${t.count})` })));
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.defaultPrevented) { e.preventDefault(); commitAdd(); }
+    });
+    inp.addEventListener('change', () => {
+      if (inp.value.trim()) commitAdd();
+    });
+    el.querySelectorAll('[data-tag-del]').forEach((b) => b.onclick = () => {
+      const t = b.dataset.tagDel;
+      save(list.filter((x) => x !== t));
+    });
+  };
+  draw();
+}
+
+async function loadPresets() {
+  try {
+    const res = await api('/api/presets');
+    presetsData = Array.isArray(res?.presets) ? res.presets : [];
+    suggestedPresetsData = Array.isArray(res?.suggestions) ? res.suggestions : [];
+  } catch { presetsData = []; suggestedPresetsData = []; }
+  syncPresetSelect();
+  if (!$('#presetsModal')?.classList.contains('hidden')) renderPresetsList();
+}
+
+function syncPresetSelect() {
+  const sel = $('#presetSelect');
+  if (!sel) return;
+  const cur = sel.value;
+  const mine = presetsData.length
+    ? `<optgroup label="Minhas bancadas">${presetsData.map((p) => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.name)}${p.isDefault ? ' (padrão)' : ''}</option>`).join('')}</optgroup>`
+    : '';
+  const suggs = suggestedPresetsData.length
+    ? `<optgroup label="Sugestões">${suggestedPresetsData.map((p) => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>`
+    : '';
+  sel.innerHTML = '<option value="">Bancadas salvas…</option>' + mine + suggs;
+}
+
+function applyPresetToForm(preset, { silent = false } = {}) {
+  if (!preset) return;
+  if ($('#newView').classList.contains('hidden')) {
+    location.hash = '#/';
+  }
+  if (Array.isArray(preset.instances) && preset.instances.length) {
+    $('#instances').innerHTML = '';
+    preset.instances.forEach((i) => addInstanceRow({ ...i }));
+  }
+  if (preset.settings) {
+    if (preset.settings.permissions) $('#permissions').value = preset.settings.permissions;
+    if (preset.settings.timeoutMin) $('#timeoutMin').value = preset.settings.timeoutMin;
+    if (preset.settings.schedule) $('#schedule').value = preset.settings.schedule;
+    $('#measureQuota').checked = preset.settings.measureQuota !== false;
+    if (preset.settings.repeats) $('#repeats').value = preset.settings.repeats;
+    if (preset.settings.maxParallel != null) $('#maxParallel').value = preset.settings.maxParallel;
+  }
+  if (preset.rules != null && preset.rules !== '') $('#rules').value = preset.rules;
+  if ($('#newTagsInput') && Array.isArray(preset.tags)) $('#newTagsInput').value = preset.tags.join(', ');
+  if ($('#presetSelect')) $('#presetSelect').value = preset.id || '';
+  syncParallelField();
+  renderNeutrality();
+  scheduleEstimate();
+  if (!silent) {
+    const missing = [...new Set((preset.instances || [])
+      .map((i) => i.provider)
+      .filter((p) => config?.availability?.[p] === false)
+      .map((p) => config?.providers?.[p]?.label || p))];
+    if (missing.length) {
+      toast(`Bancada "${preset.name}" aplicada. Atenção: ${missing.join(', ')} não encontrado nesta máquina.`);
+    } else {
+      toast(`Bancada "${preset.name}" aplicada.`);
+    }
+  }
+}
+
+function openSavePresetModal(source) {
+  if (source === 'run' && currentRun) {
+    _presetDraft = {
+      instances: currentRun.instances.filter((i) => !i.rep || i.rep === 1).map((i) => ({
+        provider: i.provider, model: i.model, effort: i.effort, mode: i.mode,
+        skills: i.skills || [], options: i.options || {}, ...(Array.isArray(i.plugins) ? { plugins: i.plugins } : {}),
+      })),
+      settings: currentRun.settings || {},
+      tags: currentRun.tags || [],
+      rules: currentRun.rules || '',
+      defaultName: runName(currentRun),
+    };
+  } else {
+    _presetDraft = {
+      instances: readInstances(),
+      settings: {
+        permissions: $('#permissions').value, timeoutMin: Number($('#timeoutMin').value), schedule: $('#schedule').value,
+        measureQuota: $('#measureQuota').checked, repeats: Number($('#repeats').value) || 1, maxParallel: Number($('#maxParallel').value) || 0,
+      },
+      tags: parseTagInput($('#newTagsInput')?.value),
+      rules: $('#rules').value || '',
+      defaultName: '',
+    };
+  }
+  if (!_presetDraft.instances?.length) { toast('Adicione ao menos uma instância para salvar a bancada.', 'error'); return; }
+  $('#spName').value = _presetDraft.defaultName || '';
+  $('#spDesc').value = '';
+  $('#spTags').value = (_presetDraft.tags || []).join(', ');
+  $('#spIncludeRules').checked = false;
+  $('#spDefault').checked = false;
+  $('#spError').textContent = '';
+  $('#savePresetModal').classList.remove('hidden');
+  $('#spName').focus();
+}
+
+function renderPresetsList() {
+  const ul = $('#presetsList');
+  if (!ul) return;
+  if (!presetsData.length) {
+    ul.innerHTML = '<li class="c3 t-small">Nenhuma bancada salva ainda. Use "Salvar bancada" ao montar instâncias.</li>';
+    return;
+  }
+  ul.innerHTML = presetsData.map((p, idx) => `<li class="preset-row" data-preset-id="${esc(p.id)}">
+    <div class="preset-meta">
+      <div class="preset-title">${esc(p.name)}${p.isDefault ? ' <span class="c2 t-caption">(padrão)</span>' : ''}</div>
+      <div class="preset-sub">${p.instances.length} instância${p.instances.length === 1 ? '' : 's'}${p.description ? ` · ${esc(p.description)}` : ''}${p.tags?.length ? ` · ${p.tags.map((t) => `#${esc(t)}`).join(' ')}` : ''}</div>
+    </div>
+    <div class="preset-actions">
+      <button type="button" class="btn btn-text t-caption" data-preset-act="apply">Usar</button>
+      <button type="button" class="btn btn-text t-caption" data-preset-act="default">${p.isDefault ? 'Desmarcar padrão' : 'Definir padrão'}</button>
+      <button type="button" class="btn btn-text t-caption" data-preset-act="dup">Duplicar</button>
+      <button type="button" class="btn btn-text btn-icon" data-preset-act="up" ${idx === 0 ? 'disabled' : ''} aria-label="Mover para cima"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg></button>
+      <button type="button" class="btn btn-text btn-icon" data-preset-act="down" ${idx === presetsData.length - 1 ? 'disabled' : ''} aria-label="Mover para baixo"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+      <button type="button" class="btn btn-text danger t-caption" data-preset-act="delete">Excluir</button>
+    </div>
+  </li>`).join('');
+}
+
+function bindWave1Controls() {
+  let searchTimer = null;
+  $('#sideSearch')?.addEventListener('input', (e) => {
+    sideFilter.q = e.target.value.trim().toLowerCase();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(drawSidebar, 100);
+  });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      const hasModal = !!document.querySelector('.modal:not(.hidden), .dialog-backdrop:not(.hidden)');
+      if (hasModal) return;
+      e.preventDefault();
+      $('#sideSearch')?.focus();
+      $('#sideSearch')?.select();
+    }
+  });
+  $('#sideFilterBtn')?.addEventListener('click', () => {
+    const box = $('#sideFilterBox');
+    const closed = box.classList.toggle('hidden');
+    $('#sideFilterBtn').setAttribute('aria-expanded', String(!closed));
+  });
+  $('#sfTagBtn')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    MMUI.popupList(btn, {
+      label: 'Filtrar por etiqueta',
+      options: [
+        { value: '', label: 'Todas as etiquetas', selected: !sideFilter.tag },
+        ...tagsData.map((t) => ({ value: t.name, label: `${t.name} (${t.count})`, selected: sideFilter.tag === t.name })),
+      ],
+      onChoose: (v) => { sideFilter.tag = v; syncSideFilterOptions(); drawSidebar(); },
+    });
+  });
+  $('#sfStatusBtn')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    MMUI.popupList(btn, {
+      label: 'Filtrar por status',
+      options: SIDE_STATUS_OPTS.map(([v, label]) => ({ value: v, label, selected: sideFilter.status === v })),
+      onChoose: (v) => { sideFilter.status = v; syncSideFilterOptions(); drawSidebar(); },
+    });
+  });
+  $('#sfWinnerBtn')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    MMUI.popupList(btn, {
+      label: 'Filtrar por vencedor',
+      options: [
+        { value: '', label: 'Qualquer vencedor', selected: !sideFilter.winner },
+        ...[...sideWinnersMap().entries()].map(([m, lbl]) => ({ value: m, label: lbl, selected: sideFilter.winner === m })),
+      ],
+      onChoose: (v) => { sideFilter.winner = v; syncSideFilterOptions(); drawSidebar(); },
+    });
+  });
+  $('#sfOnlyErrors')?.addEventListener('change', (e) => { sideFilter.onlyErrors = e.target.checked; drawSidebar(); });
+  $('#sfClearBtn')?.addEventListener('click', () => {
+    sideFilter.q = ''; sideFilter.tag = ''; sideFilter.status = ''; sideFilter.winner = ''; sideFilter.onlyErrors = false;
+    $('#sideSearch').value = '';
+    $('#sfOnlyErrors').checked = false;
+    syncSideFilterOptions();
+    drawSidebar();
+  });
+
+  $('#presetSelect')?.addEventListener('change', (e) => {
+    const id = e.target.value;
+    const p = [...presetsData, ...suggestedPresetsData].find((x) => x.id === id);
+    if (p) applyPresetToForm(p);
+  });
+  $('#savePresetBtn')?.addEventListener('click', () => openSavePresetModal('new'));
+  $('#saveRunPresetBtn')?.addEventListener('click', () => openSavePresetModal('run'));
+  $('#managePresetsBtn')?.addEventListener('click', async () => {
+    await loadPresets();
+    renderPresetsList();
+    $('#presetsModal').classList.remove('hidden');
+  });
+  $('#spConfirmBtn')?.addEventListener('click', async () => {
+    const name = $('#spName').value.trim();
+    if (!name) { $('#spError').textContent = 'Informe um nome para a bancada.'; return; }
+    if (!_presetDraft) return;
+    $('#spConfirmBtn').disabled = true; $('#spError').textContent = '';
+    try {
+      const saved = await api('/api/presets', {
+        method: 'POST',
+        body: {
+          name,
+          description: $('#spDesc').value.trim(),
+          tags: parseTagInput($('#spTags').value),
+          instances: _presetDraft.instances,
+          settings: _presetDraft.settings,
+          rules: $('#spIncludeRules').checked ? (_presetDraft.rules || '') : '',
+          isDefault: $('#spDefault').checked,
+        },
+      });
+      await loadPresets();
+      if ($('#presetSelect')) $('#presetSelect').value = saved.id;
+      $('#savePresetModal').classList.add('hidden');
+      toast('Bancada salva.');
+    } catch (e) { $('#spError').textContent = e.message; }
+    finally { $('#spConfirmBtn').disabled = false; }
+  });
+  $('#presetsList')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-preset-act]');
+    const li = e.target.closest('[data-preset-id]');
+    if (!btn || !li) return;
+    const id = li.dataset.presetId;
+    const act = btn.dataset.presetAct;
+    const idx = presetsData.findIndex((x) => x.id === id);
+    const p = presetsData[idx];
+    if (!p) return;
+    try {
+      if (act === 'apply') {
+        applyPresetToForm(p);
+        $('#presetsModal').classList.add('hidden');
+      } else if (act === 'default') {
+        await api(`/api/presets/${encodeURIComponent(id)}/update`, { method: 'POST', body: { isDefault: !p.isDefault } });
+        await loadPresets();
+      } else if (act === 'dup') {
+        await api('/api/presets', { method: 'POST', body: { ...p, id: undefined, name: `${p.name} (cópia)`, isDefault: false } });
+        await loadPresets();
+      } else if (act === 'up' && idx > 0) {
+        const order = presetsData.map((x) => x.id);
+        [order[idx - 1], order[idx]] = [order[idx], order[idx - 1]];
+        await api('/api/presets/reorder', { method: 'POST', body: { ids: order } });
+        await loadPresets();
+      } else if (act === 'down' && idx >= 0 && idx < presetsData.length - 1) {
+        const order = presetsData.map((x) => x.id);
+        [order[idx + 1], order[idx]] = [order[idx], order[idx + 1]];
+        await api('/api/presets/reorder', { method: 'POST', body: { ids: order } });
+        await loadPresets();
+      } else if (act === 'delete') {
+        await api(`/api/presets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        await loadPresets();
+      }
+    } catch (err) { toast(err.message, 'error'); }
+  });
+}
+
+// ---------------- EDITOR DE PROMPTS PRÓPRIOS ----------------
+const DEFAULT_VERIFY_TPL = `const fs = require('fs');
+const path = require('path');
+const { createKit, assert } = require('../_lib/kit');
+
+(async () => {
+  const kit = createKit();
+  await kit.check('Arquivo principal existe', () => {
+    const file = path.join(kit.ws, 'index.html');
+    assert(fs.existsSync(file), 'index.html não encontrado');
+  });
+  await kit.done();
+})();
+`;
+
+let _cpFilter = 'all';
+let _cpSelectedId = null;
+let _cpDraft = null;
+let _cpReadOnly = false;
+let _nextNewPrefill = null;
+
+function emptyCustomDraft() {
+  return {
+    id: null,
+    source: 'custom',
+    editable: true,
+    title: '',
+    category: 'Personalizado',
+    type: 'web',
+    difficulty: 'média',
+    tags: [],
+    body: '',
+    followUps: [],
+    checklist: [],
+    fixtures: [],
+    fixtureFiles: [],
+    verifierKind: 'none',
+    verifierConfig: { steps: [] },
+    verifierScript: DEFAULT_VERIFY_TPL,
+  };
+}
+
+async function reloadPromptsData() {
+  try {
+    config.prompts = await api('/api/prompts');
+    renderPromptLib();
+    renderSuitePick();
+    updatePromptLibInfo();
+    if ($('#promptsView') && !$('#promptsView').classList.contains('hidden')) {
+      renderPromptsList();
+      if (_cpSelectedId) {
+        const cur = config.prompts.find((x) => x.id === _cpSelectedId);
+        if (cur) loadPromptIntoEditor(cur);
+      }
+    }
+  } catch {}
+}
+
+function cpRenderFollowUps() {
+  const list = _cpDraft?.followUps || [];
+  $('#cpFollowUpsCount').textContent = list.length ? `(${list.length})` : '';
+  $('#cpFollowUpsList').innerHTML = list.map((txt, idx) => `
+    <div class="cp-item-row" data-fu-idx="${idx}">
+      <span class="c3 t-caption num">T${idx + 2}</span>
+      <textarea rows="2" class="cp-fu-inp" ${idx >= 5 ? '' : ''} placeholder="Mensagem do turno ${idx + 2}" ${ _cpReadOnly ? 'disabled' : '' }>${esc(txt)}</textarea>
+      ${_cpReadOnly ? '' : '<button type="button" class="btn btn-text btn-icon cp-fu-del" aria-label="Remover turno">' + ICON_X + '</button>'}
+    </div>`).join('');
+  $('#cpAddFollowUpBtn').disabled = _cpReadOnly || list.length >= 5;
+}
+
+function cpRenderChecklist() {
+  const list = _cpDraft?.checklist || [];
+  $('#cpChecklistList').innerHTML = list.length
+    ? list.map((txt, idx) => `
+      <div class="cp-item-row" data-ck-idx="${idx}">
+        <span class="c3 t-caption num">${idx + 1}.</span>
+        <input type="text" class="cp-ck-inp" value="${esc(txt)}" placeholder="Critério de avaliação oculto" ${_cpReadOnly ? 'disabled' : ''}>
+        ${_cpReadOnly ? '' : '<button type="button" class="btn btn-text btn-icon cp-ck-del" aria-label="Remover critério">' + ICON_X + '</button>'}
+      </div>`).join('')
+    : '<span class="hint">Nenhum item na checklist ainda.</span>';
+  $('#cpAddCheckBtn').disabled = _cpReadOnly;
+}
+
+function cpRenderFixtures() {
+  const hasId = !!(_cpDraft?.id && _cpDraft.source === 'custom');
+  const files = _cpDraft?.fixtureFiles?.length
+    ? _cpDraft.fixtureFiles
+    : (_cpDraft?.fixtures || []).map((p) => ({ path: p, size: null }));
+  $('#cpFixturesHint').textContent = hasId
+    ? 'Arquivos copiados para a pasta inicial de cada instância antes de começar.'
+    : _cpReadOnly
+      ? 'Arquivos da biblioteca oficial.'
+      : 'Salve o prompt primeiro para anexar arquivos de entrada.';
+  $('#cpFixtureAddBtn').disabled = _cpReadOnly || !hasId;
+  $('#cpFixturesList').innerHTML = files.length
+    ? files.map((f) => `
+      <span class="cp-fixture-chip">
+        <span class="num">${esc(f.path)}</span>
+        ${f.size != null ? `<span class="c3">${esc(fmtBytes(f.size))}</span>` : ''}
+        ${!_cpReadOnly && hasId ? `<button type="button" class="btn btn-text btn-icon cp-fx-del" data-fx-path="${esc(f.path)}" aria-label="Remover arquivo">${ICON_X}</button>` : ''}
+      </span>`).join('')
+    : '<span class="hint">Nenhum arquivo inicial anexado.</span>';
+}
+
+function cpRenderVerifier() {
+  const vk = _cpDraft?.verifierKind || 'none';
+  $$('#cpVerifierSeg button[data-vk]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.vk === vk));
+    b.disabled = _cpReadOnly;
+  });
+  $('#cpVerifierSeg')?._mm?.sync?.(false);
+  $('#cpVerifierCommandBox').classList.toggle('hidden', vk !== 'command');
+  $('#cpVerifierScriptBox').classList.toggle('hidden', vk !== 'script');
+  $('#cpTestBox').classList.toggle('hidden', vk === 'none' || _cpReadOnly);
+
+  const steps = _cpDraft?.verifierConfig?.steps || [];
+  $('#cpVerifierSteps').innerHTML = steps.length
+    ? steps.map((st, idx) => st.kind === 'file' ? `
+      <div class="cp-step-card" data-step-idx="${idx}">
+        <div class="cp-step-head">
+          <strong>Check ${idx + 1} · Arquivo</strong>
+          ${_cpReadOnly ? '' : '<button type="button" class="btn btn-text btn-icon cp-st-del" aria-label="Remover check">' + ICON_X + '</button>'}
+        </div>
+        <div class="cp-step-fields">
+          <input type="text" data-st-field="name" value="${esc(st.name || '')}" placeholder="Nome do check" ${_cpReadOnly ? 'disabled' : ''}>
+          <input type="text" data-st-field="path" value="${esc(st.path || '')}" placeholder="Caminho relativo (ex.: dist/out.json)" ${_cpReadOnly ? 'disabled' : ''}>
+          <input type="number" data-st-field="minBytes" min="0" value="${Number(st.minBytes) || 0}" placeholder="Bytes mínimos" ${_cpReadOnly ? 'disabled' : ''}>
+        </div>
+        <label class="check t-small"><input type="checkbox" data-st-field="mustBeValidJson" ${st.mustBeValidJson ? 'checked' : ''} ${_cpReadOnly ? 'disabled' : ''}> Validar JSON válido</label>
+      </div>` : `
+      <div class="cp-step-card" data-step-idx="${idx}">
+        <div class="cp-step-head">
+          <strong>Check ${idx + 1} · Comando</strong>
+          ${_cpReadOnly ? '' : '<button type="button" class="btn btn-text btn-icon cp-st-del" aria-label="Remover check">' + ICON_X + '</button>'}
+        </div>
+        <div class="cp-step-fields">
+          <input type="text" data-st-field="name" value="${esc(st.name || '')}" placeholder="Nome do check" ${_cpReadOnly ? 'disabled' : ''}>
+          <input type="text" data-st-field="command" value="${esc(st.command || '')}" placeholder="Comando (ex.: node test.js)" ${_cpReadOnly ? 'disabled' : ''}>
+          <input type="number" data-st-field="expectedExitCode" value="${st.expectedExitCode ?? 0}" placeholder="Exit code esperado" ${_cpReadOnly ? 'disabled' : ''}>
+          <input type="text" data-st-field="stdoutContains" value="${esc(st.stdoutContains || '')}" placeholder="Stdout contém (opcional)" ${_cpReadOnly ? 'disabled' : ''}>
+          <input type="text" data-st-field="stdoutRegex" value="${esc(st.stdoutRegex || '')}" placeholder="Regex stdout (opcional)" ${_cpReadOnly ? 'disabled' : ''}>
+          <input type="number" data-st-field="timeoutSec" min="1" max="180" value="${st.timeoutSec || 60}" placeholder="Timeout (s)" ${_cpReadOnly ? 'disabled' : ''}>
+        </div>
+      </div>`).join('')
+    : '<span class="hint">Adicione ao menos um check de comando ou arquivo para validar a entrega.</span>';
+
+  $('#cpAddCmdStepBtn').disabled = _cpReadOnly;
+  $('#cpAddFileStepBtn').disabled = _cpReadOnly;
+  $('#cpVerifierScript').value = _cpDraft?.verifierScript || '';
+  $('#cpVerifierScript').disabled = _cpReadOnly;
+  $('#cpInsertKitTplBtn').disabled = _cpReadOnly;
+}
+
+function cpSyncDraftFromDom() {
+  if (!_cpDraft || _cpReadOnly) return;
+  _cpDraft.title = $('#cpTitle').value.trim();
+  _cpDraft.category = $('#cpCategory').value.trim() || 'Personalizado';
+  _cpDraft.type = $('#cpType').value || 'web';
+  _cpDraft.difficulty = $('#cpDifficulty').value || 'média';
+  _cpDraft.tags = parseTagInput($('#cpTags').value);
+  _cpDraft.body = $('#cpBody').value;
+  _cpDraft.followUps = $$('#cpFollowUpsList .cp-fu-inp').map((el) => el.value.trim()).filter(Boolean);
+  _cpDraft.checklist = $$('#cpChecklistList .cp-ck-inp').map((el) => el.value.trim()).filter(Boolean);
+  _cpDraft.verifierScript = $('#cpVerifierScript').value;
+  $$('#cpVerifierSteps .cp-step-card').forEach((card) => {
+    const idx = Number(card.dataset.stepIdx);
+    const st = _cpDraft.verifierConfig?.steps?.[idx];
+    if (!st) return;
+    card.querySelectorAll('[data-st-field]').forEach((inp) => {
+      const k = inp.dataset.stField;
+      if (inp.type === 'checkbox') st[k] = inp.checked;
+      else if (inp.type === 'number') st[k] = Number(inp.value) || 0;
+      else st[k] = inp.value;
+    });
+  });
+}
+
+function loadPromptIntoEditor(p) {
+  _cpSelectedId = p?.id || null;
+  _cpReadOnly = p?.source === 'builtin';
+  _cpDraft = p ? {
+    id: p.id || null,
+    source: p.source || 'custom',
+    editable: p.source !== 'builtin',
+    title: p.title || '',
+    category: p.category || 'Personalizado',
+    type: p.type || 'web',
+    difficulty: p.difficulty || 'média',
+    tags: [...(p.tags || [])],
+    body: p.body ?? p.prompt ?? '',
+    followUps: [...(p.followUps || [])],
+    checklist: [...(p.checklist || [])],
+    fixtures: [...(p.fixtures || [])],
+    fixtureFiles: [...(p.fixtureFiles || [])],
+    verifierKind: p.verifierKind || (p.verify ? 'script' : 'none'),
+    verifierConfig: JSON.parse(JSON.stringify(p.verifierConfig || { steps: [] })),
+    verifierScript: p.verifierScript || (p.source === 'builtin' ? '// Verificador oficial em prompts/<id>/verify.js' : DEFAULT_VERIFY_TPL),
+  } : emptyCustomDraft();
+
+  $('#cpBuiltinNotice').classList.toggle('hidden', !_cpReadOnly);
+  $('#cpTitle').value = _cpDraft.title;
+  $('#cpCategory').value = _cpDraft.category;
+  $('#cpType').value = _cpDraft.type;
+  $('#cpDifficulty').value = _cpDraft.difficulty;
+  $('#cpTags').value = (_cpDraft.tags || []).join(', ');
+  $('#cpBody').value = _cpDraft.body;
+  ['cpTitle', 'cpCategory', 'cpType', 'cpDifficulty', 'cpTags', 'cpBody'].forEach((id) => {
+    const el = $('#' + id);
+    el.disabled = _cpReadOnly;
+    el._mm?.sync?.();
+  });
+
+  cpRenderFollowUps();
+  cpRenderChecklist();
+  cpRenderFixtures();
+  cpRenderVerifier();
+  $('#cpTestResult').classList.add('hidden');
+  $('#cpEditorMsg').textContent = '';
+
+  const isSavedCustom = !!(_cpDraft.id && !_cpReadOnly);
+  $('#cpSaveBtn').classList.toggle('hidden', _cpReadOnly);
+  $('#cpDeleteBtn').classList.toggle('hidden', !isSavedCustom);
+  $('#cpExportBtn').classList.toggle('hidden', !_cpDraft.id);
+  $('#cpDuplicateBtn').classList.toggle('hidden', !_cpDraft.id);
+  $('#cpUseBtn').classList.toggle('hidden', false);
+  renderPromptsList();
+}
+
+function renderPromptsList() {
+  const listEl = $('#cpList');
+  if (!listEl || !config?.prompts) return;
+  const q = ($('#cpSearch')?.value || '').trim().toLowerCase();
+  const rows = config.prompts.filter((p) => {
+    if (_cpFilter === 'custom' && p.source !== 'custom') return false;
+    if (_cpFilter === 'builtin' && p.source !== 'builtin') return false;
+    if (q && !`${p.title} ${p.category} ${p.type} ${(p.tags || []).join(' ')}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  listEl.innerHTML = rows.length
+    ? rows.map((p) => `
+      <button type="button" class="cp-item${p.id === _cpSelectedId ? ' active' : ''}" data-cp-id="${esc(p.id)}" role="option" aria-selected="${p.id === _cpSelectedId}">
+        <div class="cp-item-top">
+          <span>${esc(p.title)}</span>
+          <span class="cp-badge">${p.source === 'custom' ? 'Meu' : 'Biblioteca'}</span>
+        </div>
+        <div class="cp-item-sub">
+          <span>${esc(p.category || 'Outros')}</span>
+          ${p.verify ? '<span>· Verificador</span>' : ''}
+          ${p.fixtures?.length ? `<span>· ${p.fixtures.length} entrada</span>` : ''}
+        </div>
+      </button>`).join('')
+    : '<div class="c3 t-small">Nenhum prompt encontrado.</div>';
+}
+
+async function showPrompts() {
+  showView('prompts');
+  await reloadPromptsData();
+  if (!_cpDraft) {
+    const first = config.prompts.find((x) => x.source === 'custom') || config.prompts[0] || null;
+    loadPromptIntoEditor(first);
+  } else {
+    renderPromptsList();
+  }
+}
+
+function bindWave2PromptsControls() {
+  $('#managePromptsBtn')?.addEventListener('click', () => { location.hash = '#/prompts'; });
+  enhanceSelect($('#cpType'));
+  enhanceSelect($('#cpDifficulty'));
+  enhanceCombobox($('#cpCategory'), () => {
+    const cats = [...new Set((config?.prompts || []).map((p) => p.category).filter(Boolean).concat(['Personalizado']))];
+    return cats.map((c) => ({ value: c, label: c }));
+  });
+  MMUI.enhanceSegmented($('#cpFilterSeg'));
+  MMUI.enhanceSegmented($('#cpVerifierSeg'));
+
+  $('#cpSearch')?.addEventListener('input', renderPromptsList);
+  $$('#cpFilterSeg button[data-cp-filter]').forEach((b) => b.addEventListener('click', () => {
+    _cpFilter = b.dataset.cpFilter;
+    $$('#cpFilterSeg button[data-cp-filter]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    $('#cpFilterSeg')?._mm?.sync?.(false);
+    renderPromptsList();
+  }));
+  $('#cpList')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-cp-id]');
+    if (!btn) return;
+    const found = config.prompts.find((x) => x.id === btn.dataset.cpId);
+    if (found) loadPromptIntoEditor(found);
+  });
+  $('#cpNewBtn')?.addEventListener('click', () => loadPromptIntoEditor(null));
+  $('#cpImportBtn')?.addEventListener('click', () => $('#cpImportFile')?.click());
+  $('#cpImportFile')?.addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const md = await f.text();
+      const res = await api('/api/custom-prompts/import-md', { method: 'POST', body: { markdown: md, save: false } });
+      const parsed = res.parsed;
+      loadPromptIntoEditor({
+        id: null, source: 'custom', editable: true,
+        title: parsed.title, category: parsed.category, type: parsed.type, difficulty: parsed.difficulty,
+        body: parsed.body, checklist: parsed.checklist || [], followUps: [], verifierKind: 'none', verifierConfig: { steps: [] }, verifierScript: DEFAULT_VERIFY_TPL,
+      });
+      toast('Arquivo .md importado no rascunho. Revise e clique em Salvar.');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+
+  $('#cpAddFollowUpBtn')?.addEventListener('click', () => {
+    cpSyncDraftFromDom();
+    if (!_cpDraft || _cpReadOnly || _cpDraft.followUps.length >= 5) return;
+    _cpDraft.followUps.push('');
+    cpRenderFollowUps();
+  });
+  $('#cpFollowUpsList')?.addEventListener('click', (e) => {
+    const del = e.target.closest('.cp-fu-del');
+    if (!del || _cpReadOnly) return;
+    cpSyncDraftFromDom();
+    const idx = Number(del.closest('[data-fu-idx]')?.dataset.fuIdx);
+    _cpDraft.followUps.splice(idx, 1);
+    cpRenderFollowUps();
+  });
+
+  $('#cpAddCheckBtn')?.addEventListener('click', () => {
+    cpSyncDraftFromDom();
+    if (!_cpDraft || _cpReadOnly) return;
+    _cpDraft.checklist.push('');
+    cpRenderChecklist();
+  });
+  $('#cpChecklistList')?.addEventListener('click', (e) => {
+    const del = e.target.closest('.cp-ck-del');
+    if (!del || _cpReadOnly) return;
+    cpSyncDraftFromDom();
+    const idx = Number(del.closest('[data-ck-idx]')?.dataset.ckIdx);
+    _cpDraft.checklist.splice(idx, 1);
+    cpRenderChecklist();
+  });
+
+  $$('#cpVerifierSeg button[data-vk]').forEach((b) => b.addEventListener('click', () => {
+    if (_cpReadOnly) return;
+    cpSyncDraftFromDom();
+    _cpDraft.verifierKind = b.dataset.vk;
+    cpRenderVerifier();
+  }));
+  $('#cpAddCmdStepBtn')?.addEventListener('click', () => {
+    cpSyncDraftFromDom();
+    _cpDraft.verifierConfig ||= { steps: [] };
+    _cpDraft.verifierConfig.steps.push({ name: 'Testes passam', kind: 'command', command: 'node test.js', expectedExitCode: 0, timeoutSec: 60, stdoutContains: '', stdoutRegex: '' });
+    cpRenderVerifier();
+  });
+  $('#cpAddFileStepBtn')?.addEventListener('click', () => {
+    cpSyncDraftFromDom();
+    _cpDraft.verifierConfig ||= { steps: [] };
+    _cpDraft.verifierConfig.steps.push({ name: 'Arquivo de saída existe', kind: 'file', path: 'index.html', minBytes: 1, mustBeValidJson: false });
+    cpRenderVerifier();
+  });
+  $('#cpVerifierSteps')?.addEventListener('click', (e) => {
+    const del = e.target.closest('.cp-st-del');
+    if (!del || _cpReadOnly) return;
+    cpSyncDraftFromDom();
+    const idx = Number(del.closest('[data-step-idx]')?.dataset.stepIdx);
+    _cpDraft.verifierConfig.steps.splice(idx, 1);
+    cpRenderVerifier();
+  });
+  $('#cpInsertKitTplBtn')?.addEventListener('click', () => {
+    if (_cpReadOnly) return;
+    $('#cpVerifierScript').value = DEFAULT_VERIFY_TPL;
+    cpSyncDraftFromDom();
+  });
+
+  $('#cpFixtureAddBtn')?.addEventListener('click', () => $('#cpFixtureFile')?.click());
+  $('#cpFixtureFile')?.addEventListener('change', async (e) => {
+    const files = [...(e.target.files || [])];
+    e.target.value = '';
+    if (!files.length || !_cpDraft?.id) return;
+    try {
+      for (const f of files) {
+        const buf = await f.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        const res = await api(`/api/custom-prompts/${encodeURIComponent(_cpDraft.id)}/fixtures`, {
+          method: 'POST', body: { path: f.name, encoding: 'base64', content: btoa(bin) },
+        });
+        _cpDraft.fixtureFiles = res.fixtures;
+        _cpDraft.fixtures = res.fixtures.map((x) => x.path);
+      }
+      cpRenderFixtures();
+      await reloadPromptsData();
+      toast('Arquivos iniciais salvos.');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+  $('#cpFixturesList')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.cp-fx-del');
+    if (!btn || !_cpDraft?.id) return;
+    try {
+      const res = await api(`/api/custom-prompts/${encodeURIComponent(_cpDraft.id)}/fixtures`, {
+        method: 'DELETE', body: { path: btn.dataset.fxPath },
+      });
+      _cpDraft.fixtureFiles = res.fixtures;
+      _cpDraft.fixtures = res.fixtures.map((x) => x.path);
+      cpRenderFixtures();
+      await reloadPromptsData();
+    } catch (err) { toast(err.message, 'error'); }
+  });
+
+  const runVerifierTest = async (mode, targetDir) => {
+    cpSyncDraftFromDom();
+    const box = $('#cpTestResult');
+    box.classList.remove('hidden');
+    box.innerHTML = '<span class="c3">Executando verificador…</span>';
+    try {
+      const res = await api(`/api/custom-prompts/${encodeURIComponent(_cpDraft.id || 'draft')}/test-verifier`, {
+        method: 'POST',
+        body: {
+          mode,
+          targetDir,
+          verifierKind: _cpDraft.verifierKind,
+          verifierConfig: _cpDraft.verifierConfig,
+          verifierScript: _cpDraft.verifierScript,
+          withFixtures: true,
+        },
+      });
+      const checksHtml = (res.checks || []).map((c) => `<div>${c.ok ? '<span class="text-ok">Passou</span>' : '<span class="danger">Falhou</span>'} · <strong>${esc(c.name)}</strong>${c.detail ? ` <span class="c3">— ${esc(c.detail)}</span>` : ''}</div>`).join('');
+      box.innerHTML = `<div><strong>${res.ok ? `${res.passed}/${res.total} checks aprovados` : 'Falha na execução'}</strong> <span class="c3">(${fmtDur(res.durationMs)})</span></div>` +
+        checksHtml +
+        (res.error ? `<div class="error">${esc(res.error)}</div>` : '') +
+        (res.stderr ? `<pre class="c3 t-caption">${esc(res.stderr)}</pre>` : '');
+    } catch (err) {
+      box.innerHTML = `<span class="error">${esc(err.message)}</span>`;
+    }
+  };
+  $('#cpTestEmptyBtn')?.addEventListener('click', () => runVerifierTest('empty'));
+  $('#cpTestDirBtn')?.addEventListener('click', async () => {
+    if (window.crucibleDesktop?.pickFolder) {
+      const picked = await window.crucibleDesktop.pickFolder();
+      if (picked) runVerifierTest('dir', picked);
+      return;
+    }
+    $('#cpTestDirWrap').classList.toggle('hidden');
+  });
+  $('#cpTestDirGoBtn')?.addEventListener('click', () => runVerifierTest('dir', $('#cpTestDirPath').value.trim()));
+
+  $('#cpSaveBtn')?.addEventListener('click', async () => {
+    cpSyncDraftFromDom();
+    $('#cpEditorMsg').textContent = '';
+    const payload = {
+      title: _cpDraft.title,
+      category: _cpDraft.category,
+      type: _cpDraft.type,
+      difficulty: _cpDraft.difficulty,
+      tags: _cpDraft.tags,
+      body: _cpDraft.body,
+      followUps: _cpDraft.followUps,
+      checklist: _cpDraft.checklist,
+      verifierKind: _cpDraft.verifierKind,
+      verifierConfig: _cpDraft.verifierConfig,
+      verifierScript: _cpDraft.verifierScript,
+    };
+    try {
+      const saved = _cpDraft.id
+        ? await api(`/api/custom-prompts/${encodeURIComponent(_cpDraft.id)}/update`, { method: 'POST', body: payload })
+        : await api('/api/custom-prompts', { method: 'POST', body: payload });
+      await reloadPromptsData();
+      loadPromptIntoEditor(saved);
+      $('#cpEditorMsg').textContent = 'Salvo';
+      toast('Prompt salvo.');
+    } catch (err) {
+      $('#cpEditorMsg').textContent = err.message;
+      toast(err.message, 'error');
+    }
+  });
+
+  const duplicateCurrent = async () => {
+    const id = _cpDraft?.id;
+    if (!id) return;
+    try {
+      const copy = await api(`/api/custom-prompts/${encodeURIComponent(id)}/duplicate`, { method: 'POST', body: {} });
+      await reloadPromptsData();
+      loadPromptIntoEditor(copy);
+      toast('Prompt duplicado para edição.');
+    } catch (err) { toast(err.message, 'error'); }
+  };
+  $('#cpDuplicateBuiltinBtn')?.addEventListener('click', duplicateCurrent);
+  $('#cpDuplicateBtn')?.addEventListener('click', duplicateCurrent);
+  $('#cpDeleteBtn')?.addEventListener('click', async () => {
+    if (!_cpDraft?.id || !armConfirm($('#cpDeleteBtn'), 'Excluir prompt?')) return;
+    try {
+      await api(`/api/custom-prompts/${encodeURIComponent(_cpDraft.id)}`, { method: 'DELETE' });
+      _cpSelectedId = null;
+      _cpDraft = null;
+      await reloadPromptsData();
+      loadPromptIntoEditor(config.prompts.find((x) => x.source === 'custom') || config.prompts[0] || null);
+      toast('Prompt excluído.');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+  $('#cpExportBtn')?.addEventListener('click', () => {
+    if (!_cpDraft?.id) return;
+    window.open(`/api/custom-prompts/${encodeURIComponent(_cpDraft.id)}/export`, '_blank', 'noopener');
+  });
+  $('#cpUseBtn')?.addEventListener('click', () => {
+    cpSyncDraftFromDom();
+    _nextNewPrefill = {
+      prompt: _cpDraft?.body || '',
+      promptId: _cpDraft?.id || '',
+      followUps: _cpDraft?.followUps || [],
+      tags: _cpDraft?.tags || [],
+    };
+    location.hash = '#/';
+  });
+}
+
+// ---------------- ASSISTENTE DE TESTE A/B (1 CLIQUE) ----------------
+function bindWave2AbControls() {
+  let abAxis = 'skills';
+  let abRuleVars = [];
+  let abPromptVars = [];
+  let abMcpVars = [];
+
+  const abProv = $('#abProvider');
+  const abModel = $('#abModel');
+  const abEffort = $('#abEffort');
+  if (!abProv || !abModel || !abEffort) return;
+
+  enhanceSelect(abProv);
+  enhanceSelect(abEffort);
+  enhanceCombobox(abModel, () => (config?.providers?.[abProv.value]?.models || []).map((m) => ({ value: m.id, label: m.label })));
+  MMUI.enhanceSegmented($('#abAxisSeg'));
+
+  const syncAbEfforts = (preserve = true) => {
+    const p = config?.providers?.[abProv.value];
+    if (!p) return;
+    const m = (p.models || []).find((x) => x.id === abModel.value.trim());
+    const list = m?.efforts?.length ? m.efforts : p.efforts;
+    const prev = preserve ? abEffort.value : '';
+    abEffort.innerHTML = list?.length
+      ? `<option value="">Padrão</option>` + list.map((e) => `<option>${esc(e)}</option>`).join('')
+      : `<option value="">No modelo</option>`;
+    abEffort.disabled = !list?.length;
+    abEffort.value = list?.includes(prev) ? prev : '';
+    abEffort._mm?.sync?.();
+  };
+
+  const syncAbMcpWarn = () => {
+    const warn = $('#abMcpWarn');
+    if (!warn) return;
+    const notClaude = abProv.value !== 'claude';
+    warn.classList.toggle('hidden', !notClaude);
+    if (notClaude) {
+      warn.textContent = `Aviso: apenas Claude Code suporta --strict-mcp-config --mcp-config com isolamento verificável. Em ${config?.providers?.[abProv.value]?.label || abProv.value} o isolamento de MCP é parcial.`;
+    }
+  };
+
+  const renderAbAxis = () => {
+    $$('#abAxisSeg button[data-ab-axis]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.abAxis === abAxis)));
+    $('#abAxisSeg')?._mm?.sync?.(false);
+    $('#abPaneSkills').classList.toggle('hidden', abAxis !== 'skills');
+    $('#abPaneRules').classList.toggle('hidden', abAxis !== 'rules');
+    $('#abPanePrompt').classList.toggle('hidden', abAxis !== 'prompt');
+    $('#abPaneMcp').classList.toggle('hidden', abAxis !== 'mcp');
+    syncAbMcpWarn();
+  };
+
+  const renderAbSkills = () => {
+    const box = $('#abSkillsPick');
+    if (!config?.skills?.length) {
+      box.innerHTML = '<span class="hint">Nenhuma skill encontrada em skills/ do workspace ou do usuário.</span>';
+      return;
+    }
+    box.innerHTML = config.skills.map((s, idx) => `
+      <label class="pick-row" title="${esc(s.description || '')}">
+        <span class="pick-meta"><span class="pick-name">${esc(s.name)}</span><span class="pick-src">${esc(s.source)}</span></span>
+        <input type="checkbox" role="switch" class="switch switch-sm" data-ab-skill="${esc(s.id)}" ${idx < 2 ? 'checked' : ''}>
+      </label>`).join('');
+  };
+
+  const renderAbRulesVars = () => {
+    $('#abRulesList').innerHTML = abRuleVars.map((v, idx) => `
+      <div class="ab-var-card" data-ab-rv="${idx}">
+        <div class="ab-var-head">
+          <input type="text" data-rv-label value="${esc(v.label)}" placeholder="Nome da variante" aria-label="Nome da variante">
+          ${abRuleVars.length > 1 ? `<button type="button" class="btn btn-text btn-icon ab-rv-del" aria-label="Remover variante">${ICON_X}</button>` : ''}
+        </div>
+        <textarea rows="4" class="code" data-rv-text placeholder="Texto alternativo para CLAUDE.md / AGENTS.md">${esc(v.text)}</textarea>
+      </div>`).join('');
+  };
+
+  const renderAbPromptVars = () => {
+    const baseLines = splitLines($('#prompt').value || '');
+    $('#abPromptList').innerHTML = abPromptVars.map((v, idx) => {
+      const diff = myersDiff(baseLines, splitLines(v.text || '')).filter((d) => d.op !== ' ').length;
+      return `
+      <div class="ab-var-card" data-ab-pv="${idx}">
+        <div class="ab-var-head">
+          <input type="text" data-pv-label value="${esc(v.label)}" placeholder="Ex.: Prompt v2" aria-label="Nome da variante">
+          <span class="c3 t-caption" data-pv-diff>${diff} alterações</span>
+          ${abPromptVars.length > 1 ? `<button type="button" class="btn btn-text btn-icon ab-pv-del" aria-label="Remover variante">${ICON_X}</button>` : ''}
+        </div>
+        <textarea rows="4" data-pv-text placeholder="Texto alternativo do prompt">${esc(v.text)}</textarea>
+      </div>`;
+    }).join('');
+  };
+
+  const renderAbMcpVars = () => {
+    $('#abMcpList').innerHTML = abMcpVars.map((v, idx) => `
+      <div class="ab-var-card" data-ab-mv="${idx}">
+        <div class="ab-var-head">
+          <input type="text" data-mv-label value="${esc(v.label)}" placeholder="Ex.: Com MCP Playwright" aria-label="Nome da variante">
+          ${abMcpVars.length > 1 ? `<button type="button" class="btn btn-text btn-icon ab-mv-del" aria-label="Remover variante">${ICON_X}</button>` : ''}
+        </div>
+        <textarea rows="5" class="mono cp-code" data-mv-json placeholder='{"mcpServers":{"meu-mcp":{"command":"node","args":["server.js"]}}}'>${esc(v.json)}</textarea>
+      </div>`).join('');
+  };
+
+  const syncDomAbLists = () => {
+    $$('#abRulesList [data-ab-rv]').forEach((el) => {
+      const idx = Number(el.dataset.abRv);
+      if (abRuleVars[idx]) {
+        abRuleVars[idx].label = $('[data-rv-label]', el).value.trim() || `Regras v${idx + 2}`;
+        abRuleVars[idx].text = $('[data-rv-text]', el).value;
+      }
+    });
+    $$('#abPromptList [data-ab-pv]').forEach((el) => {
+      const idx = Number(el.dataset.abPv);
+      if (abPromptVars[idx]) {
+        abPromptVars[idx].label = $('[data-pv-label]', el).value.trim() || `Prompt v${idx + 2}`;
+        abPromptVars[idx].text = $('[data-pv-text]', el).value;
+      }
+    });
+    $$('#abMcpList [data-ab-mv]').forEach((el) => {
+      const idx = Number(el.dataset.abMv);
+      if (abMcpVars[idx]) {
+        abMcpVars[idx].label = $('[data-mv-label]', el).value.trim() || `Com MCP ${idx + 1}`;
+        abMcpVars[idx].json = $('[data-mv-json]', el).value;
+      }
+    });
+  };
+
+  abProv.addEventListener('change', () => {
+    const p = config.providers[abProv.value];
+    abModel.value = p?.models?.[0]?.id || '';
+    syncAbEfforts(false);
+    syncAbMcpWarn();
+  });
+  abModel.addEventListener('input', () => syncAbEfforts(true));
+
+  $$('#abAxisSeg button[data-ab-axis]').forEach((b) => b.addEventListener('click', () => {
+    abAxis = b.dataset.abAxis;
+    renderAbAxis();
+  }));
+  $('#abAddRuleVarBtn')?.addEventListener('click', () => {
+    syncDomAbLists();
+    abRuleVars.push({ label: `Regras v${abRuleVars.length + 2}`, text: $('#rules').value || '' });
+    renderAbRulesVars();
+  });
+  $('#abRulesList')?.addEventListener('click', (e) => {
+    const del = e.target.closest('.ab-rv-del');
+    if (!del) return;
+    syncDomAbLists();
+    abRuleVars.splice(Number(del.closest('[data-ab-rv]').dataset.abRv), 1);
+    renderAbRulesVars();
+  });
+  $('#abAddPromptVarBtn')?.addEventListener('click', () => {
+    syncDomAbLists();
+    abPromptVars.push({ label: `Prompt v${abPromptVars.length + 2}`, text: $('#prompt').value || '' });
+    renderAbPromptVars();
+  });
+  $('#abPromptList')?.addEventListener('input', (e) => {
+    if (!e.target.matches('[data-pv-text]')) return;
+    const card = e.target.closest('[data-ab-pv]');
+    const badge = $('[data-pv-diff]', card);
+    if (badge) {
+      const diff = myersDiff(splitLines($('#prompt').value || ''), splitLines(e.target.value || '')).filter((d) => d.op !== ' ').length;
+      badge.textContent = `${diff} alterações`;
+    }
+  });
+  $('#abPromptList')?.addEventListener('click', (e) => {
+    const del = e.target.closest('.ab-pv-del');
+    if (!del) return;
+    syncDomAbLists();
+    abPromptVars.splice(Number(del.closest('[data-ab-pv]').dataset.abPv), 1);
+    renderAbPromptVars();
+  });
+  $('#abAddMcpVarBtn')?.addEventListener('click', () => {
+    syncDomAbLists();
+    abMcpVars.push({ label: `MCP ${abMcpVars.length + 1}`, json: '{\n  "mcpServers": {\n    "exemplo": { "command": "node", "args": ["mcp.js"] }\n  }\n}' });
+    renderAbMcpVars();
+  });
+  $('#abMcpList')?.addEventListener('click', (e) => {
+    const del = e.target.closest('.ab-mv-del');
+    if (!del) return;
+    syncDomAbLists();
+    abMcpVars.splice(Number(del.closest('[data-ab-mv]').dataset.abMv), 1);
+    renderAbMcpVars();
+  });
+
+  $('#abWizardBtn')?.addEventListener('click', () => {
+    const last = readInstances().at(-1) || { provider: Object.keys(config.providers)[0] || 'claude', model: '', effort: '' };
+    abProv.innerHTML = providerOptions(last.provider);
+    abProv.value = last.provider;
+    abProv._mm?.sync?.();
+    abModel.value = last.model || config.providers[abProv.value]?.models?.[0]?.id || '';
+    syncAbEfforts(false);
+    if (last.effort) { abEffort.value = last.effort; abEffort._mm?.sync?.(); }
+    $('#abRepeats').value = $('#repeats').value || 1;
+    $('#abError').textContent = '';
+
+    renderAbSkills();
+    if (!abRuleVars.length) abRuleVars = [{ label: 'Regras v2', text: ($('#rules').value || '') + '\n\nPrefira código simples e zero dependências externas.' }];
+    if (!abPromptVars.length) abPromptVars = [{ label: 'Prompt v2', text: $('#prompt').value || '' }];
+    if (!abMcpVars.length) abMcpVars = [{ label: 'Com MCP', json: '{\n  "mcpServers": {\n    "meu-mcp": { "command": "node", "args": ["server.js"] }\n  }\n}' }];
+    renderAbRulesVars();
+    renderAbPromptVars();
+    renderAbMcpVars();
+    renderAbAxis();
+    $('#abModal').classList.remove('hidden');
+  });
+
+  const buildAbInstances = () => {
+    syncDomAbLists();
+    const provider = abProv.value;
+    const model = abModel.value.trim();
+    const effort = abEffort.value;
+    const base = { provider, model, effort, options: {} };
+    const out = [];
+    if (abAxis === 'skills') {
+      if ($('#abIncludeControl')?.checked) out.push({ ...base, mode: 'pure', skills: [], variantLabel: 'Controle (sem skill)' });
+      const chosen = $$('#abSkillsPick input[data-ab-skill]:checked').map((x) => x.dataset.abSkill);
+      for (const sid of chosen) {
+        const sk = config.skills?.find((s) => s.id === sid);
+        out.push({ ...base, mode: 'skills', skills: [sid], variantLabel: `Skill: ${sk?.name || sid.split('::')[1] || sid}` });
+      }
+      if (out.length < 2) throw new Error('Selecione ao menos duas variantes (ex.: Controle + uma Skill, ou duas Skills).');
+    } else if (abAxis === 'rules') {
+      out.push({ ...base, mode: 'pure', skills: [], variantLabel: 'Controle (regras atuais)' });
+      for (const rv of abRuleVars) {
+        out.push({ ...base, mode: 'pure', skills: [], variantLabel: rv.label, rulesOverride: rv.text });
+      }
+      if (out.length < 2) throw new Error('Adicione ao menos uma variante de regras.');
+    } else if (abAxis === 'prompt') {
+      out.push({ ...base, mode: 'pure', skills: [], variantLabel: 'Controle (prompt v1)' });
+      for (const pv of abPromptVars) {
+        if (!pv.text.trim()) throw new Error(`O texto de "${pv.label}" está vazio.`);
+        out.push({ ...base, mode: 'pure', skills: [], variantLabel: pv.label, promptOverride: pv.text });
+      }
+      if (out.length < 2) throw new Error('Adicione ao menos uma variante de prompt.');
+    } else if (abAxis === 'mcp') {
+      out.push({ ...base, mode: 'pure', skills: [], variantLabel: 'Controle (sem MCP)', mcpConfig: { mode: 'none' } });
+      for (const mv of abMcpVars) {
+        let parsed;
+        try { parsed = JSON.parse(mv.json); } catch { throw new Error(`JSON inválido em "${mv.label}".`); }
+        const servers = parsed?.mcpServers && typeof parsed.mcpServers === 'object' ? parsed.mcpServers : parsed;
+        if (!servers || typeof servers !== 'object' || !Object.keys(servers).length) {
+          throw new Error(`Informe ao menos um servidor em "${mv.label}".`);
+        }
+        out.push({ ...base, mode: 'pure', skills: [], variantLabel: mv.label, mcpConfig: { mode: 'custom', servers } });
+      }
+    }
+    return out;
+  };
+
+  const applyAb = () => {
+    $('#abError').textContent = '';
+    const built = buildAbInstances();
+    const reps = Math.max(1, Math.min(20, Math.round(Number($('#abRepeats').value)) || 1));
+    $('#repeats').value = reps;
+    $('#instances').innerHTML = '';
+    built.forEach(addInstanceRow);
+    pendingExperiment = { type: 'ab', axis: abAxis };
+    applyNewTab('main');
+    renderNeutrality();
+    scheduleEstimate();
+    $('#abModal').classList.add('hidden');
+  };
+
+  $('#abApplyBtn')?.addEventListener('click', () => {
+    try { applyAb(); toast('Bancada A/B aplicada.'); } catch (e) { $('#abError').textContent = e.message; }
+  });
+  $('#abRunNowBtn')?.addEventListener('click', async () => {
+    try { applyAb(); await submitRun(); } catch (e) { $('#abError').textContent = e.message; }
+  });
+}
+
+// ---------------- EXPORTAÇÃO DE RELATÓRIO VISUAL (SVG / PNG / MD / PDF) ----------------
+function bindWave2ReportControls() {
+  if (!$('#reportModal')) return;
+  let reportTarget = { kind: 'run', id: '' };
+  let aspect = 'landscape';
+  let theme = MMUI.theme.effective() === 'light' ? 'light' : 'dark';
+  let blind = false;
+  let currentSvg = '';
+
+  MMUI.enhanceSegmented($('#reportAspectSeg'));
+  MMUI.enhanceSegmented($('#reportThemeSeg'));
+  MMUI.enhanceSegmented($('#reportBlindSeg'));
+
+  const buildReportUrl = (format) => {
+    const base = reportTarget.kind === 'suite'
+      ? `/api/suites/${encodeURIComponent(reportTarget.id)}/report`
+      : `/api/runs/${encodeURIComponent(reportTarget.id)}/report`;
+    return `${base}?format=${format}&blind=${blind ? 1 : 0}&theme=${theme}&aspect=${aspect}`;
+  };
+
+  const syncReportSegs = () => {
+    $$('#reportAspectSeg button[data-rp-aspect]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rpAspect === aspect)));
+    $$('#reportThemeSeg button[data-rp-theme]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.rpTheme === theme)));
+    $$('#reportBlindSeg button[data-rp-blind]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.rpBlind === '1') === blind)));
+    $('#reportAspectSeg')?._mm?.sync?.(false);
+    $('#reportThemeSeg')?._mm?.sync?.(false);
+    $('#reportBlindSeg')?._mm?.sync?.(false);
+  };
+
+  const refreshReportPreview = async () => {
+    if (!reportTarget.id) return;
+    $('#reportError').textContent = '';
+    try {
+      const res = await fetch(buildReportUrl('svg'));
+      if (!res.ok) throw new Error(`Falha HTTP ${res.status}`);
+      currentSvg = await res.text();
+      $('#reportSvgPreview').innerHTML = currentSvg;
+    } catch (e) {
+      $('#reportError').textContent = e.message;
+    }
+  };
+
+  const openReportModal = (kind, id, initialBlind = false) => {
+    if (!id) return;
+    reportTarget = { kind, id };
+    blind = !!initialBlind;
+    theme = MMUI.theme.effective() === 'light' ? 'light' : 'dark';
+    syncReportSegs();
+    $('#reportModal').classList.remove('hidden');
+    refreshReportPreview();
+  };
+
+  const svgToPngBlob = async () => {
+    if (!currentSvg) await refreshReportPreview();
+    await document.fonts?.ready?.catch(() => {});
+    const svgEl = $('#reportSvgPreview svg');
+    const w = Number(svgEl?.getAttribute('width')) || (aspect === 'portrait' ? 1080 : 1200);
+    const h = Number(svgEl?.getAttribute('height')) || (aspect === 'portrait' ? 1350 : 675);
+    const blob = new Blob([currentSvg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = () => reject(new Error('Falha ao rasterizar SVG.'));
+        i.src = url;
+      });
+      const canvas = document.createElement('canvas');
+      canvas.width = w * 2;
+      canvas.height = h * 2;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(2, 2);
+      ctx.drawImage(img, 0, 0, w, h);
+      return await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Falha ao gerar PNG.'))), 'image/png'));
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+
+  $('#reportBtn')?.addEventListener('click', () => currentRun && openReportModal('run', currentRun.id, !!isBlind()));
+  $('#suiteReportBtn')?.addEventListener('click', () => currentSuite && openReportModal('suite', currentSuite.id, false));
+
+  $$('#reportAspectSeg button[data-rp-aspect]').forEach((b) => b.addEventListener('click', () => {
+    aspect = b.dataset.rpAspect; syncReportSegs(); refreshReportPreview();
+  }));
+  $$('#reportThemeSeg button[data-rp-theme]').forEach((b) => b.addEventListener('click', () => {
+    theme = b.dataset.rpTheme; syncReportSegs(); refreshReportPreview();
+  }));
+  $$('#reportBlindSeg button[data-rp-blind]').forEach((b) => b.addEventListener('click', () => {
+    blind = b.dataset.rpBlind === '1'; syncReportSegs(); refreshReportPreview();
+  }));
+
+  $('#reportDownloadPngBtn')?.addEventListener('click', async () => {
+    try {
+      const png = await svgToPngBlob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(png);
+      a.download = `crucible-${reportTarget.id}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast('PNG 2× baixado.');
+    } catch (e) { $('#reportError').textContent = e.message; }
+  });
+
+  $('#reportCopyPngBtn')?.addEventListener('click', async () => {
+    try {
+      const png = await svgToPngBlob();
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      toast('Imagem copiada para a área de transferência.');
+    } catch (e) { $('#reportError').textContent = e.message || 'Falha ao copiar imagem.'; }
+  });
+
+  $('#reportCopyMdBtn')?.addEventListener('click', async () => {
+    try {
+      const md = await (await fetch(buildReportUrl('md'))).text();
+      await navigator.clipboard.writeText(md);
+      toast('Markdown copiado.');
+    } catch (e) { $('#reportError').textContent = e.message; }
+  });
+
+  $('#reportDownloadMdBtn')?.addEventListener('click', async () => {
+    try {
+      const md = await (await fetch(buildReportUrl('md'))).text();
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `crucible-${reportTarget.id}.md`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (e) { $('#reportError').textContent = e.message; }
+  });
+
+  $('#reportExportPdfBtn')?.addEventListener('click', async () => {
+    try {
+      const reportUrl = buildReportUrl('html');
+      if (window.crucibleDesktop?.exportPdf) {
+        const res = await window.crucibleDesktop.exportPdf({ reportUrl, defaultFilename: `crucible-${reportTarget.id}.pdf` });
+        if (res?.ok) toast('PDF exportado.');
+        else if (res && !res.canceled) toast(res.error || 'Falha ao exportar PDF.', 'error');
+        return;
+      }
+      const win = window.open(reportUrl, '_blank', 'noopener');
+      if (win) win.addEventListener('load', () => win.print());
+    } catch (e) { $('#reportError').textContent = e.message; }
+  });
+}
+
 // ---------------- ROTEAMENTO ----------------
 function route() {
   closeModals();
@@ -3826,9 +5871,412 @@ function route() {
   const sm = location.hash.match(/^#\/suite\/(.+)$/);
   if (m) showRun(decodeURIComponent(m[1]));
   else if (sm) showSuite(decodeURIComponent(sm[1]));
+  else if (location.hash === '#/prompts') showPrompts();
   else if (location.hash === '#/history') showHistory();
   else if (location.hash === '#/settings') showSettings();
-  else showNew();
+  else {
+    const prefill = _nextNewPrefill;
+    _nextNewPrefill = null;
+    showNew(prefill);
+  }
+}
+
+function renderGuardrailsSettings() {
+  const gr = config?.guardrails || {};
+  const reg = gr.regression || {};
+  const setVal = (id, v) => { const el = $(id); if (el) el.value = v != null ? String(v) : ''; };
+  setVal('#grMaxRunCostUsd', gr.maxRunCostUsd);
+  setVal('#grMaxSuiteCostUsd', gr.maxSuiteCostUsd);
+  setVal('#grMaxClaudeQuota5hPct', gr.maxClaudeQuota5hPct);
+  setVal('#grMaxRunQuotaDeltaPp', gr.maxRunQuotaDeltaPp);
+  setVal('#grWarnAtPct', Math.round((gr.warnAtRatio ?? 0.8) * 100));
+  if ($('#grBudgetAction')) {
+    $('#grBudgetAction').value = gr.budgetAction || 'pause_queue';
+    $('#grBudgetAction')._mm?.sync?.();
+  }
+  if ($('#grRegEnabled')) $('#grRegEnabled').checked = reg.enabled !== false;
+  setVal('#grMinBaselineRuns', reg.minBaselineRuns ?? 2);
+  setVal('#grTestDropPp', reg.testDropPp ?? 10);
+  setVal('#grCostJumpPct', reg.costJumpPct ?? 35);
+  setVal('#grTimeJumpPct', reg.timeJumpPct ?? 50);
+  setVal('#grScoreDrop', reg.scoreDrop ?? 1.0);
+  if ($('#grRegThresholds')) {
+    const off = $('#grRegEnabled') && !$('#grRegEnabled').checked;
+    $('#grRegThresholds').style.opacity = off ? '0.5' : '1';
+  }
+}
+
+async function loadGuardrailsSettings() {
+  try {
+    const gr = await api('/api/settings/guardrails');
+    if (config) config.guardrails = gr;
+    renderGuardrailsSettings();
+  } catch {}
+}
+
+async function loadBaselines() {
+  const listEl = $('#grBaselinesList');
+  if (!listEl) return;
+  try {
+    const res = await api('/api/baselines');
+    const items = res?.baselines || [];
+    if (!items.length) {
+      listEl.innerHTML = '<span class="t-small c3">Nenhuma baseline fixada ainda. Você pode fixar qualquer execução em um alerta de regressão.</span>';
+      return;
+    }
+    listEl.innerHTML = items.map((b) => {
+      const m = b.metrics || {};
+      const parts = [
+        m.testPct != null ? `Testes ${Math.round(m.testPct)}%` : '',
+        m.cost != null ? `Custo ${fmtUsd(m.cost)}` : '',
+        m.durationMs != null ? `Tempo ${fmtDur(m.durationMs)}` : '',
+        m.score != null ? `Nota ${fmtScore(m.score)}` : '',
+      ].filter(Boolean).join(' · ');
+      return `<div class="baseline-row">
+        <div class="stack-xs" style="min-width:0">
+          <div class="t-small strong-text" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b.configKey)}</div>
+          <div class="t-caption c3">${esc(parts || b.promptKey)}</div>
+        </div>
+        <button type="button" class="btn btn-text danger" data-del-baseline="${esc(b.id)}">Remover</button>
+      </div>`;
+    }).join('');
+  } catch {
+    listEl.innerHTML = '<span class="t-small c3">Não foi possível carregar as baselines.</span>';
+  }
+}
+
+function bindWave3GuardrailsControls() {
+  $('#suiteNotice')?.addEventListener('click', async (e) => {
+    const b = e.target.closest('#resumeSuiteIgnoreBudgetBtn');
+    if (!b || !currentSuite) return;
+    b.disabled = true;
+    try {
+      await api(`/api/suites/${encodeURIComponent(currentSuite.id)}/resume`, { method: 'POST', body: { ignoreBudget: true } });
+      await refreshSuiteSoon();
+      await loadHistory();
+      toast('Suíte retomada ignorando teto.');
+    } catch (err) {
+      alert(err.message);
+      b.disabled = false;
+    }
+  });
+
+  $('#grRegEnabled')?.addEventListener('change', () => {
+    if ($('#grRegThresholds')) $('#grRegThresholds').style.opacity = $('#grRegEnabled').checked ? '1' : '0.5';
+  });
+
+  $('#grSaveBtn')?.addEventListener('click', async () => {
+    const btn = $('#grSaveBtn');
+    const st = $('#grStatus');
+    btn.disabled = true;
+    if (st) st.textContent = '';
+    try {
+      const warnPct = Math.max(10, Math.min(99, Number($('#grWarnAtPct')?.value) || 80));
+      const payload = {
+        maxRunCostUsd: cleanPosNum($('#grMaxRunCostUsd')?.value),
+        maxSuiteCostUsd: cleanPosNum($('#grMaxSuiteCostUsd')?.value),
+        maxClaudeQuota5hPct: cleanPosNum($('#grMaxClaudeQuota5hPct')?.value),
+        maxRunQuotaDeltaPp: cleanPosNum($('#grMaxRunQuotaDeltaPp')?.value),
+        warnAtRatio: warnPct / 100,
+        budgetAction: $('#grBudgetAction')?.value || 'pause_queue',
+        regression: {
+          enabled: $('#grRegEnabled') ? $('#grRegEnabled').checked : true,
+          minBaselineRuns: Number($('#grMinBaselineRuns')?.value) || 2,
+          testDropPp: Number($('#grTestDropPp')?.value) || 10,
+          costJumpPct: Number($('#grCostJumpPct')?.value) || 35,
+          timeJumpPct: Number($('#grTimeJumpPct')?.value) || 50,
+          scoreDrop: Number($('#grScoreDrop')?.value) || 1.0,
+        },
+      };
+      const saved = await api('/api/settings/guardrails', { method: 'POST', body: payload });
+      if (config) config.guardrails = saved;
+      renderGuardrailsSettings();
+      updateEstimate();
+      if (st) st.textContent = 'Limites salvos.';
+      toast('Limites salvos');
+    } catch (e) {
+      if (st) st.textContent = e.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('#grBaselinesList')?.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-del-baseline]');
+    if (!b) return;
+    b.disabled = true;
+    try {
+      await api(`/api/baselines/${encodeURIComponent(b.dataset.delBaseline)}`, { method: 'DELETE' });
+      await loadBaselines();
+      toast('Baseline removida');
+    } catch (err) {
+      alert(err.message);
+      b.disabled = false;
+    }
+  });
+
+  $('#hArenaH2hBtn')?.addEventListener('click', () => {
+    const box = $('#hArenaH2hBox');
+    if (!box || !arenaLeaderboardData?.leaderboard?.length) return;
+    const willShow = box.classList.contains('hidden');
+    box.classList.toggle('hidden', !willShow);
+    $('#hArenaH2hBtn').textContent = willShow ? 'Ocultar confrontos' : 'Ver confrontos diretos';
+    if (willShow) renderH2hTableHtml(box, arenaLeaderboardData.leaderboard, arenaLeaderboardData.headToHead);
+  });
+}
+
+let arenaSubmitting = false;
+async function loadArenaState() {
+  if (!currentRun || currentRun.instances.length < 2) return;
+  try {
+    const res = await api(`/api/runs/${encodeURIComponent(currentRun.id)}/arena`);
+    arenaState = res;
+    if (!arenaCurrentPair || !currentRun.instances.some((i) => i.id === arenaCurrentPair.instA) || !currentRun.instances.some((i) => i.id === arenaCurrentPair.instB)) {
+      arenaCurrentPair = res.nextPair || null;
+    }
+  } catch {
+    arenaState = { votes: [], nextPair: null, leaderboard: [], headToHead: {}, progress: { uniquePairsVoted: 0, totalPairs: 0, totalVotes: 0 } };
+  }
+  renderArenaTab();
+}
+
+function renderArenaPaneContent(stageEl, inst) {
+  if (!stageEl || !inst || !currentRun) return;
+  if (arenaContentMode === 'preview') {
+    const v = viewOf(inst);
+    if (!v) {
+      stageEl.innerHTML = `<div class="thumb-placeholder"><strong>Sem preview visual</strong><span>${esc(inst.status === 'done' ? 'Tente a aba Arquivos ou Testes.' : 'Aguardando execução.')}</span></div>`;
+      return;
+    }
+    const curKey = `${inst.id}|${v.kind}|${v.path || ''}|${arenaDeviceWidth}`;
+    if (stageEl.dataset.arenaStageKey === curKey && $('iframe', stageEl)) return;
+    stageEl.dataset.arenaStageKey = curKey;
+    MMOut.renderStage(stageEl, inst, v, (p) => previewUrl(inst, p), getText(inst), { width: arenaDeviceWidth, fmtDateTime });
+    return;
+  }
+  delete stageEl.dataset.arenaStageKey;
+  if (arenaContentMode === 'tests') {
+    const v = inst.verify;
+    if (!v) {
+      stageEl.innerHTML = '<div class="thumb-placeholder"><strong>Sem testes automáticos</strong><span>Este prompt não define verificador.</span></div>';
+      return;
+    }
+    if (v.status === 'error') {
+      stageEl.innerHTML = `<pre class="text-danger">${esc(v.error || 'Erro ao rodar verificação.')}</pre>`;
+      return;
+    }
+    if (v.status !== 'done') {
+      stageEl.innerHTML = '<div class="thumb-placeholder"><strong>Verificação em andamento</strong></div>';
+      return;
+    }
+    const rows = (v.checks || []).map((c) => `<tr><td>${c.ok ? '<span class="st done">Passou</span>' : '<span class="st err">Falhou</span>'}</td><td class="strong">${esc(c.name)}</td><td class="c3">${esc(c.detail || '')}</td></tr>`).join('');
+    stageEl.innerHTML = `<div style="padding:var(--s3)"><p class="t-small strong-text">${v.passed} de ${v.total} testes passaram</p><table style="margin-top:var(--s2)"><tbody>${rows}</tbody></table></div>`;
+    return;
+  }
+  if (arenaContentMode === 'files') {
+    if (blindMask().inspect) {
+      stageEl.innerHTML = '<div class="thumb-placeholder"><strong>Arquivos ocultos às cegas</strong><span>Desative a opção nas configurações se quiser inspecionar arquivos aqui.</span></div>';
+      return;
+    }
+    if (currentRun.workspacePurged) {
+      stageEl.innerHTML = '<div class="thumb-placeholder"><strong>Workspaces limpos</strong></div>';
+      return;
+    }
+    stageEl.innerHTML = '<pre class="c3">Carregando arquivos…</pre>';
+    api(`/api/runs/${encodeURIComponent(currentRun.id)}/${encodeURIComponent(inst.id)}/files`).then((files) => {
+      if (runViewMode !== 'arena' || arenaContentMode !== 'files') return;
+      stageEl.innerHTML = `<pre>${esc((files || []).map((f) => `${f.path}  ${dec((f.size / 1024).toFixed(1))} KB`).join('\n') || 'Nenhum arquivo.')}</pre>`;
+    }).catch(() => {
+      stageEl.innerHTML = '<pre class="c3">Não foi possível listar arquivos.</pre>';
+    });
+    return;
+  }
+  if (arenaContentMode === 'prompt') {
+    const prText = inst.promptOverride || currentRun.prompt || '';
+    stageEl.innerHTML = `<pre>${esc(prText)}</pre>`;
+  }
+}
+
+function renderArenaTab() {
+  if (!currentRun || runViewMode !== 'arena') return;
+  const st = arenaState || { votes: [], nextPair: null, leaderboard: [], headToHead: {}, progress: { uniquePairsVoted: 0, totalPairs: 0, totalVotes: 0 } };
+  const prog = st.progress || { uniquePairsVoted: 0, totalPairs: 0, totalVotes: 0 };
+  if ($('#arenaProgressText')) {
+    $('#arenaProgressText').textContent = `${prog.uniquePairsVoted} de ${prog.totalPairs} pares julgados${prog.totalVotes > prog.uniquePairsVoted ? ` (${prog.totalVotes} votos)` : ''}`;
+  }
+  $$('#arenaContentSeg button[data-arena-content]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.arenaContent === arenaContentMode)));
+  $('#arenaContentSeg')?._mm?.sync?.(false);
+  $$('#arenaDeviceSeg button[data-arena-device]').forEach((b) => {
+    const w = b.dataset.arenaDevice === 'mobile' ? '390px' : b.dataset.arenaDevice === 'tablet' ? '768px' : '100%';
+    b.setAttribute('aria-pressed', String(w === arenaDeviceWidth));
+  });
+  $('#arenaDeviceSeg')?.classList.toggle('hidden', arenaContentMode !== 'preview');
+  $('#arenaDeviceSeg')?._mm?.sync?.(false);
+
+  const pair = arenaCurrentPair;
+  const instA = pair ? currentRun.instances.find((i) => i.id === pair.instA) : null;
+  const instB = pair ? currentRun.instances.find((i) => i.id === pair.instB) : null;
+  const battleBox = $('#arenaBattleBox');
+  const emptyBox = $('#arenaEmptyBox');
+
+  if (!instA || !instB) {
+    battleBox?.classList.add('hidden');
+    if (emptyBox) {
+      emptyBox.textContent = 'Ainda não há duas instâncias prontas para comparar na Arena.';
+      emptyBox.classList.remove('hidden');
+    }
+  } else {
+    emptyBox?.classList.add('hidden');
+    battleBox?.classList.remove('hidden');
+    const showId = arenaRevealed && !isBlind();
+    if ($('#arenaLeftTitle')) $('#arenaLeftTitle').textContent = showId ? instTitle(instA) : 'Esquerda';
+    if ($('#arenaRightTitle')) $('#arenaRightTitle').textContent = showId ? instTitle(instB) : 'Direita';
+    if ($('#arenaLeftMeta')) $('#arenaLeftMeta').textContent = showId ? instSub(instA) : '';
+    if ($('#arenaRightMeta')) $('#arenaRightMeta').textContent = showId ? instSub(instB) : '';
+    renderArenaPaneContent($('#arenaLeftStage'), instA);
+    renderArenaPaneContent($('#arenaRightStage'), instB);
+  }
+
+  if ($('#arenaUndoBtn')) $('#arenaUndoBtn').disabled = !(st.votes && st.votes.length);
+  const allVoted = prog.totalPairs > 0 && prog.uniquePairsVoted >= prog.totalPairs;
+  const showResults = (arenaRevealed || allVoted) && Array.isArray(st.leaderboard) && st.leaderboard.length > 0 && (st.votes?.length > 0);
+  const resPanel = $('#arenaResultPanel');
+  if (resPanel) {
+    resPanel.classList.toggle('hidden', !showResults);
+    if (showResults) {
+      const blindNow = isBlind() && !arenaRevealed;
+      const nameOf = (e) => (blindNow ? (e.blindLabel || 'Modelo') : (e.variantLabel || `${e.modelLabel || e.model || e.id}${e.effort ? ` · ${e.effort}` : ''}`));
+      if ($('#arenaResultNote')) {
+        $('#arenaResultNote').textContent = blindNow
+          ? 'Todos os pares julgados · clique em Revelar placar para mostrar os modelos'
+          : `${st.votes.length} ${st.votes.length === 1 ? 'voto registrado' : 'votos registrados'} nesta execução`;
+      }
+      $('#arenaBoardTable').innerHTML = `<thead><tr><th class="r">Posição</th><th>Modelo</th><th class="r">Elo (± IC 95%)</th><th class="r">Batalhas</th><th class="r">V / E / D</th><th class="r">Win rate</th></tr></thead><tbody>` +
+        st.leaderboard.map((e, idx) => `<tr>
+          <td class="r num">${idx + 1}</td>
+          <td class="strong">${esc(nameOf(e))}${!blindNow ? ` <span class="c3">${esc(MODE_LABEL[e.mode] || e.mode || '')}</span>` : ''}</td>
+          <td class="r num">${e.elo}${e.ciHalf ? ` <span class="c3">±${e.ciHalf}</span>` : ''}</td>
+          <td class="r num">${e.battles}</td>
+          <td class="r num">${e.wins} / ${e.ties} / ${e.losses}</td>
+          <td class="r num">${e.winRate != null ? `${Math.round(e.winRate * 100)}%` : '—'}</td>
+        </tr>`).join('') + '</tbody>';
+      const h2h = st.headToHead || {};
+      $('#arenaH2hTable').innerHTML = `<thead><tr><th>Confronto</th>${st.leaderboard.map((e) => `<th class="r">${esc(nameOf(e))}</th>`).join('')}</tr></thead><tbody>` +
+        st.leaderboard.map((row) => `<tr><td class="strong">${esc(nameOf(row))}</td>${st.leaderboard.map((col) => {
+          if (row.id === col.id) return '<td class="r c3">—</td>';
+          const c = h2h?.[row.id]?.[col.id];
+          if (!c || (!c.wins && !c.ties && !c.losses && !c.bothBad)) return '<td class="r c3">0</td>';
+          return `<td class="r num">${c.wins}-${c.ties}-${c.losses}</td>`;
+        }).join('')}</tr>`).join('') + '</tbody>';
+    }
+  }
+  if ($('#arenaRevealBtn')) {
+    $('#arenaRevealBtn').textContent = arenaRevealed && !isBlind() ? 'Ocultar placar' : 'Revelar placar';
+  }
+}
+
+async function submitArenaVote(winner) {
+  if (arenaSubmitting || !currentRun || !arenaCurrentPair) return;
+  arenaSubmitting = true;
+  try {
+    const res = await api(`/api/runs/${encodeURIComponent(currentRun.id)}/arena/vote`, {
+      method: 'POST',
+      body: { instA: arenaCurrentPair.instA, instB: arenaCurrentPair.instB, winner, blind: !!isBlind() },
+    });
+    arenaState = res;
+    arenaCurrentPair = res.nextPair || null;
+    renderArenaTab();
+    loadHistory();
+  } catch (e) {
+    toast(e.message || 'Erro ao registrar voto');
+  } finally {
+    arenaSubmitting = false;
+  }
+}
+
+async function undoArenaVote() {
+  if (arenaSubmitting || !currentRun || !arenaState?.votes?.length) return;
+  const last = arenaState.votes[arenaState.votes.length - 1];
+  if (!last?.id) return;
+  arenaSubmitting = true;
+  try {
+    const res = await api(`/api/runs/${encodeURIComponent(currentRun.id)}/arena/votes/${encodeURIComponent(last.id)}`, { method: 'DELETE' });
+    arenaState = res;
+    arenaCurrentPair = res.nextPair || null;
+    renderArenaTab();
+    loadHistory();
+  } catch (e) {
+    toast(e.message || 'Erro ao desfazer voto');
+  } finally {
+    arenaSubmitting = false;
+  }
+}
+
+function skipArenaPair() {
+  if (!currentRun || currentRun.instances.length < 2) return;
+  const done = currentRun.instances.filter((i) => i.status === 'done');
+  const settled = currentRun.instances.filter((i) => !ACTIVE_ST.has(i.status));
+  const pool = (done.length >= 2 ? done : settled.length >= 2 ? settled : currentRun.instances).map((i) => i.id);
+  if (pool.length < 2) return;
+  const pairs = [];
+  for (let i = 0; i < pool.length; i++) {
+    for (let j = i + 1; j < pool.length; j++) pairs.push([pool[i], pool[j]]);
+  }
+  const curKey = arenaCurrentPair ? [arenaCurrentPair.instA, arenaCurrentPair.instB].sort().join('::') : '';
+  const others = pairs.filter((pr) => pr.slice().sort().join('::') !== curKey);
+  const pick = others.length ? others[Math.floor(Math.random() * others.length)] : pairs[0];
+  const flip = Math.random() >= 0.5;
+  arenaCurrentPair = { instA: flip ? pick[1] : pick[0], instB: flip ? pick[0] : pick[1] };
+  renderArenaTab();
+}
+
+function bindWave3ArenaControls() {
+  MMUI.enhanceSegmented($('#arenaContentSeg'));
+  MMUI.enhanceSegmented($('#arenaDeviceSeg'));
+  $$('#arenaContentSeg button[data-arena-content]').forEach((b) => {
+    b.onclick = () => {
+      arenaContentMode = b.dataset.arenaContent;
+      renderArenaTab();
+    };
+  });
+  $$('#arenaDeviceSeg button[data-arena-device]').forEach((b) => {
+    b.onclick = () => {
+      arenaDeviceWidth = b.dataset.arenaDevice === 'mobile' ? '390px' : b.dataset.arenaDevice === 'tablet' ? '768px' : '100%';
+      renderArenaTab();
+    };
+  });
+  $$('#arenaVerdictBar button[data-arena-vote]').forEach((b) => {
+    b.onclick = () => submitArenaVote(b.dataset.arenaVote);
+  });
+  $('#arenaSkipBtn')?.addEventListener('click', skipArenaPair);
+  $('#arenaUndoBtn')?.addEventListener('click', undoArenaVote);
+  $('#arenaRevealBtn')?.addEventListener('click', () => {
+    if (!currentRun) return;
+    if (arenaRevealed && !isBlind()) {
+      arenaRevealed = false;
+      renderArenaTab();
+      return;
+    }
+    arenaRevealed = true;
+    if (isBlind()) {
+      store.set(`mm.blindOn.${currentRun.id}`, false);
+      renderBlindBtn(true);
+      renderCards();
+    } else {
+      renderArenaTab();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if ($('#runView')?.classList.contains('hidden') || runViewMode !== 'arena') return;
+    if ($('.modal:not(.hidden), .dialog-backdrop:not(.hidden)')) return;
+    if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+    if (e.key === '1') { e.preventDefault(); submitArenaVote('a'); }
+    else if (e.key === '2') { e.preventDefault(); submitArenaVote('tie'); }
+    else if (e.key === '3') { e.preventDefault(); submitArenaVote('b'); }
+    else if (e.key === '4') { e.preventDefault(); submitArenaVote('both_bad'); }
+    else if (e.key === 's' || e.key === 'S') { e.preventDefault(); skipArenaPair(); }
+    else if (e.key === 'z' || e.key === 'Z') { e.preventDefault(); undoArenaVote(); }
+  });
 }
 
 (async function init() {
@@ -3842,7 +6290,9 @@ function route() {
     }
   }
   MMUI.enhanceSegmented($('#themeSeg'));
+  MMUI.enhanceSegmented($('#prefQuotaModeSeg'));
   renderThemeSeg(true);
+  renderPerfPrefs();
   $$('#themeSeg button[data-theme-opt]').forEach((b) => b.onclick = () => {
     const opt = b.dataset.themeOpt;
     MMUI.theme.set(opt);
@@ -3858,6 +6308,7 @@ function route() {
   config = await api('/api/config');
   config.quota ||= {};
   store.hydrate(config.settings || {});
+  renderPerfPrefs();
   if (config.settings && config.settings['ui.theme']) {
     const t = config.settings['ui.theme'];
     if ((MMUI.theme.stored() || 'dark') !== t) MMUI.theme.set(t);
@@ -3870,7 +6321,7 @@ function route() {
     }
   });
   config.prompts = await api('/api/prompts');
-  ['promptLib', 'permissions', 'schedule', 'runSort', 'hProvider', 'hPrompt', 'hCategory', 'hPeriod', 'hRankBy', 'hQualityAxis', 'previewView', 'diffA', 'diffB'].forEach((id) => enhanceSelect($('#' + id)));
+  ['promptLib', 'permissions', 'schedule', 'runSort', 'hProvider', 'hPrompt', 'hCategory', 'hPeriod', 'hRankBy', 'hQualityAxis', 'previewView', 'diffA', 'diffB', 'hTag', 'hStatus', 'hWinner', 'presetSelect', 'grBudgetAction'].forEach((id) => enhanceSelect($('#' + id)));
   MMUI.enhanceSegmented($('#newViewSeg'));
   $$('#newViewSeg button[data-new-tab]').forEach((b) => b.onclick = () => applyNewTab(b.dataset.newTab));
   applyNewTab('main');
@@ -3890,7 +6341,14 @@ function route() {
     const last = readInstances().at(-1);
     if (!last) return;
     $$('#instances .inst-row').at(-1).remove();
-    ['pure', 'skills', 'full'].forEach((mode) => addInstanceRow({ ...last, mode, skills: mode === 'skills' ? last.skills : [], plugins: last.plugins || [] }));
+    const defaultSkills = last.skills?.length ? last.skills : (config.skills?.length ? [config.skills[0].id] : []);
+    ['pure', 'skills', 'full'].forEach((mode) => addInstanceRow({
+      ...last,
+      mode,
+      skills: mode === 'skills' ? defaultSkills : [],
+      plugins: last.plugins || [],
+      ...(mode === 'skills' && !last.skills?.length ? { _openSkills: true } : {}),
+    }));
   };
   $('#runBtn').onclick = submitRun;
   ['permissions', 'timeoutMin', 'schedule'].forEach((id) => $('#' + id).addEventListener('change', renderNeutrality));
@@ -3903,18 +6361,26 @@ function route() {
   $('#suiteNone').onclick = () => setPick(() => false);
   $('#addTurnBtn').onclick = () => { const row = addFollowUp(); if (row) $('textarea', row).focus(); };
   $('#schedule').addEventListener('change', syncParallelField);
-  ['promptLib', 'repeats'].forEach((id) => $('#' + id).addEventListener('change', scheduleEstimate));
+  ['promptLib', 'repeats', 'runMaxCostUsd', 'runMaxQuota5hPct'].forEach((id) => $('#' + id)?.addEventListener('change', scheduleEstimate));
+  ['runMaxCostUsd', 'runMaxQuota5hPct'].forEach((id) => $('#' + id)?.addEventListener('input', scheduleEstimate));
   $('#prompt').addEventListener('input', scheduleEstimate);
   $('#instances').addEventListener('change', scheduleEstimate);
   $('#instances').addEventListener('input', scheduleEstimate);
   new MutationObserver(scheduleEstimate).observe($('#instances'), { childList: true });
   $('#shareList').addEventListener('click', (e) => { const b = e.target.closest('[data-votes]'); if (b) showVotes(b); });
+  bindWave1Controls();
+  bindWave2PromptsControls();
+  bindWave2AbControls();
+  bindWave2ReportControls();
+  bindWave3GuardrailsControls();
+  bindWave3ArenaControls();
+  bindWave4Controls();
   connectEvents();
   if (window.crucibleDesktop?.updates) {
     window.crucibleDesktop.updates.onState(renderUpdateState);
     renderUpdatesCard();
   }
-  await loadHistory();
+  await Promise.all([loadPresets(), loadHistory(), loadGitRepos(), loadSchedules()]);
   window.addEventListener('hashchange', route);
   route();
   const hasAnyData = (side.data?.runs?.length || 0) > 0 || (side.data?.suites?.length || 0) > 0;
@@ -3923,3 +6389,472 @@ function route() {
     else openOnboarding(0);
   }
 })();
+
+// ---------------- ONDA 4: WORKTREE GIT E AGENDAMENTO ----------------
+let wsMode = 'clean';
+let gitReposData = [];
+let gitLastInspected = null;
+let schedulesData = [];
+let schedMode = 'on_quota_reset';
+let schedDayValues = [];
+
+function setWsMode(next) {
+  wsMode = next === 'git' ? 'git' : 'clean';
+  $$('#wsModeSeg button[data-ws-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.wsMode === wsMode)));
+  $('#wsModeSeg')?._mm?.sync?.(false);
+  $('#gitRepoPanel')?.classList.toggle('hidden', wsMode !== 'git');
+}
+
+function applyGitInspectInfo(info) {
+  gitLastInspected = info || null;
+  const sum = $('#gitRepoSummary');
+  const refsRow = $('#gitRefsRow');
+  const dirtyWrap = $('#gitDirtyWrap');
+  if (!info || !info.ok) {
+    sum?.classList.add('hidden');
+    if (refsRow) refsRow.innerHTML = '';
+    dirtyWrap?.classList.add('hidden');
+    if ($('#gitIncludeDirty')) $('#gitIncludeDirty').checked = false;
+    return;
+  }
+  if (sum) {
+    const dirtyTxt = info.dirty ? `${info.dirtyCount} ${info.dirtyCount === 1 ? 'alteração não commitada' : 'alterações não commitadas'}` : 'limpo';
+    const claudeTxt = info.hasRuleFiles?.claude ? ' · CLAUDE.md detectado' : '';
+    sum.textContent = `${info.branch} · ${info.shortSha} · ${dirtyTxt}${claudeTxt}`;
+    sum.classList.remove('hidden');
+  }
+  if (refsRow) {
+    const refs = ['HEAD', ...(info.refs || []).filter((r) => r !== 'HEAD')].slice(0, 8);
+    refsRow.innerHTML = refs.map((r) => `<button type="button" class="git-ref-chip" data-git-ref="${esc(r)}">${esc(r)}</button>`).join('');
+  }
+  if (dirtyWrap) {
+    dirtyWrap.classList.toggle('hidden', !info.dirty);
+    if (!info.dirty && $('#gitIncludeDirty')) $('#gitIncludeDirty').checked = false;
+  }
+}
+
+function renderGitRepoControls() {
+  const sel = $('#gitRepoSelect');
+  if (sel) {
+    const prev = sel.value;
+    const opts = gitReposData.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}${r.branch ? ` (${esc(r.branch)} · ${esc(r.shortSha || '')})` : ''}</option>`);
+    opts.push('<option value="__custom__">Outra pasta no computador…</option>');
+    sel.innerHTML = opts.join('');
+    if (prev && (prev === '__custom__' || gitReposData.some((r) => r.id === prev))) {
+      sel.value = prev;
+    } else if (gitReposData.length) {
+      sel.value = gitReposData[0].id;
+    } else {
+      sel.value = '__custom__';
+    }
+    syncGitSelectionUi();
+  }
+  const authBox = $('#gitAuthorizedList');
+  if (authBox) {
+    authBox.innerHTML = gitReposData.length
+      ? gitReposData.map((r) => `<div class="baseline-row">
+          <div style="min-width:0">
+            <div class="strong-text t-small">${esc(r.name)} ${r.exists === false ? '<span class="text-danger">· pasta ausente</span>' : ''}</div>
+            <div class="c3 t-caption mono">${esc(r.path || '')} ${r.branch ? `· ${esc(r.branch)} (${esc(r.shortSha || '')})` : ''}</div>
+          </div>
+          <button type="button" class="btn btn-text danger" data-del-git-repo="${esc(r.id)}">Remover</button>
+        </div>`).join('')
+      : '<p class="hint">Nenhum repositório autorizado ainda.</p>';
+  }
+}
+
+async function syncGitSelectionUi() {
+  const sel = $('#gitRepoSelect');
+  if (!sel) return;
+  const isCustom = !sel.value || sel.value === '__custom__';
+  $('#gitCustomPathRow')?.classList.toggle('hidden', !isCustom);
+  if (!isCustom) {
+    const repo = gitReposData.find((r) => r.id === sel.value);
+    if (repo?.path) {
+      try { applyGitInspectInfo(await api('/api/git/inspect', { method: 'POST', body: { path: repo.path } })); }
+      catch { applyGitInspectInfo(null); }
+    } else if (repo) {
+      applyGitInspectInfo({ ok: true, branch: repo.branch || 'HEAD', shortSha: repo.shortSha || '', dirty: repo.dirty, dirtyCount: repo.dirtyCount || 0, hasRuleFiles: repo.hasRuleFiles, refs: repo.branch ? [repo.branch] : [] });
+    }
+  } else {
+    const custom = ($('#gitCustomPath')?.value || '').trim();
+    if (!custom) applyGitInspectInfo(null);
+  }
+}
+
+async function loadGitRepos() {
+  try {
+    const res = await api('/api/git/repos');
+    gitReposData = Array.isArray(res?.repos) ? res.repos : [];
+    renderGitRepoControls();
+  } catch {}
+}
+
+function setSchedMode(next) {
+  schedMode = ['on_quota_reset', 'at_time', 'window'].includes(next) ? next : 'on_quota_reset';
+  $$('#schedModeSeg button[data-sched-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.schedMode === schedMode)));
+  $('#schedModeSeg')?._mm?.sync?.(false);
+  $('#schedPaneQuota')?.classList.toggle('hidden', schedMode !== 'on_quota_reset');
+  $('#schedPaneTime')?.classList.toggle('hidden', schedMode !== 'at_time');
+  $('#schedPaneWindow')?.classList.toggle('hidden', schedMode !== 'window');
+}
+
+function populateScheduleTimeSelects() {
+  const daySel = $('#schedDaySel');
+  const hourSel = $('#schedHourSel');
+  const minSel = $('#schedMinSel');
+  const wsSel = $('#schedWinStartSel');
+  const weSel = $('#schedWinEndSel');
+  if (daySel && !daySel.options.length) {
+    const now = new Date();
+    schedDayValues = [];
+    const opts = [];
+    for (let k = 0; k < 7; k++) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + k);
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const lbl = k === 0 ? 'Hoje' : k === 1 ? 'Amanhã' : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+      schedDayValues.push(iso);
+      opts.push(`<option value="${iso}">${lbl}</option>`);
+    }
+    daySel.innerHTML = opts.join('');
+  }
+  if (hourSel && !hourSel.options.length) {
+    hourSel.innerHTML = Array.from({ length: 24 }, (_, h) => {
+      const v = String(h).padStart(2, '0');
+      return `<option value="${v}">${v}h</option>`;
+    }).join('');
+    hourSel.value = '23';
+  }
+  if (minSel && !minSel.options.length) {
+    minSel.innerHTML = ['00', '15', '30', '45'].map((m) => `<option value="${m}">${m} min</option>`).join('');
+    minSel.value = '00';
+  }
+  if (wsSel && !wsSel.options.length) {
+    wsSel.innerHTML = ['20:00', '21:00', '22:00', '23:00', '00:00', '01:00', '02:00'].map((t) => `<option value="${t}">${t}</option>`).join('');
+    wsSel.value = '23:00';
+  }
+  if (weSel && !weSel.options.length) {
+    weSel.innerHTML = ['05:00', '06:00', '07:00', '08:00', '09:00', '10:00'].map((t) => `<option value="${t}">${t}</option>`).join('');
+    weSel.value = '07:00';
+  }
+}
+
+function applySchedQuickPreset(kind) {
+  populateScheduleTimeSelects();
+  const now = new Date();
+  let target;
+  if (kind === 'today23') {
+    target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 0, 0, 0);
+    if (target.getTime() <= now.getTime()) target.setDate(target.getDate() + 1);
+  } else if (kind === 'dawn02') {
+    target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 2, 0, 0, 0);
+    if (target.getTime() <= now.getTime()) target.setDate(target.getDate() + 1);
+  } else {
+    const t = new Date(now.getTime() + 3600000);
+    const roundedMin = Math.ceil(t.getMinutes() / 15) * 15;
+    target = new Date(t.getFullYear(), t.getMonth(), t.getDate(), t.getHours(), roundedMin, 0, 0);
+  }
+  const iso = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(target.getDate()).padStart(2, '0')}`;
+  if ($('#schedDaySel') && [...$('#schedDaySel').options].some((o) => o.value === iso)) $('#schedDaySel').value = iso;
+  if ($('#schedHourSel')) $('#schedHourSel').value = String(target.getHours()).padStart(2, '0');
+  const m = String(Math.floor(target.getMinutes() / 15) * 15).padStart(2, '0');
+  if ($('#schedMinSel')) $('#schedMinSel').value = m;
+}
+
+function updateScheduleQuotaHint() {
+  const hint = $('#schedQuotaNextHint');
+  if (!hint) return;
+  const c5 = config?.quota?.claude?.windows?.five_hour;
+  const cx = config?.quota?.codex?.windows?.['codex.primary'] || Object.values(config?.quota?.codex?.windows || {})[0];
+  const parts = [];
+  if (c5) {
+    const pct = Math.round((c5.utilization || 0) * 100);
+    const rst = c5.resetsAt ? new Date(c5.resetsAt * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+    parts.push(`Claude 5h: ${pct}% usada${rst ? ` (reset previsto às ${rst})` : ''}`);
+  }
+  if (cx) {
+    const pct = Math.round((cx.utilization || 0) * 100);
+    const rst = cx.resetsAt ? new Date(cx.resetsAt * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+    parts.push(`Codex: ${pct}% usada${rst ? ` (reset às ${rst})` : ''}`);
+  }
+  hint.textContent = parts.length
+    ? `${parts.join(' · ')}. Inicia assim que a cota ficar abaixo do limiar configurado.`
+    : 'Aguarda automaticamente a próxima janela livre conforme a cota de cada provedor.';
+}
+
+function formatSchedStatus(job) {
+  switch (job.status) {
+    case 'pending': return { txt: 'Na fila', cls: '' };
+    case 'waiting_quota': return { txt: 'Aguardando cota 5h', cls: 'wait' };
+    case 'waiting_window': return { txt: 'Aguardando janela', cls: 'wait' };
+    case 'running': return { txt: 'Rodando', cls: 'run' };
+    case 'paused': return { txt: 'Pausado', cls: '' };
+    case 'done': return { txt: 'Concluído', cls: 'ok' };
+    case 'cancelled': return { txt: 'Cancelado', cls: '' };
+    case 'failed': return { txt: 'Falhou', cls: 'err' };
+    default: return { txt: job.status, cls: '' };
+  }
+}
+
+function formatCountdownShort(iso) {
+  if (!iso) return '';
+  const diff = Date.parse(iso) - Date.now();
+  if (!Number.isFinite(diff)) return '';
+  const dt = new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  if (diff <= 0) return `previsto ${dt}`;
+  const mins = Math.round(diff / 60000);
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `às ${dt} (em ${h > 0 ? `${h}h` : ''}${String(m).padStart(2, '0')}m)`;
+}
+
+function renderSchedulesList(jobs = schedulesData) {
+  schedulesData = Array.isArray(jobs) ? jobs : [];
+  const pendingCount = schedulesData.filter((j) => ['pending', 'waiting_quota', 'waiting_window', 'running', 'paused'].includes(j.status)).length;
+  const navBtn = $('#schedulesNavBtn');
+  const navCnt = $('#schedulesNavCount');
+  if (navCnt) navCnt.textContent = String(pendingCount || schedulesData.length);
+  if (navBtn) navBtn.classList.toggle('hidden', schedulesData.length === 0);
+
+  const listEl = $('#schedulesList');
+  if (!listEl) return;
+  if (!schedulesData.length) {
+    listEl.innerHTML = '<p class="hint">Nenhum agendamento na fila.</p>';
+    return;
+  }
+  listEl.innerHTML = schedulesData.map((j) => {
+    const st = formatSchedStatus(j);
+    const kindLbl = j.kind === 'suite' ? 'Suíte' : 'Benchmark';
+    const schedDesc = j.scheduleKind === 'window'
+      ? `Janela ${j.windowStart} > ${j.windowEnd}`
+      : j.scheduleKind === 'at_time'
+        ? formatCountdownShort(j.scheduledAt)
+        : `Reset cota 5h ${j.nextCheckAt ? `· ${formatCountdownShort(j.nextCheckAt)}` : ''}`;
+    const openHref = j.resultSuiteId ? `#/suite/${encodeURIComponent(j.resultSuiteId)}` : j.resultRunId ? `#/run/${encodeURIComponent(j.resultRunId)}` : '';
+    const isFinished = ['done', 'cancelled', 'failed'].includes(j.status);
+    return `<div class="sched-job-card" data-sched-id="${esc(j.id)}">
+      <div class="sched-job-head">
+        <div>
+          <span class="strong-text">${esc(j.title || 'Agendamento')}</span>
+          <span class="t-caption c3"> · ${kindLbl}</span>
+        </div>
+        <span class="st ${st.cls}">${esc(st.txt)}</span>
+      </div>
+      <div class="t-caption c3">${esc(schedDesc)}${j.lastError ? ` · ${esc(j.lastError)}` : ''}</div>
+      <div class="sched-job-actions">
+        ${openHref ? `<a class="btn btn-text" href="${openHref}" data-dialog-close>Abrir resultado</a>` : ''}
+        ${!isFinished && j.status !== 'running' ? `<button type="button" class="btn btn-text" data-sched-act="run-now">Rodar agora</button>` : ''}
+        ${j.status === 'paused' ? `<button type="button" class="btn btn-text" data-sched-act="resume">Retomar</button>` : ''}
+        ${['pending', 'waiting_quota', 'waiting_window'].includes(j.status) ? `<button type="button" class="btn btn-text" data-sched-act="pause">Pausar</button>` : ''}
+        ${!isFinished ? `<button type="button" class="btn btn-text danger" data-sched-act="cancel">Cancelar</button>` : `<button type="button" class="btn btn-text danger" data-sched-act="delete">Excluir</button>`}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function loadSchedules() {
+  try {
+    const res = await api('/api/schedules');
+    renderSchedulesList(res?.jobs || []);
+  } catch {}
+}
+
+function bindWave4Controls() {
+  ['gitRepoSelect', 'gitRulesStrategy', 'schedDaySel', 'schedHourSel', 'schedMinSel', 'schedWinStartSel', 'schedWinEndSel', 'schedMissedSel']
+    .forEach((id) => { const el = $('#' + id); if (el) enhanceSelect(el); });
+
+  const wsSeg = $('#wsModeSeg');
+  if (wsSeg) {
+    MMUI.enhanceSegmented(wsSeg);
+    $$('#wsModeSeg button[data-ws-mode]').forEach((b) => b.addEventListener('click', () => setWsMode(b.dataset.wsMode)));
+  }
+
+  $('#gitRepoSelect')?.addEventListener('change', syncGitSelectionUi);
+  $('#gitRefsRow')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-git-ref]');
+    if (chip && $('#gitRefInput')) $('#gitRefInput').value = chip.dataset.gitRef;
+  });
+
+  const inspectCustom = async (pathStr) => {
+    if (!pathStr) return;
+    try {
+      const info = await api('/api/git/inspect', { method: 'POST', body: { path: pathStr } });
+      if ($('#gitCustomPath')) $('#gitCustomPath').value = info.root;
+      applyGitInspectInfo(info);
+    } catch (e) {
+      applyGitInspectInfo(null);
+      toast(e.message, 'error');
+    }
+  };
+
+  $('#gitBrowseBtn')?.addEventListener('click', async () => {
+    if (window.crucibleDesktop?.pickFolder) {
+      const pick = await window.crucibleDesktop.pickFolder('Escolha um repositório Git');
+      if (!pick || pick.cancelled || !pick.folderPath) return;
+      if ($('#gitRepoSelect')) $('#gitRepoSelect').value = '__custom__';
+      $('#gitCustomPathRow')?.classList.remove('hidden');
+      if ($('#gitCustomPath')) $('#gitCustomPath').value = pick.folderPath;
+      await inspectCustom(pick.folderPath);
+    } else {
+      if ($('#gitRepoSelect')) $('#gitRepoSelect').value = '__custom__';
+      $('#gitCustomPathRow')?.classList.remove('hidden');
+      $('#gitCustomPath')?.focus();
+    }
+  });
+  $('#gitInspectBtn')?.addEventListener('click', () => inspectCustom(($('#gitCustomPath')?.value || '').trim()));
+
+  $('#gitAddAuthorizedBtn')?.addEventListener('click', async () => {
+    if (window.crucibleDesktop?.pickFolder) {
+      const pick = await window.crucibleDesktop.pickFolder('Autorizar repositório Git');
+      if (!pick || pick.cancelled || !pick.folderPath) return;
+      try {
+        await api('/api/git/repos', { method: 'POST', body: { path: pick.folderPath } });
+        await loadGitRepos();
+        toast('Repositório autorizado');
+      } catch (e) { toast(e.message, 'error'); }
+    } else {
+      $('#gitAddInlineBox')?.classList.remove('hidden');
+      $('#gitAddPathInput')?.focus();
+    }
+  });
+  $('#gitAddCancelBtn')?.addEventListener('click', () => $('#gitAddInlineBox')?.classList.add('hidden'));
+  $('#gitAddConfirmBtn')?.addEventListener('click', async () => {
+    const p = ($('#gitAddPathInput')?.value || '').trim();
+    if (!p) return toast('Informe o caminho da pasta Git', 'error');
+    try {
+      await api('/api/git/repos', { method: 'POST', body: { path: p } });
+      $('#gitAddPathInput').value = '';
+      $('#gitAddInlineBox')?.classList.add('hidden');
+      await loadGitRepos();
+      toast('Repositório autorizado');
+    } catch (e) { toast(e.message, 'error'); }
+  });
+  $('#gitAuthorizedList')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-del-git-repo]');
+    if (!btn) return;
+    if (!armConfirm(btn, 'Confirmar?')) return;
+    try {
+      await api(`/api/git/repos/${encodeURIComponent(btn.dataset.delGitRepo)}`, { method: 'DELETE' });
+      await loadGitRepos();
+      toast('Repositório removido');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+  $('#gitPruneOrphansBtn')?.addEventListener('click', async () => {
+    const b = $('#gitPruneOrphansBtn');
+    b.disabled = true;
+    try {
+      const res = await api('/api/git/prune', { method: 'POST' });
+      if ($('#gitPruneStatus')) $('#gitPruneStatus').textContent = `${res.pruned || 0} worktree(s) órfão(s) limpo(s) em ${res.checked || 0} repositório(s).`;
+      toast('Limpeza concluída');
+    } catch (e) { toast(e.message, 'error'); }
+    finally { b.disabled = false; }
+  });
+
+  const scSeg = $('#schedModeSeg');
+  if (scSeg) {
+    MMUI.enhanceSegmented(scSeg);
+    $$('#schedModeSeg button[data-sched-mode]').forEach((b) => b.addEventListener('click', () => setSchedMode(b.dataset.schedMode)));
+  }
+  $$('[data-sched-quick]').forEach((b) => b.addEventListener('click', () => applySchedQuickPreset(b.dataset.schedQuick)));
+
+  $('#scheduleBtn')?.addEventListener('click', () => {
+    $('#formError').textContent = '';
+    const { suite, body } = collectRunPayload();
+    const errMsg = validateRunPayload({ suite, body });
+    if (errMsg) return ($('#formError').textContent = errMsg);
+    populateScheduleTimeSelects();
+    applySchedQuickPreset('today23');
+    updateScheduleQuotaHint();
+    if ($('#schedError')) $('#schedError').textContent = '';
+    if ($('#schedTitleInput')) {
+      $('#schedTitleInput').value = suite ? ($('#suiteName')?.value || `Suíte (${readSuitePick().length} prompts)`) : String(body.prompt || '').split('\n')[0].slice(0, 60);
+    }
+    const mult = suite ? Math.max(1, readSuitePick().length) : 1;
+    const costHint = lastEstimate?.totalCost != null ? `Estimativa ~${fmtUsd(lastEstimate.totalCost * mult)}. ` : '';
+    const trayHint = config?.isDesktop ? 'No Desktop, o app mantém o PC acordado enquanto houver fila pendente.' : '';
+    if ($('#schedImpactHint')) $('#schedImpactHint').textContent = costHint + trayHint;
+    setSchedMode(schedMode);
+    $('#scheduleModal')?.classList.remove('hidden');
+  });
+
+  $('#schedConfirmBtn')?.addEventListener('click', async () => {
+    if ($('#schedError')) $('#schedError').textContent = '';
+    const { suite, body } = collectRunPayload();
+    const errMsg = validateRunPayload({ suite, body });
+    if (errMsg) { if ($('#schedError')) $('#schedError').textContent = errMsg; return; }
+    const payload = suite ? { ...body, promptIds: readSuitePick(), name: $('#suiteName')?.value } : body;
+    let scheduledAt = null;
+    let windowStart = null;
+    let windowEnd = null;
+    if (schedMode === 'at_time') {
+      const day = $('#schedDaySel')?.value;
+      const hour = $('#schedHourSel')?.value || '23';
+      const min = $('#schedMinSel')?.value || '00';
+      const dt = new Date(`${day}T${hour}:${min}:00`);
+      if (Number.isNaN(dt.getTime())) {
+        if ($('#schedError')) $('#schedError').textContent = 'Data ou horário inválidos.';
+        return;
+      }
+      scheduledAt = dt.toISOString();
+    } else if (schedMode === 'window') {
+      windowStart = $('#schedWinStartSel')?.value || '23:00';
+      windowEnd = $('#schedWinEndSel')?.value || '07:00';
+    }
+    const pauseAtPct = Math.max(10, Math.min(100, Number($('#schedQuotaPausePct')?.value || 85)));
+    const b = $('#schedConfirmBtn');
+    b.disabled = true;
+    try {
+      await api('/api/schedules', {
+        method: 'POST',
+        body: {
+          title: ($('#schedTitleInput')?.value || '').trim(),
+          kind: suite ? 'suite' : 'run',
+          payload,
+          scheduleKind: schedMode,
+          scheduledAt,
+          windowStart,
+          windowEnd,
+          quotaPolicy: { enabled: !!$('#schedQuotaPauseCheck')?.checked, pauseAtPct, resumeMarginMin: 2 },
+          missedPolicy: $('#schedMissedSel')?.value || 'pause',
+        },
+      });
+      await loadSchedules();
+      $('#scheduleModal')?.classList.add('hidden');
+      toast('Adicionado à fila agendada');
+    } catch (e) {
+      if ($('#schedError')) $('#schedError').textContent = e.message;
+    } finally {
+      b.disabled = false;
+    }
+  });
+
+  $('#schedulesNavBtn')?.addEventListener('click', async () => {
+    await loadSchedules();
+    $('#schedulesModal')?.classList.remove('hidden');
+  });
+
+  $('#schedulesList')?.addEventListener('click', async (e) => {
+    if (e.target.closest('a[data-dialog-close]')) {
+      $('#schedulesModal')?.classList.add('hidden');
+      return;
+    }
+    const btn = e.target.closest('[data-sched-act]');
+    if (!btn) return;
+    const card = btn.closest('[data-sched-id]');
+    const sid = card?.dataset.schedId;
+    if (!sid) return;
+    const act = btn.dataset.schedAct;
+    btn.disabled = true;
+    try {
+      if (act === 'delete') {
+        await api(`/api/schedules/${encodeURIComponent(sid)}`, { method: 'DELETE' });
+      } else {
+        await api(`/api/schedules/${encodeURIComponent(sid)}/${act}`, { method: 'POST' });
+      }
+      await loadSchedules();
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false;
+    }
+  });
+}

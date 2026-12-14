@@ -117,6 +117,21 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Text("Exibição nas bolhas de cota", style = CrucibleType.h3, color = c.text)
+                    DnaSegmentedControl(
+                        options = listOf("free" to "% livre", "used" to "% usada"),
+                        selectedKey = if (uiPrefs.quotaDisplayMode == "used") "used" else "free",
+                        onSelect = { key ->
+                            repo.updateUiPrefs { it.copy(quotaDisplayMode = if (key == "used") "used" else "free") }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "Alterna entre quanto resta ou quanto já foi consumido nos anéis e detalhes de cota.",
+                        style = CrucibleType.small,
+                        color = c.textMuted,
+                    )
                 }
             }
         }

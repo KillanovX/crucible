@@ -82,7 +82,25 @@
     return `${mins} min`;
   };
 
-  const F = { MONTHS, dec, fmtDate, fmtDateTime, fmtDur, fmtElapsed, fmtClock, fmtTok, fmtUsd, pctN, pct, fromTo, fmtPctN, fmtScore, deltaPP, fmtReset, agoText, fmtBytes, codexWindowLabel };
+  // Exibição de cota: alterna entre '% livre' e '% usada', mantendo healthFrac sempre igual à fração restante para coloração.
+  const quotaDisplay = (remFrac, mode = 'free') => {
+    if (remFrac == null || !Number.isFinite(remFrac)) {
+      return { displayFrac: null, pctInt: null, text: '—', shortText: '—', healthFrac: null };
+    }
+    const healthFrac = Math.max(0, Math.min(1, remFrac));
+    const usedMode = mode === 'used';
+    const displayFrac = usedMode ? 1 - healthFrac : healthFrac;
+    const pctInt = Math.round(displayFrac * 100);
+    return {
+      displayFrac,
+      pctInt,
+      text: usedMode ? `${pctInt}% usada` : `${pctInt}% livre`,
+      shortText: `${pctInt}%`,
+      healthFrac,
+    };
+  };
+
+  const F = { MONTHS, dec, fmtDate, fmtDateTime, fmtDur, fmtElapsed, fmtClock, fmtTok, fmtUsd, pctN, pct, fromTo, fmtPctN, fmtScore, deltaPP, fmtReset, agoText, fmtBytes, codexWindowLabel, quotaDisplay };
   if (typeof module !== 'undefined' && module.exports) module.exports = F;
   else root.MMFmt = F;
 })(typeof window !== 'undefined' ? window : globalThis);

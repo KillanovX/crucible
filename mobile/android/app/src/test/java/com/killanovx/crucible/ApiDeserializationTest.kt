@@ -340,7 +340,8 @@ class ApiDeserializationTest {
                   "blindHideTime": true,
                   "blindHideTokens": true,
                   "blindHideActivity": false,
-                  "blindHideInspect": true
+                  "blindHideInspect": true,
+                  "quotaDisplayMode": "used"
                 }
               }
             }
@@ -352,6 +353,7 @@ class ApiDeserializationTest {
         assertTrue(prefs.previewHover)
         assertTrue(prefs.showExperimental)
         assertTrue(prefs.blindHideInspect)
+        assertEquals("used", prefs.quotaDisplayMode)
 
         val storage = json.decodeFromString<StorageStats>(
             """{"dataDir":"C:\\Crucible","sizes":{"db":1024,"workspaces":2048,"logs":512,"total":3584},"counts":{"runs":5,"purgedRuns":1}}"""
@@ -364,5 +366,118 @@ class ApiDeserializationTest {
         )
         assertNotNull(cloud.baseUrl)
         assertTrue(cloud.configured)
+
+        val runSummary = json.decodeFromString<com.killanovx.crucible.data.model.RunSummary>(
+            """{
+              "id": "r1",
+              "prompt": "P",
+              "createdAt": "2026-12-13T10:00:00.000Z",
+              "tags": ["release", "api"],
+              "statusSummary": "error",
+              "hasErrors": true,
+              "winner": { "provider": "claude", "model": "claude-sonnet-4-5", "modelLabel": "Sonnet 4.5", "basis": "verify" },
+              "instances": [{ "id": "i1", "status": "error" }]
+            }"""
+        )
+        assertEquals(listOf("release", "api"), runSummary.tags)
+        assertTrue(runSummary.hasAnyError)
+        assertEquals("Sonnet 4.5", runSummary.winner?.modelLabel)
+
+        val tagsResp = json.decodeFromString<com.killanovx.crucible.data.model.TagsResponse>(
+            """{"tags":[{"id":"t1","name":"release","count":3}]}"""
+        )
+        assertEquals(1, tagsResp.tags.size)
+        assertEquals(3, tagsResp.tags[0].count)
+    }
+
+    @Test
+    fun wave5Models_presetsDiffGitAndShares_parseCleanly() {
+        val presets = json.decodeFromString<com.killanovx.crucible.data.model.PresetsResponse>(
+            """{
+              "presets": [
+                {
+                  "id": "pst-1",
+                  "name": "Opus + Codex",
+                  "instances": [{ "provider": "claude", "model": "claude-opus-4-6", "effort": "high", "mode": "pure" }],
+                  "settings": { "permissions": "full", "repeats": 2 },
+                  "usageCount": 4
+                }
+              ],
+              "suggestions": []
+            }"""
+        )
+        assertEquals(1, presets.presets.size)
+        assertEquals("pst-1", presets.presets[0].id)
+        assertEquals(2, presets.presets[0].settings.repeats)
+
+        val quick = json.decodeFromString<com.killanovx.crucible.data.model.QuickRunPresetResponse>(
+            """{
+              "kind": "run",
+              "run": { "id": "r-quick", "prompt": "Teste", "createdAt": "2026-12-14T10:00:00Z", "instances": [] }
+            }"""
+        )
+        assertEquals("run", quick.kind)
+        assertEquals("r-quick", quick.run?.id)
+
+        val manifest = json.decodeFromString<com.killanovx.crucible.data.model.DiffManifestResponse>(
+            """{
+              "a": "i1",
+              "b": "i2",
+              "files": [{ "path": "index.html", "status": "changed", "added": 5, "removed": 2 }],
+              "summary": { "changed": 1, "onlyA": 0, "onlyB": 0, "same": 2, "totalAdded": 5, "totalRemoved": 2 }
+            }"""
+        )
+        assertEquals(1, manifest.files.size)
+        assertEquals(5, manifest.summary.totalAdded)
+
+        val diffFile = json.decodeFromString<com.killanovx.crucible.data.model.DiffFileResponse>(
+            """{
+              "path": "index.html",
+              "status": "changed",
+              "added": 1,
+              "removed": 1,
+              "hunks": [{
+                "startA": 1,
+                "startB": 1,
+                "countA": 2,
+                "countB": 2,
+                "lines": [
+                  { "type": "ctx", "lnA": 1, "lnB": 1, "text": "<html>" },
+                  { "type": "del", "lnA": 2, "lnB": null, "text": "old" },
+                  { "type": "add", "lnA": null, "lnB": 2, "text": "new" }
+                ]
+              }]
+            }"""
+        )
+        assertEquals(1, diffFile.hunks.size)
+        assertEquals(3, diffFile.hunks[0].lines.size)
+
+        val gitDiff = json.decodeFromString<com.killanovx.crucible.data.model.GitDiffResponse>(
+            """{
+              "patch": "diff --git a/a.js b/a.js\n",
+              "files": [{ "path": "a.js", "insertions": 3, "deletions": 1 }],
+              "shortSha": "abc1234",
+              "branch": "main"
+            }"""
+        )
+        assertEquals("abc1234", gitDiff.shortSha)
+        assertEquals(1, gitDiff.files.size)
+
+        val share = json.decodeFromString<com.killanovx.crucible.data.model.ShareInfo>(
+            """{
+              "id": "deadbeef",
+              "blind": true,
+              "voting": true,
+              "url": "https://example.pages.dev/s/deadbeef",
+              "mapping": { "A": "inst-1", "B": "inst-2" }
+            }"""
+        )
+        assertEquals("inst-1", share.mapping["A"])
+
+        val votes = json.decodeFromString<com.killanovx.crucible.data.model.ShareVotesResponse>(
+            """{ "total": 5, "counts": { "A": 3, "B": 2 } }"""
+        )
+        assertEquals(5, votes.total)
+        assertEquals(3, votes.counts["A"])
     }
 }

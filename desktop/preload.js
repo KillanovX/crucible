@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('crucibleDesktop', {
   pickFolder: (title) => ipcRenderer.invoke('desktop:pick-folder', title),
   pickBackupFile: () => ipcRenderer.invoke('desktop:pick-backup-file'),
   saveBackupFile: (includeWorkspaces) => ipcRenderer.invoke('desktop:save-backup-file', { includeWorkspaces }),
+  exportPdf: (reportUrl, defaultFilename) => ipcRenderer.invoke('desktop:export-pdf', { reportUrl, defaultFilename }),
   updates: {
     getState: () => ipcRenderer.invoke('desktop:updates-get-state'),
     checkNow: () => ipcRenderer.invoke('desktop:updates-check'),
