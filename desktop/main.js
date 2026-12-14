@@ -370,6 +370,27 @@ function createMainWindow(appOrigin) {
 
   if (savedBounds?.maximized) win.maximize();
 
+  const ses = win.webContents.session;
+  const isLocalAppOrigin = (urlStr) => {
+    try { return new URL(String(urlStr || '')).origin === appOrigin; } catch { return false; }
+  };
+  ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
+    if (permission === 'media' || permission === 'audioCapture') {
+      return isLocalAppOrigin(requestingOrigin);
+    }
+    return false;
+  });
+  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const reqOrigin = details?.requestingUrl || wc?.getURL?.() || '';
+    if (permission === 'media' || permission === 'audioCapture') {
+      const types = Array.isArray(details?.mediaTypes) ? details.mediaTypes : null;
+      const audioOnly = !types || types.every((t) => t === 'audio');
+      callback(isLocalAppOrigin(reqOrigin) && audioOnly);
+      return;
+    }
+    callback(false);
+  });
+
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http://') || url.startsWith('https://')) shell.openExternal(url);
     return { action: 'deny' };
@@ -510,7 +531,7 @@ function registerIpc() {
       const dst = path.join(newDir, name);
       if (fs.existsSync(src)) fs.cpSync(src, dst, { recursive: true, force: true });
     };
-    for (const sub of ['workspaces', 'logs', 'verify', 'shares', 'backups', 'skills', 'custom-prompts', 'secrets.enc', 'cloudflare.json', 'cloudflare-relay.json', 'remote-host.json']) {
+    for (const sub of ['workspaces', 'logs', 'verify', 'shares', 'backups', 'skills', 'custom-prompts', 'whisper', 'secrets.enc', 'cloudflare.json', 'cloudflare-relay.json', 'remote-host.json']) {
       copyIfExists(sub);
     }
 

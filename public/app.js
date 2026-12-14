@@ -667,7 +667,10 @@ const MAX_TURNS = 5;
 const ICON_X = '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
 let turnSeq = 0;
 function renumberTurns() {
-  $$('#followUps .turn-row').forEach((row, k) => { $('label', row).textContent = `Turno ${k + 2}`; $('button', row).setAttribute('aria-label', `Remover turno ${k + 2}`); });
+  $$('#followUps .turn-row').forEach((row, k) => {
+    $('label', row).textContent = `Turno ${k + 2}`;
+    $('.turn-remove', row)?.setAttribute('aria-label', `Remover turno ${k + 2}`);
+  });
   $('#addTurnBtn').disabled = $$('#followUps .turn-row').length >= MAX_TURNS;
 }
 function addFollowUp(text = '') {
@@ -676,10 +679,17 @@ function addFollowUp(text = '') {
   const row = document.createElement('div');
   row.className = 'turn-row';
   row.innerHTML = `<div class="field"><label for="${id}"></label><textarea id="${id}" rows="3" placeholder="Agora adicione um modo escuro, sem quebrar o que já funciona."></textarea></div>
-    <button type="button" class="btn btn-text btn-icon" style="margin-top: var(--s6)">${ICON_X}</button>`;
-  $('textarea', row).value = text;
-  $('button', row).onclick = () => { row.remove(); renumberTurns(); scheduleEstimate(); };
-  $('textarea', row).addEventListener('input', scheduleEstimate);
+    <div class="turn-actions">
+      <button type="button" class="btn btn-text btn-icon turn-voice" aria-pressed="false"></button>
+      <button type="button" class="btn btn-text btn-icon turn-remove">${ICON_X}</button>
+    </div>`;
+  const ta = $('textarea', row);
+  ta.value = text;
+  $('.turn-remove', row).onclick = () => { row.remove(); renumberTurns(); scheduleEstimate(); };
+  ta.addEventListener('input', scheduleEstimate);
+  if (typeof bindVoiceTarget === 'function') {
+    bindVoiceTarget({ button: $('.turn-voice', row), textarea: ta, compact: true });
+  }
   $('#followUps').appendChild(row);
   renumberTurns();
   return row;
@@ -2958,6 +2968,8 @@ function connectEvents() {
       if (Array.isArray(msg.jobs)) renderSchedulesList(msg.jobs);
       else if (typeof loadSchedules === 'function') loadSchedules();
       if (currentSuite) refreshSuiteSoon();
+    } else if (msg.type === 'voice' && msg.status) {
+      if (typeof updateVoiceStatus === 'function') updateVoiceStatus(msg.status);
     } else if (msg.type === 'git_repos') {
       if (typeof loadGitRepos === 'function') loadGitRepos();
     } else if (msg.type === 'quota') {
@@ -3194,6 +3206,7 @@ async function showSettings() {
   loadBaselines();
   renderUpdatesCard();
   loadRemoteStatus();
+  if (typeof loadVoiceStatus === 'function') loadVoiceStatus();
   cfEditing = false; $('#cfResult').textContent = ''; $('#cfToken').value = ''; $('#cfAccountField').classList.add('hidden');
   try { cloud = await api('/api/cloud/status'); } catch { cloud = { configured: false }; }
   $('#cfProject').value = cloud.projectName || 'crucible-shares';
@@ -3227,13 +3240,17 @@ async function loadStorageInfo() {
   $('#storageChangeDirBtn')?.classList.toggle('hidden', !isDesk);
   try {
     const st = await api('/api/storage');
-    summary.innerHTML = [
+    const rows = [
       ['Pasta ativa', `<span class="storage-path">${esc(st.dataDir)}</span>`],
       ['Banco SQLite', `<span class="num">${esc(fmtBytes(st.sizes.db))}</span> · ${st.counts.runs} benchmarks (${st.counts.purgedRuns} com arquivos limpos)`],
       ['Workspaces e logs', `<span class="num">${esc(fmtBytes((st.sizes.workspaces || 0) + (st.sizes.logs || 0)))}</span>`],
       ['Shares, verify e backups', `<span class="num">${esc(fmtBytes((st.sizes.shares || 0) + (st.sizes.verify || 0) + (st.sizes.backups || 0)))}</span>`],
-      ['Total em disco', `<span class="num strong-text">${esc(fmtBytes(st.sizes.total))}</span>`],
-    ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+    ];
+    if (st.sizes.whisper > 0) {
+      rows.push(['Whisper local (voz)', `<span class="num">${esc(fmtBytes(st.sizes.whisper))}</span>`]);
+    }
+    rows.push(['Total em disco', `<span class="num strong-text">${esc(fmtBytes(st.sizes.total))}</span>`]);
+    summary.innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   } catch (e) {
     summary.innerHTML = `<dt>Erro</dt><dd class="text-danger">${esc(e.message)}</dd>`;
   }
@@ -6503,7 +6520,8 @@ function bindWave3ArenaControls() {
     }
   });
   config.prompts = await api('/api/prompts');
-  ['promptLib', 'permissions', 'schedule', 'runSort', 'hProvider', 'hPrompt', 'hCategory', 'hPeriod', 'hRankBy', 'hQualityAxis', 'previewView', 'diffA', 'diffB', 'hTag', 'hStatus', 'hWinner', 'presetSelect', 'grBudgetAction'].forEach((id) => enhanceSelect($('#' + id)));
+  ['promptLib', 'permissions', 'schedule', 'runSort', 'hProvider', 'hPrompt', 'hCategory', 'hPeriod', 'hRankBy', 'hQualityAxis', 'previewView', 'diffA', 'diffB', 'hTag', 'hStatus', 'hWinner', 'presetSelect', 'grBudgetAction', 'voiceModelSelect', 'voiceLangSelect'].forEach((id) => { const el = $('#' + id); if (el) enhanceSelect(el); });
+  if (typeof initVoiceUi === 'function') initVoiceUi(config.voice);
   MMUI.enhanceSegmented($('#newViewSeg'));
   $$('#newViewSeg button[data-new-tab]').forEach((b) => b.onclick = () => applyNewTab(b.dataset.newTab));
   applyNewTab('main');
@@ -7040,3 +7058,329 @@ function bindWave4Controls() {
     }
   });
 }
+
+// ---------------- DITADO POR VOZ (WHISPER LOCAL) ----------------
+let voiceStatus = null;
+let voiceCtrl = null;
+let voiceInlinePromptVisible = false;
+
+function bindVoiceTarget(target) {
+  if (!voiceCtrl || !target?.button || !target?.textarea) return null;
+  return voiceCtrl.bind(target);
+}
+
+function voicePhaseLabel(job) {
+  if (!job) return '';
+  if (job.phase === 'starting') return 'Preparando download…';
+  if (job.phase === 'downloading_bin') return `Baixando motor whisper-cli (${job.pct || 0}%)`;
+  if (job.phase === 'extracting_bin') return 'Extraindo whisper-cli…';
+  if (job.phase === 'downloading_model') {
+    const doneStr = job.downloaded ? fmtBytes(job.downloaded) : '0 B';
+    const totStr = job.total ? fmtBytes(job.total) : '';
+    return totStr
+      ? `Baixando modelo ${job.target}: ${doneStr} de ${totStr} (${job.pct || 0}%)`
+      : `Baixando modelo ${job.target}: ${doneStr}`;
+  }
+  if (job.phase === 'error') return job.error || 'Falha na instalação.';
+  return '';
+}
+
+function renderVoiceUi() {
+  const st = voiceStatus;
+  if (!st) return;
+
+  const job = st.job;
+  const busy = !!(job && job.phase !== 'error');
+  const activeModelObj = (st.models || []).find((m) => m.id === st.activeModel) || st.models?.[0];
+
+  // Barra inline abaixo do campo #prompt (mostrada quando o usuário tenta ditar sem instalar ou enquanto instala)
+  const setupBar = $('#promptVoiceSetupBar');
+  if (setupBar) {
+    const showBar = (!st.ready && voiceInlinePromptVisible) || (busy && voiceInlinePromptVisible);
+    setupBar.classList.toggle('hidden', !showBar);
+    if (showBar) {
+      const txtEl = $('#promptVoiceSetupText');
+      const instBtn = $('#promptVoiceInstallBtn');
+      const cancelBtn = $('#promptVoiceSetupCancelBtn');
+      const progWrap = $('#promptVoiceSetupProgress');
+      const progFill = $('#promptVoiceSetupProgressFill');
+      const progText = $('#promptVoiceSetupProgressText');
+
+      if (busy) {
+        if (txtEl) txtEl.textContent = 'Instalando Whisper local…';
+        if (instBtn) { instBtn.disabled = true; instBtn.textContent = 'Instalando…'; }
+        cancelBtn?.classList.remove('hidden');
+        progWrap?.classList.remove('hidden');
+        if (progFill) progFill.style.transform = `scaleX(${Math.max(0.02, Math.min(1, (job.pct || 0) / 100)).toFixed(3)})`;
+        if (progText) progText.textContent = voicePhaseLabel(job);
+      } else {
+        const sizeLabel = activeModelObj ? fmtBytes(activeModelObj.expectedBytes || activeModelObj.sizeBytes) : '~488 MB';
+        const needBin = !st.binary?.installed;
+        const needModel = !activeModelObj?.installed;
+        if (job?.phase === 'error') {
+          if (txtEl) txtEl.textContent = job.error || 'Falha ao instalar Whisper local.';
+        } else if (needBin && !st.supportedAutoInstall) {
+          if (txtEl) txtEl.textContent = 'Instale o whisper-cli no sistema ou configure o caminho em Configurações.';
+        } else if (needBin && needModel) {
+          if (txtEl) txtEl.textContent = `Whisper local não instalado. O download inicial do motor e do modelo ${activeModelObj?.name || st.activeModel} ocupa cerca de ${sizeLabel}.`;
+        } else if (needBin) {
+          if (txtEl) txtEl.textContent = 'Motor whisper-cli ainda não foi instalado.';
+        } else {
+          if (txtEl) txtEl.textContent = `Modelo ${activeModelObj?.name || st.activeModel} (${sizeLabel}) ainda não foi baixado.`;
+        }
+        if (instBtn) {
+          instBtn.disabled = needBin && !st.supportedAutoInstall;
+          instBtn.textContent = needBin ? 'Instalar Whisper local' : `Baixar modelo ${activeModelObj?.name || st.activeModel}`;
+        }
+        cancelBtn?.classList.add('hidden');
+        progWrap?.classList.add('hidden');
+      }
+    }
+  }
+  if (st.ready && voiceInlinePromptVisible) {
+    voiceInlinePromptVisible = false;
+    $('#promptVoiceSetupBar')?.classList.add('hidden');
+    toast('Whisper local pronto para ditar');
+  }
+
+  // Painel em Configurações
+  const summary = $('#voiceSummary');
+  if (summary) {
+    const binText = st.binary?.installed
+      ? `Instalado (${st.binary.source === 'managed' ? (st.binary.version || 'local') : st.binary.source === 'custom' ? 'personalizado' : 'sistema'})`
+      : (st.supportedAutoInstall ? 'Não instalado' : 'Não encontrado no sistema');
+    const modelText = activeModelObj
+      ? `${activeModelObj.name} · ${activeModelObj.installed ? `pronto (${fmtBytes(activeModelObj.sizeBytes)})` : `não baixado (${fmtBytes(activeModelObj.expectedBytes)})`}`
+      : st.activeModel;
+    const rows = [
+      ['Estado', st.ready ? '<span class="strong-text">Pronto para ditar</span>' : 'Aguardando instalação'],
+      ['Motor whisper-cli', esc(binText)],
+      ['Modelo ativo', esc(modelText)],
+      ['Espaço em disco', `<span class="num">${esc(fmtBytes(st.diskBytes || 0))}</span>`],
+    ];
+    summary.innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  }
+
+  const mSel = $('#voiceModelSelect');
+  if (mSel && st.activeModel && mSel.value !== st.activeModel) {
+    mSel.value = st.activeModel;
+    mSel._mm?.sync?.();
+  }
+  const lSel = $('#voiceLangSelect');
+  if (lSel && st.language && lSel.value !== st.language) {
+    lSel.value = st.language;
+    lSel._mm?.sync?.();
+  }
+  const binInput = $('#voiceBinPath');
+  if (binInput && document.activeElement !== binInput) {
+    binInput.value = st.binary?.customPath || '';
+  }
+
+  const instBtn = $('#voiceInstallBtn');
+  const cancelBtn = $('#voiceCancelSetupBtn');
+  const statusMsg = $('#voiceStatusMsg');
+  const progWrap = $('#voiceProgressWrap');
+  const progFill = $('#voiceProgressFill');
+  const progText = $('#voiceProgressText');
+
+  if (instBtn) {
+    if (busy) {
+      instBtn.disabled = true;
+      instBtn.textContent = 'Baixando…';
+    } else if (st.ready) {
+      instBtn.disabled = true;
+      instBtn.textContent = 'Modelo pronto';
+    } else if (!st.binary?.installed && !st.supportedAutoInstall) {
+      instBtn.disabled = true;
+      instBtn.textContent = 'Instale whisper-cli no sistema';
+    } else {
+      instBtn.disabled = false;
+      instBtn.textContent = st.binary?.installed
+        ? `Baixar modelo ${activeModelObj?.name || st.activeModel}`
+        : 'Instalar Whisper local';
+    }
+  }
+  cancelBtn?.classList.toggle('hidden', !busy);
+
+  if (progWrap) {
+    progWrap.classList.toggle('hidden', !busy);
+    if (busy) {
+      if (progFill) progFill.style.transform = `scaleX(${Math.max(0.02, Math.min(1, (job.pct || 0) / 100)).toFixed(3)})`;
+      if (progText) progText.textContent = voicePhaseLabel(job);
+    }
+  }
+
+  if (statusMsg) {
+    if (job?.phase === 'error') {
+      statusMsg.textContent = job.error || 'Falha ao instalar.';
+      statusMsg.className = 't-small text-danger';
+    } else if (!busy && !st.binary?.installed && !st.supportedAutoInstall) {
+      statusMsg.textContent = st.platform === 'darwin'
+        ? 'No macOS, instale com brew install whisper-cpp e recarregue.'
+        : 'Informe o caminho do binário whisper-cli na seção avançada abaixo.';
+      statusMsg.className = 't-small c3';
+    } else {
+      statusMsg.textContent = '';
+      statusMsg.className = 't-small c3';
+    }
+  }
+
+  const installedModels = (st.models || []).filter((m) => m.installed);
+  const modelsWrap = $('#voiceModelsWrap');
+  const modelsList = $('#voiceModelsList');
+  if (modelsWrap && modelsList) {
+    modelsWrap.classList.toggle('hidden', !installedModels.length);
+    modelsList.innerHTML = installedModels.map((m) => `
+      <div class="voice-model-row">
+        <div>
+          <span class="strong-text">${esc(m.name)}</span>
+          <span class="t-small c3"> · </span><span class="t-small c3 num">${esc(fmtBytes(m.sizeBytes))}</span>
+          ${m.id === st.activeModel ? '<span class="t-small c2"> · ativo</span>' : ''}
+        </div>
+        <button type="button" class="btn btn-text danger" data-voice-del="${esc(m.id)}" ${busy ? 'disabled' : ''}>Remover</button>
+      </div>
+    `).join('');
+  }
+}
+
+function updateVoiceStatus(next) {
+  if (!next || typeof next !== 'object') return;
+  voiceStatus = next;
+  if (config) config.voice = next;
+  renderVoiceUi();
+}
+
+async function loadVoiceStatus() {
+  try {
+    const st = await api('/api/voice/status');
+    updateVoiceStatus(st);
+  } catch {}
+}
+
+async function triggerVoiceSetup(modelId) {
+  try {
+    const res = await api('/api/voice/setup', {
+      method: 'POST',
+      body: modelId ? { modelId } : {},
+    });
+    if (res?.status) updateVoiceStatus(res.status);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function initVoiceUi(initialStatus) {
+  if (initialStatus) voiceStatus = initialStatus;
+
+  if (window.CrucibleVoice) {
+    voiceCtrl = window.CrucibleVoice.createController({
+      api,
+      toast,
+      getStatus: () => voiceStatus,
+      onNeedSetup: (st, target) => {
+        if (target?.textarea?.id === 'prompt') {
+          voiceInlinePromptVisible = true;
+          renderVoiceUi();
+        } else {
+          toast('Instale o Whisper local em Configurações > Ditado por voz para usar o ditado.');
+          location.hash = '#/settings';
+          setTimeout(() => $('#voiceSettingsPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+        }
+      },
+    });
+
+    bindVoiceTarget({
+      button: $('#promptVoiceBtn'),
+      textarea: $('#prompt'),
+      cancelBtn: $('#promptVoiceCancel'),
+      meterWrap: $('#promptVoiceMeter'),
+      meterFill: $('#promptVoiceMeterFill'),
+      statusEl: $('#promptVoiceStatus'),
+    });
+
+    bindVoiceTarget({
+      button: $('#cpVoiceBtn'),
+      textarea: $('#cpBody'),
+      cancelBtn: $('#cpVoiceCancel'),
+      meterWrap: $('#cpVoiceMeter'),
+      meterFill: $('#cpVoiceMeterFill'),
+      statusEl: $('#cpVoiceStatus'),
+    });
+
+    // Liga botões de voz em eventuais turnos já renderizados antes do boot terminar.
+    $$('#followUps .turn-row').forEach((row) => {
+      const btn = $('.turn-voice', row);
+      const ta = $('textarea', row);
+      if (btn && ta && !btn.dataset.voiceBound) {
+        btn.dataset.voiceBound = '1';
+        bindVoiceTarget({ button: btn, textarea: ta, compact: true });
+      }
+    });
+  }
+
+  $('#promptVoiceInstallBtn')?.addEventListener('click', () => {
+    voiceInlinePromptVisible = true;
+    triggerVoiceSetup(voiceStatus?.activeModel);
+  });
+  $('#promptVoiceSetupCancelBtn')?.addEventListener('click', async () => {
+    try {
+      const res = await api('/api/voice/setup/cancel', { method: 'POST', body: {} });
+      if (res?.status) updateVoiceStatus(res.status);
+    } catch (e) { toast(e.message, 'error'); }
+  });
+  $('#promptVoiceSettingsBtn')?.addEventListener('click', () => {
+    location.hash = '#/settings';
+    setTimeout(() => $('#voiceSettingsPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+  });
+
+  $('#voiceModelSelect')?.addEventListener('change', async (e) => {
+    try {
+      const res = await api('/api/voice/config', { method: 'PATCH', body: { model: e.target.value } });
+      if (res?.status) updateVoiceStatus(res.status);
+      toast('Modelo de voz atualizado');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+  $('#voiceLangSelect')?.addEventListener('change', async (e) => {
+    try {
+      const res = await api('/api/voice/config', { method: 'PATCH', body: { language: e.target.value } });
+      if (res?.status) updateVoiceStatus(res.status);
+      toast('Idioma do ditado atualizado');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+  $('#voiceInstallBtn')?.addEventListener('click', () => {
+    triggerVoiceSetup($('#voiceModelSelect')?.value || voiceStatus?.activeModel);
+  });
+  $('#voiceCancelSetupBtn')?.addEventListener('click', async () => {
+    try {
+      const res = await api('/api/voice/setup/cancel', { method: 'POST', body: {} });
+      if (res?.status) updateVoiceStatus(res.status);
+      toast('Download cancelado');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+  $('#voiceSaveBinBtn')?.addEventListener('click', async () => {
+    const val = ($('#voiceBinPath')?.value || '').trim();
+    try {
+      const res = await api('/api/voice/config', { method: 'PATCH', body: { binaryPath: val } });
+      if (res?.status) updateVoiceStatus(res.status);
+      toast(val ? 'Caminho do whisper-cli salvo' : 'Detecção automática restaurada');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+  $('#voiceModelsList')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-voice-del]');
+    if (!btn) return;
+    const id = btn.dataset.voiceDel;
+    btn.disabled = true;
+    try {
+      const res = await api(`/api/voice/models/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (res?.status) updateVoiceStatus(res.status);
+      toast('Modelo removido');
+      loadStorageInfo();
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false;
+    }
+  });
+
+  renderVoiceUi();
+}
+

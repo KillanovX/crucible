@@ -1657,3 +1657,25 @@ html.is-desktop .ob-overlay { padding-top: 36px; }
 }
 .sched-job-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; }
 .sched-job-actions { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+
+/* ---------- ditado por voz (Whisper local) ---------- */
+.field-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); flex-wrap: wrap; min-height: 32px; }
+.field-head > label { font-size: var(--body-size); line-height: var(--body-lh); font-weight: 500; color: var(--text); }
+.voice-ctrl { display: inline-flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+.voice-btn { height: 32px; gap: var(--s2); }
+.voice-btn.is-recording { color: var(--text); background: var(--field); font-weight: 500; }
+.voice-btn.is-recording:hover { background: var(--field-hover); }
+.voice-status { font-size: var(--caption-size); line-height: var(--caption-lh); color: var(--text-muted); }
+.voice-status.is-active { color: var(--text); font-weight: 500; }
+.voice-status.is-error { color: var(--danger); font-weight: 500; }
+.voice-meter { display: inline-block; width: 48px; height: 4px; background: var(--border); border-radius: var(--r-sm); overflow: hidden; flex-shrink: 0; }
+.voice-meter > i { display: block; width: 100%; height: 100%; background: var(--text); transform: scaleX(0); transform-origin: left center; transition: transform 80ms linear; }
+.voice-setup-bar { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); margin-top: var(--s1); }
+.voice-setup-row { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.voice-progress { display: flex; flex-direction: column; gap: var(--s1); }
+.voice-progress-bar { width: 100%; height: 4px; background: var(--border); border-radius: var(--r-sm); overflow: hidden; }
+.voice-progress-bar > i { display: block; width: 100%; height: 100%; background: var(--text); transform: scaleX(0); transform-origin: left center; transition: transform 120ms linear; }
+.voice-model-row { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
+.voice-model-row:last-child { border-bottom: 0; }
+.turn-actions { display: flex; align-items: center; gap: var(--s1); margin-top: var(--s6); }
+

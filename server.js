@@ -27,6 +27,7 @@ const statsLib = require('./lib/stats');
 const arenaLib = require('./lib/arena');
 const gitWorktreeLib = require('./lib/git-worktree');
 const schedulerLib = require('./lib/scheduler');
+const whisperLib = require('./lib/whisper');
 
 const RULE_FILES = ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md'];
 const HIDDEN_ROOT_DIRS = ['.claude', '.agents', '.codex', '.gemini'];
@@ -123,6 +124,7 @@ function createServer(options = {}) {
 
   let db = null;
   let store = null;
+  let whisper = null;
   let actualPort = requestedPort;
   let actualPreviewPort = requestedPreviewPort;
   let previewOrigin = null;
@@ -2289,6 +2291,7 @@ function createServer(options = {}) {
     const verifyBytes = dirSizeBytes(verifyDir);
     const customPromptsBytes = dirSizeBytes(customPromptsDir);
     const backupsBytes = dirSizeBytes(backupsDir);
+    const whisperBytes = whisper ? dirSizeBytes(whisper.whisperDir) : 0;
     const extraCounts = db.get(`SELECT
       (SELECT COUNT(*) FROM instances) AS instances,
       (SELECT COUNT(*) FROM suites) AS suites,
@@ -2308,7 +2311,8 @@ function createServer(options = {}) {
         verify: verifyBytes,
         customPrompts: customPromptsBytes,
         backups: backupsBytes,
-        total: base.totalBytes + verifyBytes + customPromptsBytes + backupsBytes,
+        whisper: whisperBytes,
+        total: base.totalBytes + verifyBytes + customPromptsBytes + backupsBytes + whisperBytes,
       },
       counts: {
         runs: base.runsTotal,
@@ -2539,8 +2543,64 @@ function createServer(options = {}) {
           quota: latestQuota, providerStats, providerSummary: localProviderSummary(),
           rules: fs.readFileSync(path.join(resourcesDir, 'rules.default.md'), 'utf8'), previewOrigin,
           settings: store.getAllSettings(), guardrails: store.getGuardrailsConfig(), isDesktop, buildInfo,
+          voice: whisper ? whisper.getStatus() : null,
           skipOnboarding: /^(1|true|yes)$/i.test(String(process.env.CRUCIBLE_SKIP_ONBOARDING || '').trim()),
         });
+      }
+      if (p === '/api/voice/status' && req.method === 'GET') {
+        return send(res, 200, whisper.getStatus());
+      }
+      if (p === '/api/voice/config' && req.method === 'PATCH') {
+        const body = await readBody(req);
+        try {
+          return send(res, 200, { ok: true, status: whisper.updateConfig(body) });
+        } catch (e) {
+          return send(res, 400, { error: e.message });
+        }
+      }
+      if (p === '/api/voice/setup' && req.method === 'POST') {
+        const body = await readBody(req);
+        try {
+          const out = whisper.startSetup({
+            modelId: body.modelId || body.model || undefined,
+            includeRuntime: body.includeRuntime !== false,
+          });
+          return send(res, 200, out);
+        } catch (e) {
+          return send(res, 400, { error: e.message });
+        }
+      }
+      if (p === '/api/voice/setup/cancel' && req.method === 'POST') {
+        await readBody(req).catch(() => ({}));
+        return send(res, 200, whisper.cancelSetup());
+      }
+      if (p.startsWith('/api/voice/models/') && req.method === 'DELETE') {
+        await readBody(req).catch(() => ({}));
+        const modelId = p.slice('/api/voice/models/'.length);
+        try {
+          return send(res, 200, { ok: true, status: whisper.deleteModel(modelId) });
+        } catch (e) {
+          return send(res, 400, { error: e.message });
+        }
+      }
+      if (p === '/api/voice/transcribe' && req.method === 'POST') {
+        const body = await readBody(req);
+        const b64 = String(body.audioBase64 || '').trim();
+        if (!b64) return send(res, 400, { error: 'Áudio ausente na requisição.' });
+        if (b64.length > Math.ceil(whisperLib.MAX_WAV_BYTES * 1.4)) {
+          return send(res, 413, { error: 'Áudio excede o limite máximo de 25 MB.' });
+        }
+        const wavBuffer = Buffer.from(b64, 'base64');
+        try {
+          const result = await whisper.transcribe({
+            wavBuffer,
+            modelId: body.model || undefined,
+            language: body.language || undefined,
+          });
+          return send(res, 200, result);
+        } catch (e) {
+          return send(res, e.statusCode || 500, { error: e.message });
+        }
       }
       if (p === '/api/storage' && req.method === 'GET') {
         return send(res, 200, storageStatsSnapshot());
@@ -3965,6 +4025,11 @@ function createServer(options = {}) {
 
         db = openDb(dbPath);
         store = createStore({ db });
+        whisper = whisperLib.createWhisperService({
+          dataDir,
+          store,
+          onStatusChange: (status) => broadcast({ type: 'voice', status }),
+        });
         configurePricing({ rootDir: resourcesDir, store });
         cloud.configureCloud({
           dataDir,
@@ -4066,6 +4131,7 @@ function createServer(options = {}) {
     if (shuttingDown) return;
     shuttingDown = true;
     scheduler?.stop();
+    try { whisper?.close(); } catch {}
     if (quotaPollTimer) { clearInterval(quotaPollTimer); quotaPollTimer = null; }
     try { await remote?.close(); } catch {}
     for (const res of clients) { try { res.end(); } catch {} }

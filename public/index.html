@@ -106,9 +106,31 @@
               <span id="promptLibInfo" class="hint"></span>
             </div>
             <div class="field">
-              <label for="prompt">Prompt</label>
+              <div class="field-head">
+                <label for="prompt">Prompt</label>
+                <div class="voice-ctrl">
+                  <span id="promptVoiceStatus" class="voice-status num" role="status" aria-live="polite"></span>
+                  <span id="promptVoiceMeter" class="voice-meter hidden" aria-hidden="true"><i id="promptVoiceMeterFill"></i></span>
+                  <button type="button" class="btn btn-text hidden" id="promptVoiceCancel">Cancelar</button>
+                  <button type="button" class="btn btn-text voice-btn" id="promptVoiceBtn" aria-pressed="false"></button>
+                </div>
+              </div>
               <textarea id="prompt" rows="6" placeholder="Construa uma landing page para uma cafeteria artesanal chamada Grão Norte."></textarea>
-              <span class="hint">Enviado sem alteração para todas as instâncias.</span>
+              <div id="promptVoiceSetupBar" class="voice-setup-bar hidden" role="status">
+                <div class="voice-setup-row">
+                  <span id="promptVoiceSetupText" class="t-small c2">Whisper local ainda não foi instalado.</span>
+                  <div class="row">
+                    <button type="button" class="btn btn-secondary" id="promptVoiceInstallBtn">Instalar Whisper local</button>
+                    <button type="button" class="btn btn-text hidden" id="promptVoiceSetupCancelBtn">Cancelar</button>
+                    <button type="button" class="btn btn-text" id="promptVoiceSettingsBtn">Configurações</button>
+                  </div>
+                </div>
+                <div id="promptVoiceSetupProgress" class="voice-progress hidden">
+                  <div class="voice-progress-bar"><i id="promptVoiceSetupProgressFill"></i></div>
+                  <span id="promptVoiceSetupProgressText" class="t-caption c3 num"></span>
+                </div>
+              </div>
+              <span class="hint">Enviado sem alteração para todas as instâncias. Atalho para ditar: Alt+M.</span>
             </div>
           </div>
           <div id="suiteBox" class="stack hidden">
@@ -560,6 +582,52 @@
           </label>
         </div>
       </section>
+      <section class="panel settings-panel" id="voiceSettingsPanel" aria-labelledby="voiceTitle">
+        <div class="panel-head"><h2 id="voiceTitle">Ditado por voz (Whisper local)</h2></div>
+        <div class="stack form-narrow">
+          <p class="t-small c3">Transcreve prompts por voz diretamente na sua máquina com <code>whisper.cpp</code>, sem custo e sem enviar áudio pela internet.</p>
+          <dl class="config-list" id="voiceSummary"></dl>
+          <div class="settings">
+            <label class="label" for="voiceModelSelect">Modelo</label>
+            <select id="voiceModelSelect">
+              <option value="tiny">Tiny (~74 MB) — mais rápido</option>
+              <option value="base">Base (~141 MB) — rápido e leve</option>
+              <option value="small" selected>Small (~465 MB) — recomendado para português</option>
+              <option value="large-v3-turbo-q5_0">Large v3 Turbo Q5 (~547 MB) — maior precisão</option>
+            </select>
+            <label class="label" for="voiceLangSelect">Idioma</label>
+            <select id="voiceLangSelect">
+              <option value="pt" selected>Português</option>
+              <option value="auto">Detectar automaticamente</option>
+              <option value="en">Inglês</option>
+              <option value="es">Espanhol</option>
+            </select>
+          </div>
+          <div class="row">
+            <button type="button" class="btn btn-secondary" id="voiceInstallBtn">Instalar Whisper local</button>
+            <button type="button" class="btn btn-text hidden" id="voiceCancelSetupBtn">Cancelar download</button>
+            <span class="t-small c3" id="voiceStatusMsg" role="status"></span>
+          </div>
+          <div id="voiceProgressWrap" class="voice-progress hidden">
+            <div class="voice-progress-bar"><i id="voiceProgressFill"></i></div>
+            <span id="voiceProgressText" class="t-caption c3 num"></span>
+          </div>
+          <div id="voiceModelsWrap" class="stack-sm hidden">
+            <span class="strong-text t-small">Modelos baixados</span>
+            <div id="voiceModelsList" class="stack-sm"></div>
+          </div>
+          <details class="cp-section">
+            <summary class="cp-summary">Avançado: caminho personalizado do whisper-cli</summary>
+            <div class="stack-sm" style="margin-top: var(--s3)">
+              <span class="hint">Opcional. Use se tiver compilado seu próprio <code>whisper-cli</code> (por exemplo com CUDA ou Vulkan).</span>
+              <div class="row">
+                <input type="text" id="voiceBinPath" class="mono" style="flex:1" placeholder="Detectar automaticamente">
+                <button type="button" class="btn btn-secondary" id="voiceSaveBinBtn">Salvar caminho</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
       <section class="panel settings-panel" aria-labelledby="blindPrefsTitle">
         <div class="panel-head"><h2 id="blindPrefsTitle">Avaliação às cegas</h2></div>
         <div class="stack form-narrow">
@@ -943,7 +1011,15 @@
             </div>
 
             <div class="field">
-              <label for="cpBody">Texto do prompt</label>
+              <div class="field-head">
+                <label for="cpBody">Texto do prompt</label>
+                <div class="voice-ctrl">
+                  <span id="cpVoiceStatus" class="voice-status num" role="status" aria-live="polite"></span>
+                  <span id="cpVoiceMeter" class="voice-meter hidden" aria-hidden="true"><i id="cpVoiceMeterFill"></i></span>
+                  <button type="button" class="btn btn-text hidden" id="cpVoiceCancel">Cancelar</button>
+                  <button type="button" class="btn btn-text voice-btn" id="cpVoiceBtn" aria-pressed="false"></button>
+                </div>
+              </div>
               <textarea id="cpBody" rows="7" placeholder="Descreva a tarefa exatamente como será enviada para as instâncias."></textarea>
             </div>
 
@@ -1578,6 +1654,7 @@
   <script src="/chrome-arcs.js"></script>
   <script src="/glyph-background.js"></script>
   <script src="/stats.js"></script>
+  <script src="/voice.js"></script>
   <script src="/app.js"></script>
   <script src="/metallic-button.js"></script>
 </body>
