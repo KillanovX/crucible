@@ -1255,7 +1255,7 @@ window.CRUCIBLE_LANDING_DATA = (function () {
           ['Claude Code', 'Verified', 'ok', '--setting-sources project --strict-mcp-config --disable-slash-commands', 'Reads loaded plugins, skills, and MCPs from the session and flags any leak.'],
           ['Antigravity (agy)', 'Partial', 'warn', '--disable-slash-commands', 'No CLI flag to block global context (~/.gemini, ~/.agents/skills).'],
           ['Codex CLI', 'Partial', 'warn', 'exec --json --skip-git-repo-check', 'Reads ~/.codex/AGENTS.md and config.toml if present on disk.'],
-          ['OpenCode', 'Partial', 'warn', 'run --format json --archived', 'No flag to block ~/.config/opencode; clearly labeled as partial.'],
+          ['OpenCode', 'Partial', 'warn', 'run --pure --format json', 'Blocks external plugins via --pure, but cannot block ~/.config/opencode; clearly labeled as partial.'],
         ],
       },
       skills: {
@@ -1284,7 +1284,7 @@ window.CRUCIBLE_LANDING_DATA = (function () {
           ['Claude Code', 'Garantido', 'ok', '--setting-sources project --strict-mcp-config --disable-slash-commands', 'Lê plugins, skills e MCP carregados na sessão e sinaliza qualquer vazamento.'],
           ['Antigravity (agy)', 'Parcial', 'warn', '--disable-slash-commands', 'Sem flag para bloquear contexto global (~/.gemini, ~/.agents/skills).'],
           ['Codex CLI', 'Parcial', 'warn', 'exec --json --skip-git-repo-check', 'Lê ~/.codex/AGENTS.md e config.toml caso existam na máquina.'],
-          ['OpenCode', 'Parcial', 'warn', 'run --format json --archived', 'Sem flag para bloquear ~/.config/opencode; marcado como parcial.'],
+          ['OpenCode', 'Parcial', 'warn', 'run --pure --format json', 'Bloqueia plugins externos com --pure, mas não bloqueia ~/.config/opencode; marcado como parcial.'],
         ],
       },
       skills: {

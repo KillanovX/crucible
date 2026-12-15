@@ -101,6 +101,21 @@ const claudeEntry = (atMs, resetsAtSec) => ({ provider: 'claude', at: new Date(a
       && !codexCfg.models.some((m) => m.id === 'gpt-hidden-internal')
       && codexCfg.efforts?.includes('max'),
       JSON.stringify(codexCfg?.models));
+    const agyCfg = await waitFor(async () => {
+      const c = (await api('GET', '/api/config')).data;
+      const ms = c?.providers?.antigravity?.models || [];
+      return ms.length === 2 && ms[0]?.id === 'gemini-4-neon' && c.providers.antigravity;
+    }, 10000);
+    t.ok('modelos do agy descobertos dinamicamente e agrupados sem sufixo de esforço',
+      agyCfg?.models?.length === 2
+      && agyCfg.models[0].id === 'gemini-4-neon'
+      && agyCfg.models[0].label === 'Gemini 4 Neon'
+      && JSON.stringify(agyCfg.models[0].efforts) === JSON.stringify(['low', 'medium', 'high', 'xhigh'])
+      && agyCfg.models[0].effortInModel === true
+      && agyCfg.models[1].id === 'gemini-pro-orchestrator-neon'
+      && agyCfg.models[1].effortInModel === false
+      && agyCfg.models[1].efforts?.length === 0,
+      JSON.stringify(agyCfg?.models));
     await sleep(3000);
     const extra = readLines(callLog).filter(notQuota).slice(total);
     t.ok('CRUCIBLE_STARTUP_QUOTA=0: nenhuma leitura de cota no início', extra.length === 0, extra.join(', '));

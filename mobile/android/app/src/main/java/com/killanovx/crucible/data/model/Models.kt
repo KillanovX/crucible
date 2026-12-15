@@ -149,6 +149,8 @@ data class UiPrefs(
 data class ProviderModel(
     val id: String,
     val label: String = "",
+    val efforts: List<String>? = null,
+    val effortInModel: Boolean? = null,
 ) {
     fun displayLabel(): String = label.ifBlank { id }
 }
@@ -160,9 +162,13 @@ data class ProviderInfo(
     val experimental: Boolean = false,
     val billing: String? = null,
     val note: String? = null,
+    val effortInModel: Boolean = false,
     val models: List<ProviderModel> = emptyList(),
     val efforts: List<String> = emptyList(),
-)
+) {
+    fun effortsFor(modelId: String): List<String> =
+        models.firstOrNull { it.id == modelId }?.efforts ?: efforts
+}
 
 @Serializable
 data class CliVersionInfo(

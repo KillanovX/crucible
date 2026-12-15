@@ -135,7 +135,7 @@ fun NewBenchmarkScreen(
         if (instances.isEmpty() && availableProviders.isNotEmpty()) {
             val first = availableProviders.first()
             val model = first.value.models.firstOrNull()?.id.orEmpty()
-            val effort = first.value.efforts.firstOrNull().orEmpty()
+            val effort = first.value.effortsFor(model).firstOrNull().orEmpty()
             instances.add(DraftInstance(nextUid++, first.key, model, effort, "pure"))
         }
     }
@@ -551,12 +551,13 @@ fun NewBenchmarkScreen(
                                 instances.add(last.copy(uid = nextUid++))
                             } else if (availableProviders.isNotEmpty()) {
                                 val first = availableProviders.first()
+                                val firstModel = first.value.models.firstOrNull()?.id.orEmpty()
                                 instances.add(
                                     DraftInstance(
                                         nextUid++,
                                         first.key,
-                                        first.value.models.firstOrNull()?.id.orEmpty(),
-                                        first.value.efforts.firstOrNull().orEmpty(),
+                                        firstModel,
+                                        first.value.effortsFor(firstModel).firstOrNull().orEmpty(),
                                         "pure",
                                     )
                                 )
@@ -579,7 +580,8 @@ fun NewBenchmarkScreen(
                 else list + (inst.provider to (provInfo?.label?.ifBlank { inst.provider } ?: inst.provider))
             }
             val modelOptions = (provInfo?.models.orEmpty()).map { it.id to it.displayLabel() }
-            val effortOptions = listOf("" to "Padrão") + (provInfo?.efforts.orEmpty()).map { it to it }
+            val modelEfforts = provInfo?.effortsFor(inst.model).orEmpty()
+            val effortOptions = listOf("" to "Padrão") + modelEfforts.map { it to it }
             val modeOptions = listOf("pure" to "Só o modelo", "skills" to "Com skills", "full" to "Livre")
 
             DnaPanel {
@@ -608,10 +610,12 @@ fun NewBenchmarkScreen(
                         leadingIcon = { ProviderIcon(inst.provider, size = 15.dp) },
                         onSelect = { newProv ->
                             val newInfo = provMap[newProv]
+                            val newModel = newInfo?.models?.firstOrNull()?.id.orEmpty()
+                            val newEfforts = newInfo?.effortsFor(newModel).orEmpty()
                             instances[idx] = inst.copy(
                                 provider = newProv,
-                                model = newInfo?.models?.firstOrNull()?.id.orEmpty(),
-                                effort = newInfo?.efforts?.firstOrNull().orEmpty(),
+                                model = newModel,
+                                effort = newEfforts.firstOrNull().orEmpty(),
                             )
                         },
                     )
@@ -621,7 +625,11 @@ fun NewBenchmarkScreen(
                             label = "Modelo",
                             options = modelOptions,
                             selected = inst.model,
-                            onSelect = { instances[idx] = inst.copy(model = it) },
+                            onSelect = { newModel ->
+                                val nextEfforts = provInfo?.effortsFor(newModel).orEmpty()
+                                val nextEffort = if (inst.effort in nextEfforts) inst.effort else ""
+                                instances[idx] = inst.copy(model = newModel, effort = nextEffort)
+                            },
                         )
                     } else {
                         DnaTextField(

@@ -297,6 +297,27 @@ function providerOptions(sel) {
     `<option value="${k}" data-icon="${esc(k)}" ${k === sel ? 'selected' : ''}>${esc(p.label)}${config.availability[k] === false ? ' (não instalado)' : ''}</option>`).join('');
 }
 
+const EFFORT_SUFFIX_RE = /-(minimal|low|medium|high|xhigh|max|ultra)$/i;
+function effortsForModel(p, modelId) {
+  if (!p) return [];
+  const m = (p.models || []).find((x) => x.id === String(modelId || '').trim());
+  return Array.isArray(m?.efforts) ? m.efforts : (p.efforts || []);
+}
+function normalizeUiModelEffort(p, rawModel, rawEffort) {
+  const mVal = String(rawModel || '').trim();
+  const eVal = String(rawEffort || '').trim().toLowerCase();
+  if (!p?.effortInModel || !mVal) return { model: mVal, effort: eVal };
+  const exact = (p.models || []).find((x) => x.id === mVal);
+  if (exact) return { model: exact.id, effort: exact.effortInModel === false ? '' : eVal };
+  const match = mVal.match(EFFORT_SUFFIX_RE);
+  if (match) {
+    const base = mVal.slice(0, -match[0].length);
+    const baseModel = (p.models || []).find((x) => x.id === base && x.effortInModel !== false);
+    if (baseModel) return { model: baseModel.id, effort: eVal || match[1].toLowerCase() };
+  }
+  return { model: mVal, effort: eVal };
+}
+
 function addInstanceRow(inst = {}) {
   const node = $('#instRowTpl').content.firstElementChild.cloneNode(true);
   const prov = $('.f-provider', node), model = $('.f-model', node), effort = $('.f-effort', node), mode = $('.f-mode', node);
@@ -449,8 +470,8 @@ function addInstanceRow(inst = {}) {
     }
     if (k.startsWith('orq-')) {
       const map = { 'orq-neon': 'gemini-pro-orchestrator-neon', 'orq-carbon': 'gemini-pro-orchestrator', 'orq-argon': 'gemini-pro-orchestrator-argon' };
-      model.value = model.value.trim() === map[k] ? (config.providers.antigravity.models?.[0]?.id || 'gemini-4-neon-high') : map[k];
-      renderInstOpts(); renderNeutrality(); return;
+      model.value = model.value.trim() === map[k] ? (config.providers.antigravity.models?.[0]?.id || 'gemini-4-neon') : map[k];
+      syncEfforts(true); renderInstOpts(); renderNeutrality(); return;
     }
     node._opts[k] = !node._opts[k];
     renderInstOpts();
@@ -469,8 +490,7 @@ function addInstanceRow(inst = {}) {
   };
   const syncEfforts = (preserve = true) => {
     const p = config.providers[prov.value];
-    const m = (p.models || []).find((x) => x.id === model.value.trim());
-    const list = m?.efforts?.length ? m.efforts : p.efforts;
+    const list = effortsForModel(p, model.value);
     const prev = preserve ? effort.value : '';
     effort.innerHTML = list?.length
       ? `<option value="">Padrão</option>` + list.map((e) => `<option>${esc(e)}</option>`).join('')
@@ -509,14 +529,21 @@ function addInstanceRow(inst = {}) {
   node._syncModels = () => {
     const p = config.providers[prov.value];
     if (!model.value.trim() && p?.models?.[0]?.id) model.value = p.models[0].id;
+    const norm = normalizeUiModelEffort(p, model.value, effort.value);
+    if (norm.model !== model.value.trim()) model.value = norm.model;
     syncEfforts(true);
+    if (norm.effort && [...effort.options].some((o) => o.value === norm.effort)) effort.value = norm.effort;
     renderInstOpts();
   };
   $('.f-remove', node).onclick = () => { node.remove(); renderNeutrality(); };
 
   refresh();
-  if (inst.model != null) { model.value = inst.model; syncEfforts(false); }
-  if (inst.effort != null) effort.value = inst.effort;
+  if (inst.model != null || inst.effort != null) {
+    const norm = normalizeUiModelEffort(config.providers[prov.value], inst.model != null ? inst.model : model.value, inst.effort);
+    if (inst.model != null) { model.value = norm.model; syncEfforts(false); }
+    if (norm.effort) effort.value = norm.effort;
+    else if (inst.effort != null) effort.value = '';
+  }
   if (inst.mode) mode.value = inst.mode;
   const vBar = $('.variant-bar', node), vInp = $('.f-variant', node), vChips = $('.variant-chips', node);
   if (vBar && (node._variantLabel || node._promptOverride != null || node._rulesOverride != null || node._mcpConfig)) {
@@ -4557,7 +4584,8 @@ function obDefaultInstances() {
   return chosen.map((key) => {
     const p = config.providers[key] || {};
     const model = p.models?.[0]?.id || '';
-    const effort = p.efforts?.includes('medium') ? 'medium' : (p.efforts?.[0] || '');
+    const effs = effortsForModel(p, model);
+    const effort = effs.includes('medium') ? 'medium' : (effs[0] || '');
     return { provider: key, model, effort, mode: 'pure', skills: [], plugins: [] };
   });
 }
@@ -5665,8 +5693,7 @@ function bindWave2AbControls() {
   const syncAbEfforts = (preserve = true) => {
     const p = config?.providers?.[abProv.value];
     if (!p) return;
-    const m = (p.models || []).find((x) => x.id === abModel.value.trim());
-    const list = m?.efforts?.length ? m.efforts : p.efforts;
+    const list = effortsForModel(p, abModel.value);
     const prev = preserve ? abEffort.value : '';
     abEffort.innerHTML = list?.length
       ? `<option value="">Padrão</option>` + list.map((e) => `<option>${esc(e)}</option>`).join('')
@@ -5834,9 +5861,10 @@ function bindWave2AbControls() {
     abProv.innerHTML = providerOptions(last.provider);
     abProv.value = last.provider;
     abProv._mm?.sync?.();
-    abModel.value = last.model || config.providers[abProv.value]?.models?.[0]?.id || '';
+    const abNorm = normalizeUiModelEffort(config.providers[abProv.value], last.model || config.providers[abProv.value]?.models?.[0]?.id || '', last.effort);
+    abModel.value = abNorm.model;
     syncAbEfforts(false);
-    if (last.effort) { abEffort.value = last.effort; abEffort._mm?.sync?.(); }
+    if (abNorm.effort) { abEffort.value = abNorm.effort; abEffort._mm?.sync?.(); }
     $('#abRepeats').value = $('#repeats').value || 1;
     $('#abError').textContent = '';
 

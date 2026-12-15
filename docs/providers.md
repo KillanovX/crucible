@@ -37,6 +37,7 @@ a entrada no `providers.json`, um parser que entenda a saída do CLI e, se quise
 | `continue` | Conversa em vários turnos. `extra` entra no lugar de `{continueArgs}` a partir do turno 2. `args` substitui a lista inteira (caso do `codex exec resume`). `permissionArgs` próprio, se o subcomando aceitar flags diferentes. `needsSession: true` exige que o parser informe o id da sessão no turno 1. Sem `continue`, a ferramenta só roda benchmarks de turno único. |
 | `globalContext` | Arquivos globais que podem vazar contexto. O painel Neutralidade mostra os que existem e em quais modos vazam. |
 | `billing` | `"subscription"` quando o uso consome cota de assinatura, e não cobrança por token. O custo mostrado vira o equivalente em API. |
+| `effortInModel` | Quando `true` (caso do `agy`), o esforço escolhido é anexado como sufixo ao `{model}` (ex.: `gemini-4-neon` + `high` vira `gemini-4-neon-high`) em vez de passar `effortArgs`. Modelos individuais sem esforço (ex.: presets de Orquestrador) podem definir `"efforts": []` e `"effortInModel": false`. |
 
 ## 2. O parser
 

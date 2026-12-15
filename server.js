@@ -12,6 +12,7 @@ const { loadPricing, estimateCost, refreshRemotePricing, configurePricing } = re
 const { PARSERS, parseClaudeRateLimit, computeClaudeLeaks: computeClaudeLeaksBase } = require('./lib/parsers');
 const { makeTimeline: makeTimelineFile, readTimeline: readTimelineFile, summarizeTimeline } = require('./lib/timeline');
 const { estimateRun } = require('./lib/estimate');
+const { collapseSuffixedModels, normalizeModelEffort, resolveModelForCli } = require('./lib/models');
 const { openDb, integrityCheck } = require('./lib/db');
 const { createStore, FOLDER_ID, FOLDER_NAME_MAX, FOLDERS_MAX, validId, itemIdOk } = require('./lib/store');
 const { migrateLegacyDir } = require('./lib/migrate-legacy');
@@ -195,8 +196,21 @@ function createServer(options = {}) {
   }
   const loadProviders = () => {
     const ps = readJson(path.join(resourcesDir, 'providers.json'));
-    if (ps.antigravity && dynamicModels.antigravity?.length) {
-      ps.antigravity = { ...ps.antigravity, models: dynamicModels.antigravity };
+    if (ps.antigravity) {
+      if (dynamicModels.antigravity?.length) {
+        ps.antigravity = {
+          ...ps.antigravity,
+          models: dynamicModels.antigravity,
+          ...(dynamicEfforts.antigravity?.length ? { efforts: dynamicEfforts.antigravity } : {}),
+        };
+      } else if (ps.antigravity.effortInModel && Array.isArray(ps.antigravity.models)) {
+        const collapsed = collapseSuffixedModels(ps.antigravity.models);
+        ps.antigravity = {
+          ...ps.antigravity,
+          models: collapsed.models,
+          ...(collapsed.efforts.length ? { efforts: collapsed.efforts } : {}),
+        };
+      }
     }
     if (ps.codex && dynamicModels.codex?.length) {
       ps.codex = {
@@ -223,18 +237,20 @@ function createServer(options = {}) {
     exec('agy models', { timeout: 15000, windowsHide: true, env: cleanChildEnv() }, (err, stdout) => {
       agyModelsInFlight = false;
       if (err || !stdout) return;
-      const list = [];
+      const rawList = [];
       const seen = new Set();
       for (const raw of stdout.split(/\r?\n/)) {
         const m = raw.trim().match(/^([a-z0-9._-]+)\t+(.+)$/i);
         if (!m || seen.has(m[1])) continue;
         seen.add(m[1]);
-        list.push({ id: m[1], label: m[2].trim() });
+        rawList.push({ id: m[1], label: m[2].trim() });
       }
+      const { models: list, efforts } = collapseSuffixedModels(rawList);
       if (list.length) {
         dynamicModels.antigravity = list;
+        if (efforts.length) dynamicEfforts.antigravity = efforts;
         agyModelsAt = Date.now();
-        broadcast({ type: 'models', provider: 'antigravity', models: list });
+        broadcast({ type: 'models', provider: 'antigravity', models: list, ...(efforts.length ? { efforts } : {}) });
       }
     });
   }
@@ -324,8 +340,9 @@ function createServer(options = {}) {
 
   function buildArgs(p, inst, prompt, permissions, { turn = 0, sessionId = '', promptFile = '', runDir = '', instDir: wsDir = '' } = {}) {
     const cont = turn > 0 ? p.continue || {} : null;
-    const fill = (s) => s.replaceAll('{model}', inst.model || '').replaceAll('{effort}', inst.effort || '').replaceAll('{sessionId}', sessionId || '')
-      .replaceAll('{promptFile}', promptFile).replaceAll('{prompt}', prompt);
+    const cliModel = resolveModelForCli(p, inst.model || '', inst.effort || '');
+    const cliEffort = p.effortInModel ? '' : (inst.effort || '');
+    let cliPrompt = prompt;
     const opts = inst.options || {};
     const extra = [];
     if (inst.provider === 'claude') {
@@ -355,13 +372,22 @@ function createServer(options = {}) {
     } else if (inst.provider === 'opencode') {
       if (opts.thinking) extra.push('--thinking');
       if (opts.agent && /^[a-zA-Z0-9._-]{1,40}$/.test(opts.agent)) extra.push('--agent', opts.agent);
-      if (p.promptVia === 'file-or-arg' && runDir && turn === 0) {
-        const promptPath = inst.promptOverride ? path.join(runDir, 'prompts', `${inst.id}.md`) : path.join(runDir, 'prompt.md');
-        extra.push('-f', promptPath, 'Execute todas as instrucoes descritas no arquivo prompt.md anexado.');
-      } else if (p.promptVia === 'file-or-arg' && turn > 0) {
-        extra.push(prompt);
+      if (p.promptVia === 'file-or-arg' && runDir) {
+        if (turn === 0) {
+          const promptPath = inst.promptOverride ? path.join(runDir, 'prompts', `${inst.id}.md`) : path.join(runDir, 'prompt.md');
+          extra.push('-f', promptPath);
+          cliPrompt = 'Execute todas as instrucoes descritas no arquivo prompt.md anexado.';
+        } else {
+          const turnPath = path.join(runDir, `turno-${turn + 1}.md`);
+          if (fs.existsSync(turnPath)) {
+            extra.push('-f', turnPath);
+            cliPrompt = `Execute todas as instrucoes descritas no arquivo turno-${turn + 1}.md anexado.`;
+          }
+        }
       }
     }
+    const fill = (s) => s.replaceAll('{model}', cliModel).replaceAll('{effort}', cliEffort).replaceAll('{sessionId}', sessionId || '')
+      .replaceAll('{promptFile}', promptFile).replaceAll('{prompt}', cliPrompt);
 
     const basePerms = (cont?.permissionArgs || p.permissionArgs)?.[permissions] || [];
     const permArgs = opts.plan
@@ -373,8 +399,8 @@ function createServer(options = {}) {
     let placedExtra = false;
     const hasExplicitPlugins = inst.provider === 'claude' && Array.isArray(inst.plugins) && inst.plugins.length > 0;
     for (const a of template) {
-      if (a === '{modelArgs}') { if (inst.model) out.push(...(p.modelArgs || []).map(fill)); }
-      else if (a === '{effortArgs}') { if (inst.effort) out.push(...(p.effortArgs || []).map(fill)); }
+      if (a === '{modelArgs}') { if (cliModel) out.push(...(p.modelArgs || []).map(fill)); }
+      else if (a === '{effortArgs}') { if (cliEffort) out.push(...(p.effortArgs || []).map(fill)); }
       else if (a === '{permissionArgs}') out.push(...permArgs.map(fill));
       else if (a === '{modeArgs}') {
         const mArgs = (p.modeArgs?.[inst.mode] || []).filter((x) => !(hasExplicitPlugins && inst.mode === 'pure' && x === '--disable-slash-commands'));
@@ -965,16 +991,17 @@ function createServer(options = {}) {
         ? `skills-${skTag || (plTag ? 'plugins-' + plTag : 'empty')}`
         : (plTag ? `${mode}-plugins-${plTag}` : mode);
       const varTag = variantLabel ? slug(variantLabel, 24) : '';
-      let iid = slug(`${i.provider}--${i.model || 'default'}--${i.effort || 'default'}--${modeTag}${optTag ? '--' + optTag : ''}${varTag ? '--' + varTag : ''}`, 90);
+      const { model: instModel, effort: instEffort } = normalizeModelEffort(p, i.model, i.effort);
+      let iid = slug(`${i.provider}--${instModel || 'default'}--${instEffort || 'default'}--${modeTag}${optTag ? '--' + optTag : ''}${varTag ? '--' + varTag : ''}`, 90);
       const base = iid;
       if (!groupById.has(i.gi)) { let g = base; for (let n = 2; usedGroups.has(g); n++) g = `${base}-${n}`; usedGroups.add(g); groupById.set(i.gi, g); }
       const group = groupById.get(i.gi);
       iid = s.repeats > 1 ? `${group}-r${i.rep}` : group;
-      const modelLabel = p.models?.find((m) => m.id === i.model)?.label || i.model || 'default';
+      const modelLabel = p.models?.find((m) => m.id === instModel)?.label || instModel || 'default';
       const baseIso = mode === 'full' ? (mcpConfig ? (p.isolation?.pure || 'partial') : 'none') : (p.isolation?.[mode] || 'partial');
       const isolation = (mcpConfig?.mode === 'custom' && i.provider !== 'claude') ? 'partial' : baseIso;
       return {
-        id: iid, group, slot: i.gi, rep: i.rep, repTotal: s.repeats, provider: i.provider, providerLabel: p.label, model: i.model || '', modelLabel, effort: i.effort || '',
+        id: iid, group, slot: i.gi, rep: i.rep, repTotal: s.repeats, provider: i.provider, providerLabel: p.label, model: instModel, modelLabel, effort: instEffort,
         mode, skills, options: optionsObj, ...(plugins !== null ? { plugins } : {}),
         ...(variantLabel ? { variantLabel } : {}),
         ...(promptOverride != null ? { promptOverride } : {}),
@@ -2082,15 +2109,19 @@ function createServer(options = {}) {
         name: 'Comparação entre CLIs instalados',
         description: 'Primeiro modelo padrão de cada harness detectado.',
         suggestion: true,
-        instances: pick.slice(0, 4).map(({ key, p }) => ({
-          provider: key,
-          model: p.models?.[0]?.id || '',
-          effort: p.efforts?.includes('medium') ? 'medium' : (p.efforts?.[0] || ''),
-          mode: 'pure',
-          skills: [],
-          plugins: [],
-          options: {},
-        })),
+        instances: pick.slice(0, 4).map(({ key, p }) => {
+          const m0 = p.models?.[0];
+          const mEffs = Array.isArray(m0?.efforts) ? m0.efforts : (p.efforts || []);
+          return {
+            provider: key,
+            model: m0?.id || '',
+            effort: mEffs.includes('medium') ? 'medium' : (mEffs[0] || ''),
+            mode: 'pure',
+            skills: [],
+            plugins: [],
+            options: {},
+          };
+        }),
         settings: { permissions: 'full', timeoutMin: 20, repeats: 1, schedule: 'parallel', maxParallel: 4, measureQuota: true },
       });
     }
@@ -2115,7 +2146,7 @@ function createServer(options = {}) {
     }
     const fastInsts = [];
     if (ps.claude && (availability.claude || !avail.length)) fastInsts.push({ provider: 'claude', model: ps.claude.models?.find((m) => /haiku|sonnet/i.test(m.id))?.id || ps.claude.models?.[0]?.id || '', effort: 'low', mode: 'pure', skills: [], plugins: [], options: {} });
-    if (ps.antigravity && (availability.antigravity || !avail.length)) fastInsts.push({ provider: 'antigravity', model: ps.antigravity.models?.find((m) => /flash|low/i.test(m.id))?.id || ps.antigravity.models?.[0]?.id || '', effort: 'low', mode: 'pure', skills: [], plugins: [], options: {} });
+    if (ps.antigravity && (availability.antigravity || !avail.length)) fastInsts.push({ provider: 'antigravity', model: ps.antigravity.models?.find((m) => /flash|hydrogen/i.test(m.id))?.id || ps.antigravity.models?.[0]?.id || '', effort: 'low', mode: 'pure', skills: [], plugins: [], options: {} });
     if (ps.codex && (availability.codex || !avail.length)) fastInsts.push({ provider: 'codex', model: ps.codex.models?.at(-1)?.id || ps.codex.models?.[0]?.id || '', effort: 'low', mode: 'pure', skills: [], plugins: [], options: {} });
     if (fastInsts.length) {
       out.push({

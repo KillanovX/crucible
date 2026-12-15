@@ -19,7 +19,17 @@ if (tool === 'claude') {
   // O servidor lê a versão de cada CLI ao detectá-lo (aviso de versão não testada); não gasta nem lê cota.
   log(`${tool} --version`); console.log(tool === 'agy' ? '1.0.0' : 'codex-cli 0.0.1'); process.exit(0);
 } else if (tool === 'agy') {
-  if (rest.includes('models')) { log('agy models'); process.stdout.write('fake-agy\tAgy falso\n'); process.exit(0); }
+  if (rest.includes('models')) {
+    log('agy models');
+    process.stdout.write([
+      'gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)',
+      'gemini-4-neon-high\tGemini 4 Neon (High)',
+      'gemini-4-neon-medium\tGemini 4 Neon (Medium)',
+      'gemini-4-neon-low\tGemini 4 Neon (Low)',
+      'gemini-pro-orchestrator-neon\tOrchestrator (Neon)',
+    ].join('\n') + '\n');
+    process.exit(0);
+  }
   log('agy quota');
   const iso = (s) => new Date(s * 1000).toISOString();
   const buckets = [
