@@ -300,19 +300,43 @@ function providerOptions(sel) {
 const EFFORT_SUFFIX_RE = /-(minimal|low|medium|high|xhigh|max|ultra)$/i;
 function effortsForModel(p, modelId) {
   if (!p) return [];
-  const m = (p.models || []).find((x) => x.id === String(modelId || '').trim());
+  const raw = String(modelId || '').trim();
+  const base = raw.includes('#') && (p.parser === 'opencode-json' || (p.effortArgs || []).includes('--variant'))
+    ? raw.slice(0, raw.lastIndexOf('#')).trim()
+    : raw;
+  const m = (p.models || []).find((x) => x.id === base || x.id === raw);
   return Array.isArray(m?.efforts) ? m.efforts : (p.efforts || []);
 }
 function normalizeUiModelEffort(p, rawModel, rawEffort) {
-  const mVal = String(rawModel || '').trim();
-  const eVal = String(rawEffort || '').trim().toLowerCase();
-  if (!p?.effortInModel || !mVal) return { model: mVal, effort: eVal };
-  const exact = (p.models || []).find((x) => x.id === mVal);
+  let mVal = String(rawModel || '').trim();
+  let eVal = String(rawEffort || '').trim().toLowerCase();
+  if (!mVal) return { model: mVal, effort: eVal };
+  if (mVal.includes('#') && (p?.parser === 'opencode-json' || (p?.effortArgs || []).includes('--variant'))) {
+    const hashIdx = mVal.lastIndexOf('#');
+    const base = mVal.slice(0, hashIdx).trim();
+    const variant = mVal.slice(hashIdx + 1).trim().toLowerCase();
+    if (base && variant) {
+      mVal = base;
+      eVal = eVal || variant;
+    }
+  }
+  const models = p?.models || [];
+  const exact = models.find((x) => x.id === mVal);
+  const usesEffortInModel = !!p?.effortInModel || exact?.effortInModel === true;
+  if (!usesEffortInModel) {
+    const match = mVal.match(EFFORT_SUFFIX_RE);
+    if (match) {
+      const base = mVal.slice(0, -match[0].length);
+      const baseModel = models.find((x) => x.id === base && x.effortInModel === true);
+      if (baseModel) return { model: baseModel.id, effort: eVal || match[1].toLowerCase() };
+    }
+    return { model: mVal, effort: eVal };
+  }
   if (exact) return { model: exact.id, effort: exact.effortInModel === false ? '' : eVal };
   const match = mVal.match(EFFORT_SUFFIX_RE);
   if (match) {
     const base = mVal.slice(0, -match[0].length);
-    const baseModel = (p.models || []).find((x) => x.id === base && x.effortInModel !== false);
+    const baseModel = models.find((x) => x.id === base && x.effortInModel !== false);
     if (baseModel) return { model: baseModel.id, effort: eVal || match[1].toLowerCase() };
   }
   return { model: mVal, effort: eVal };

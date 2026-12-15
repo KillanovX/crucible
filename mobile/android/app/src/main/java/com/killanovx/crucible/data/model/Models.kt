@@ -152,7 +152,7 @@ data class ProviderModel(
     val efforts: List<String>? = null,
     val effortInModel: Boolean? = null,
 ) {
-    fun displayLabel(): String = label.ifBlank { id }
+    fun displayLabel(): String = com.killanovx.crucible.util.Formatters.formatModelDisplayLabel(label, id)
 }
 
 @Serializable
@@ -166,8 +166,11 @@ data class ProviderInfo(
     val models: List<ProviderModel> = emptyList(),
     val efforts: List<String> = emptyList(),
 ) {
-    fun effortsFor(modelId: String): List<String> =
-        models.firstOrNull { it.id == modelId }?.efforts ?: efforts
+    fun effortsFor(modelId: String): List<String> {
+        val clean = modelId.trim()
+        val base = clean.substringBefore('#')
+        return models.firstOrNull { it.id == clean || it.id == base }?.efforts ?: efforts
+    }
 }
 
 @Serializable
@@ -486,7 +489,7 @@ data class RunInstance(
 ) {
     fun effectiveCost(): Double? = costUsd ?: costEstimate
     fun isCostEstimated(): Boolean = costUsd == null && costEstimate != null
-    fun effectiveModelLabel(): String = modelLabel.ifBlank { model }
+    fun effectiveModelLabel(): String = com.killanovx.crucible.util.Formatters.formatModelDisplayLabel(modelLabel, model)
     fun effectiveProviderLabel(): String = providerLabel.ifBlank { provider }
     fun isActive(): Boolean = status == "queued" || status == "running"
 

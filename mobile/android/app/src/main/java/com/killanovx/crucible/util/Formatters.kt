@@ -156,4 +156,132 @@ object Formatters {
         val pct = (disp * 100.0).roundToInt()
         return if (mode == "used") "${pct}% usada" else "${pct}% livre"
     }
+
+    private val RAW_OPENCODE_ID_RE = Regex("""^[a-z0-9._-]+/[a-z0-9._:@#/-]+$""", RegexOption.IGNORE_CASE)
+    private val MODEL_TOKEN_CASING = mapOf(
+        "deepseek" to "DeepSeek",
+        "gpt" to "GPT",
+        "oss" to "OSS",
+        "glm" to "GLM",
+        "qwen" to "Qwen",
+        "kimi" to "Kimi",
+        "minimax" to "MiniMax",
+        "mimo" to "MiMo",
+        "grok" to "Grok",
+        "llama" to "Llama",
+        "mistral" to "Mistral",
+        "codestral" to "Codestral",
+        "devstral" to "Devstral",
+        "mixtral" to "Mixtral",
+        "claude" to "Claude",
+        "gemini" to "Gemini",
+        "nemotron" to "Nemotron",
+        "openrouter" to "OpenRouter",
+        "opencode" to "OpenCode",
+        "openai" to "OpenAI",
+        "xai" to "xAI",
+        "ai" to "AI",
+        "vl" to "VL",
+        "moe" to "MoE",
+        "it" to "IT",
+        "fp8" to "FP8",
+        "bf16" to "BF16",
+        "codex" to "Codex",
+        "flash" to "Flash",
+        "pro" to "Pro",
+        "lite" to "Lite",
+        "mini" to "Mini",
+        "nano" to "Nano",
+        "turbo" to "Turbo",
+        "max" to "Max",
+        "plus" to "Plus",
+        "ultra" to "Ultra",
+        "free" to "Free",
+        "fast" to "Fast",
+        "thinking" to "Thinking",
+        "preview" to "Preview",
+        "instruct" to "Instruct",
+        "reasoning" to "Reasoning",
+        "lightning" to "Lightning",
+        "sonnet" to "Sonnet",
+        "opus" to "Opus",
+        "haiku" to "Haiku",
+        "fable" to "Fable",
+        "neon" to "Neon",
+        "carbon" to "Carbon",
+        "argon" to "Argon",
+        "hydrogen" to "Hydrogen",
+        "astra" to "Astra",
+        "sol" to "Sol",
+        "luna" to "Luna",
+        "terra" to "Terra",
+    )
+
+    private fun formatModelToken(raw: String): String {
+        val tok = raw.trim()
+        if (tok.isEmpty()) return ""
+        val low = tok.lowercase(Locale.US)
+        MODEL_TOKEN_CASING[low]?.let { return it }
+        if (Regex("""^o\d+[a-z]?$""", RegexOption.IGNORE_CASE).matches(tok)) return low
+        if (Regex("""^[vmkr]\d+(?:\.\d+)*$""", RegexOption.IGNORE_CASE).matches(tok)) {
+            return tok[0].uppercaseChar() + tok.substring(1)
+        }
+        val brandVer = Regex("""^([a-z]+)(\d+(?:\.\d+)*)$""", RegexOption.IGNORE_CASE).matchEntire(tok)
+        if (brandVer != null) {
+            val headRaw = brandVer.groupValues[1]
+            val head = MODEL_TOKEN_CASING[headRaw.lowercase(Locale.US)]
+                ?: (headRaw[0].uppercaseChar() + headRaw.substring(1))
+            return "$head ${brandVer.groupValues[2]}"
+        }
+        if (Regex("""^\d+(?:\.\d+)?[bm]$""", RegexOption.IGNORE_CASE).matches(tok)) return tok.uppercase(Locale.US)
+        if (Regex("""^a\d+(?:\.\d+)?b$""", RegexOption.IGNORE_CASE).matches(tok)) return tok.uppercase(Locale.US)
+        if (Regex("""^\d+o$""", RegexOption.IGNORE_CASE).matches(tok)) return low
+        if (Regex("""^\d+(?:\.\d+)*$""").matches(tok)) return tok
+        return tok[0].uppercaseChar() + tok.substring(1)
+    }
+
+    /**
+     * Padroniza nomes crus de modelo do OpenCode (`opencode/deepseek-v4.1-flash-free` -> `DeepSeek V4.1 Flash Free`),
+     * mantendo rótulos já legíveis vindos do servidor sem alteração.
+     */
+    fun formatModelDisplayLabel(rawLabel: String?, rawModelId: String? = null): String {
+        val lbl = rawLabel?.trim().orEmpty()
+        val id = rawModelId?.trim().orEmpty()
+        val candidate = lbl.ifBlank { id }
+        if (candidate.isBlank()) return ""
+        if (!RAW_OPENCODE_ID_RE.matches(candidate)) return candidate
+
+        val withoutVariant = candidate.substringBefore('#')
+        val slugPart = withoutVariant.substringAfterLast('/')
+        val colonIdx = slugPart.indexOf(':')
+        var slug = if (colonIdx > 0) slugPart.substring(0, colonIdx) else slugPart
+        val tag = if (colonIdx > 0) slugPart.substring(colonIdx + 1).trim() else ""
+
+        if (slug.startsWith("claude-", ignoreCase = true)) {
+            slug = slug.replace(Regex("""(^|-)(\d)-(\d)(?=-|$)"""), "$1$2.$3")
+        }
+        val tokens = slug.split(Regex("""[-_]+""")).filter { it.isNotEmpty() }
+        val out = ArrayList<String>(tokens.size + 1)
+        var i = 0
+        while (i < tokens.size) {
+            val tok = tokens[i]
+            if (tok.equals("gpt", ignoreCase = true) && i + 1 < tokens.size) {
+                val next = tokens[i + 1]
+                if (Regex("""^(\d+(?:\.\d+)?o?|oss)$""", RegexOption.IGNORE_CASE).matches(next)) {
+                    out.add("GPT-${formatModelToken(next)}")
+                    i += 2
+                    continue
+                }
+            }
+            out.add(formatModelToken(tok))
+            i++
+        }
+        if (tag.isNotEmpty()) {
+            val cleanTag = formatModelToken(tag)
+            if (cleanTag.isNotEmpty() && out.none { it.equals(cleanTag, ignoreCase = true) }) {
+                out.add(cleanTag)
+            }
+        }
+        return out.joinToString(" ").ifBlank { candidate }
+    }
 }

@@ -59,9 +59,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +84,7 @@ import com.killanovx.crucible.ui.components.DnaSwitchRow
 import com.killanovx.crucible.ui.components.DnaTextButton
 import com.killanovx.crucible.ui.components.DnaTextField
 import com.killanovx.crucible.ui.components.PreviewWebViewHelper
+import com.killanovx.crucible.ui.components.PreviewWebViewState
 import com.killanovx.crucible.ui.components.ProviderIcon
 import com.killanovx.crucible.ui.theme.CrucibleDimens
 import com.killanovx.crucible.ui.theme.CrucibleType
@@ -807,58 +810,100 @@ private fun EmbeddedInstancePreview(
 
     val startUrl = PreviewWebViewHelper.buildPreviewUrl(runId, inst.id, entryPath)
     val bgArgb = c.surface.toArgb()
+    val density = LocalDensity.current.density
     val connState by repo.connectionState.collectAsState()
     val isConnected = connState.isConnected
-    var hadError by remember(runId, inst.id, entryPath) { mutableStateOf(false) }
+    val webState = remember(runId, inst.id) {
+        PreviewWebViewState(
+            initialRunId = runId,
+            initialInstId = inst.id,
+            initialDesktopViewport = desktopViewport,
+        )
+    }
 
     AndroidView(
-        modifier = modifier.background(c.surface),
+        modifier = modifier
+            .background(c.surface)
+            .clipToBounds(),
         factory = { ctx ->
-            WebView(ctx).apply {
+            val webView = WebView(ctx).apply {
                 setBackgroundColor(bgArgb)
-                PreviewWebViewHelper.configureSettings(this, interactive = true, overviewScale = desktopViewport)
+                PreviewWebViewHelper.configureSettings(this, interactive = true, overviewScale = true)
                 webChromeClient = WebChromeClient()
-                webViewClient = object : WebViewClient() {
-                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                        val isDesktop = view?.tag?.toString()?.split('|')?.getOrNull(1) == "true"
-                        val currentInstId = view?.tag?.toString()?.split('|')?.getOrNull(0) ?: inst.id
-                        return PreviewWebViewHelper.interceptRequest(
-                            repo = repo,
-                            runId = runId,
-                            instId = currentInstId,
-                            request = request,
-                            forcedViewportContent = if (isDesktop) "width=1280" else null,
-                            onLoadError = { hadError = true },
-                        ) ?: super.shouldInterceptRequest(view, request)
+                addOnLayoutChangeListener { v, l, t, r, b, ol, ot, or, ob ->
+                    val newW = r - l
+                    val newH = b - t
+                    val oldW = or - ol
+                    val oldH = ob - ot
+                    if (newW > 0 && newH > 0) {
+                        webState.viewWidthPx = newW
+                        if ((oldW > 0 && oldH > 0) && (newW != oldW || newH != oldH)) {
+                            PreviewWebViewHelper.dispatchResizeNudge(v as WebView, webState)
+                        }
                     }
                 }
-                tag = "${inst.id}|$desktopViewport|$isConnected"
-                onResume()
-                loadUrl(startUrl)
+                webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                        val forcedVp = if (webState.desktopViewport) {
+                            PreviewWebViewHelper.buildDesktopViewportContent(
+                                viewWidthPx = webState.viewWidthPx,
+                                density = webState.density,
+                            )
+                        } else {
+                            null
+                        }
+                        return PreviewWebViewHelper.interceptRequest(
+                            repo = repo,
+                            runId = webState.runId,
+                            instId = webState.instId,
+                            request = request,
+                            forcedViewportContent = forcedVp,
+                            onMainFrameError = { webState.mainFrameFailed = true },
+                        ) ?: super.shouldInterceptRequest(view, request)
+                    }
+
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        if (view != null && url != "about:blank") {
+                            PreviewWebViewHelper.dispatchResizeNudge(view, webState)
+                        }
+                    }
+                }
             }
+            webState.destroyed = false
+            webState.runId = runId
+            webState.instId = inst.id
+            webState.desktopViewport = desktopViewport
+            webState.loadedKey = "${inst.id}|$startUrl|$desktopViewport|$isConnected"
+            val host = PreviewWebViewHelper.createHostContainer(ctx, webView)
+            host.tag = webView
+            PreviewWebViewHelper.loadWhenLaidOut(webView, webState, startUrl, density)
+            host
         },
-        update = { webView ->
+        update = { host ->
+            val webView = host.tag as? WebView ?: return@AndroidView
             webView.setBackgroundColor(bgArgb)
-            val desiredTag = "${inst.id}|$desktopViewport|$isConnected"
-            val prevTag = webView.tag?.toString()
-            if (prevTag != desiredTag) {
-                val prevParts = prevTag?.split('|').orEmpty()
+            webState.runId = runId
+            webState.instId = inst.id
+            webState.desktopViewport = desktopViewport
+            val desiredKey = "${inst.id}|$startUrl|$desktopViewport|$isConnected"
+            val prevKey = webState.loadedKey
+            if (prevKey != desiredKey) {
+                val prevParts = prevKey.split('|')
                 val prevInst = prevParts.getOrNull(0)
-                val prevDesktop = prevParts.getOrNull(1) == "true"
-                webView.tag = desiredTag
-                webView.settings.loadWithOverviewMode = desktopViewport
-                if (prevInst != inst.id || prevDesktop != desktopViewport || (isConnected && hadError)) {
-                    hadError = false
-                    webView.onResume()
-                    webView.loadUrl(startUrl)
+                val prevUrl = prevParts.getOrNull(1)
+                val prevDesktop = prevParts.getOrNull(2) == "true"
+                webState.loadedKey = desiredKey
+                if (prevInst != inst.id || prevUrl != startUrl || prevDesktop != desktopViewport || (isConnected && webState.mainFrameFailed)) {
+                    PreviewWebViewHelper.loadWhenLaidOut(webView, webState, startUrl, density)
                 }
             }
         },
-        onRelease = { webView ->
-            webView.stopLoading()
-            webView.onPause()
-            webView.loadUrl("about:blank")
-            webView.destroy()
+        onRelease = { host ->
+            val webView = host.tag as? WebView
+            if (webView != null) {
+                PreviewWebViewHelper.destroyHost(host, webView, webState)
+            }
         },
     )
 }

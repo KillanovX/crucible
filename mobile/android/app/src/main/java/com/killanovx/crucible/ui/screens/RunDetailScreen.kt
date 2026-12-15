@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -69,10 +70,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -98,6 +101,7 @@ import com.killanovx.crucible.ui.components.DockAction
 import com.killanovx.crucible.ui.components.FloatingActionDock
 import com.killanovx.crucible.ui.components.MetallicPillButton
 import com.killanovx.crucible.ui.components.PreviewWebViewHelper
+import com.killanovx.crucible.ui.components.PreviewWebViewState
 import com.killanovx.crucible.ui.components.ProviderIcon
 import com.killanovx.crucible.ui.components.RunningPixelGrid
 import com.killanovx.crucible.ui.theme.CrucibleDimens
@@ -552,7 +556,7 @@ fun RunDetailScreen(
                                     if (inst.effort.isNotBlank()) append(" · ${inst.effort}")
                                 }
                             }
-                            val logTail = liveLogs["${run.id}/${inst.id}"].orEmpty().takeLast(5)
+                            val logTail = liveLogs["${run.id}/${inst.id}"].orEmpty().takeLast(8)
                             DesktopInstanceCard(
                                 repo = repo,
                                 run = run,
@@ -1518,21 +1522,50 @@ private fun DesktopInstanceCard(
                     }
 
                     else -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(16.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = when {
-                                    run.workspacePurged -> "Arquivos do workspace limpos"
-                                    inst.status == "error" || inst.status == "timeout" -> "Execução encerrada com ${Formatters.statusLabel(inst.status).lowercase()}"
-                                    else -> "Sem preview visual gerado"
-                                },
-                                style = CrucibleType.small,
-                                color = c.textMuted,
-                            )
+                        val canShowLogTail = !run.workspacePurged && !hideInspect
+                        var fetchedLog by remember(run.id, inst.id, inst.status) { mutableStateOf(false) }
+                        LaunchedEffect(run.id, inst.id, inst.status, canShowLogTail, logTail.isEmpty()) {
+                            if (canShowLogTail && logTail.isEmpty() && !fetchedLog) {
+                                fetchedLog = true
+                                runCatching { repo.loadLog(run.id, inst.id) }
+                            }
+                        }
+                        if (canShowLogTail && logTail.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable { onLog() }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Bottom),
+                            ) {
+                                logTail.forEach { line ->
+                                    Text(
+                                        text = line,
+                                        style = CrucibleType.code,
+                                        color = c.textMuted,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable(enabled = canShowLogTail) { onLog() }
+                                    .padding(16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = when {
+                                        run.workspacePurged -> "Arquivos do workspace limpos"
+                                        inst.status == "error" || inst.status == "timeout" -> "Execução encerrada com ${Formatters.statusLabel(inst.status).lowercase()}"
+                                        else -> "Sem preview visual gerado"
+                                    },
+                                    style = CrucibleType.small,
+                                    color = c.textMuted,
+                                )
+                            }
                         }
                     }
                 }
@@ -1645,56 +1678,108 @@ private fun InlinePreviewThumbnail(
     modifier: Modifier = Modifier,
 ) {
     val c = LocalCrucibleColors.current
+    val density = LocalDensity.current.density
     val connState by repo.connectionState.collectAsState()
     val isConnected = connState.isConnected
     val startUrl = PreviewWebViewHelper.buildPreviewUrl(runId, instId, entryPath)
     val bgArgb = c.bg.toArgb()
-    var hadError by remember(runId, instId, entryPath) { mutableStateOf(false) }
+    val webState = remember(runId, instId) {
+        PreviewWebViewState(
+            initialRunId = runId,
+            initialInstId = instId,
+            initialDesktopViewport = true,
+        )
+    }
 
     AndroidView(
-        modifier = modifier,
+        modifier = modifier.clipToBounds(),
         factory = { ctx ->
-            WebView(ctx).apply {
+            val webView = WebView(ctx).apply {
                 setBackgroundColor(bgArgb)
                 PreviewWebViewHelper.configureSettings(this, interactive = false, overviewScale = true)
                 webChromeClient = WebChromeClient()
-                webViewClient = object : WebViewClient() {
-                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                        return PreviewWebViewHelper.interceptRequest(
-                            repo = repo,
-                            runId = runId,
-                            instId = instId,
-                            request = request,
-                            forcedViewportContent = "width=1280",
-                            onLoadError = { hadError = true },
-                        ) ?: super.shouldInterceptRequest(view, request)
+
+                addOnLayoutChangeListener { v, l, t, r, b, ol, ot, or, ob ->
+                    val newW = r - l
+                    val newH = b - t
+                    val oldW = or - ol
+                    val oldH = ob - ot
+                    if (newW > 0 && newH > 0) {
+                        webState.viewWidthPx = newW
+                        if ((oldW > 0 && oldH > 0) && (newW != oldW || newH != oldH)) {
+                            PreviewWebViewHelper.dispatchResizeNudge(v as WebView, webState)
+                        }
                     }
                 }
-                tag = "$startUrl|$isConnected"
-                onResume()
-                loadUrl(startUrl)
+
+                webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                        val forcedVp = PreviewWebViewHelper.buildDesktopViewportContent(
+                            viewWidthPx = webState.viewWidthPx,
+                            density = webState.density,
+                        )
+                        return PreviewWebViewHelper.interceptRequest(
+                            repo = repo,
+                            runId = webState.runId,
+                            instId = webState.instId,
+                            request = request,
+                            forcedViewportContent = forcedVp,
+                            onMainFrameError = { webState.mainFrameFailed = true },
+                        ) ?: super.shouldInterceptRequest(view, request)
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: WebResourceError?,
+                    ) {
+                        super.onReceivedError(view, request, error)
+                        if (request?.isForMainFrame == true) {
+                            webState.mainFrameFailed = true
+                        }
+                    }
+
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        if (view != null && url != "about:blank") {
+                            PreviewWebViewHelper.dispatchResizeNudge(view, webState)
+                        }
+                    }
+                }
             }
+
+            webState.destroyed = false
+            webState.runId = runId
+            webState.instId = instId
+            webState.desktopViewport = true
+            webState.loadedKey = "$startUrl|$isConnected"
+            val host = PreviewWebViewHelper.createHostContainer(ctx, webView)
+            host.tag = webView
+            PreviewWebViewHelper.loadWhenLaidOut(webView, webState, startUrl, density)
+            host
         },
-        update = { webView ->
+        update = { host ->
+            val webView = host.tag as? WebView ?: return@AndroidView
             webView.setBackgroundColor(bgArgb)
-            val desiredTag = "$startUrl|$isConnected"
-            val prevTag = webView.tag?.toString()
-            if (prevTag != desiredTag) {
-                val prevUrl = prevTag?.substringBefore('|')
-                val shouldReload = prevUrl != startUrl || (isConnected && hadError)
-                webView.tag = desiredTag
+            webState.runId = runId
+            webState.instId = instId
+            webState.desktopViewport = true
+            val desiredKey = "$startUrl|$isConnected"
+            val prevKey = webState.loadedKey
+            if (prevKey != desiredKey) {
+                val prevUrl = prevKey.substringBefore('|')
+                val shouldReload = prevUrl != startUrl || (isConnected && webState.mainFrameFailed)
+                webState.loadedKey = desiredKey
                 if (shouldReload) {
-                    hadError = false
-                    webView.onResume()
-                    webView.loadUrl(startUrl)
+                    PreviewWebViewHelper.loadWhenLaidOut(webView, webState, startUrl, density)
                 }
             }
         },
-        onRelease = { webView ->
-            webView.stopLoading()
-            webView.onPause()
-            webView.loadUrl("about:blank")
-            webView.destroy()
+        onRelease = { host ->
+            val webView = host.tag as? WebView
+            if (webView != null) {
+                PreviewWebViewHelper.destroyHost(host, webView, webState)
+            }
         },
     )
 }

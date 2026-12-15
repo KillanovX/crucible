@@ -1,14 +1,42 @@
 package com.killanovx.crucible.ui.components
 
+import android.content.Context
 import android.net.Uri
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.widget.FrameLayout
 import com.killanovx.crucible.data.CrucibleRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayInputStream
+import java.net.URLEncoder
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/**
+ * Estado thread-safe compartilhado entre a UI thread do Compose (`update`) e a IO thread
+ * do Chromium (`shouldInterceptRequest`), evitando ler propriedades da View fora da UI thread.
+ */
+class PreviewWebViewState(
+    initialRunId: String,
+    initialInstId: String,
+    initialDesktopViewport: Boolean,
+) {
+    @Volatile var runId: String = initialRunId
+    @Volatile var instId: String = initialInstId
+    @Volatile var desktopViewport: Boolean = initialDesktopViewport
+    @Volatile var viewWidthPx: Int = 0
+    @Volatile var density: Float = 1f
+    @Volatile var loadedKey: String = ""
+    @Volatile var mainFrameFailed: Boolean = false
+    @Volatile var destroyed: Boolean = false
+    var pendingLayoutListener: View.OnLayoutChangeListener? = null
+    var pendingResizeRunnable: Runnable? = null
+}
 
 /**
  * Utilitário compartilhado entre miniaturas (RunDetailScreen), tela cheia (PreviewScreen)
@@ -18,6 +46,8 @@ import java.io.ByteArrayInputStream
 object PreviewWebViewHelper {
     const val PREVIEW_HOST = "preview.crucible.local"
     const val PREVIEW_ORIGIN = "https://$PREVIEW_HOST"
+    const val DEFAULT_DESKTOP_WIDTH_PX = 1280
+    const val DEFAULT_MOBILE_VIEWPORT = "width=device-width, initial-scale=1.0"
 
     private val META_VIEWPORT_REGEX = Regex(
         pattern = """<meta\b[^>]*\bname\s*=\s*["']?viewport["']?[^>]*>""",
@@ -32,9 +62,15 @@ object PreviewWebViewHelper {
         options = setOf(RegexOption.IGNORE_CASE),
     )
 
+    private fun encodeSegment(seg: String): String =
+        URLEncoder.encode(seg, "UTF-8").replace("+", "%20")
+
     fun buildPreviewUrl(runId: String, instId: String, entryPath: String): String {
-        val cleanEntry = entryPath.trimStart('/')
-        return "$PREVIEW_ORIGIN/runs/${Uri.encode(runId)}/${Uri.encode(instId)}/$cleanEntry"
+        val encodedEntry = entryPath
+            .trimStart('/')
+            .split('/')
+            .joinToString("/") { encodeSegment(it) }
+        return "$PREVIEW_ORIGIN/runs/${encodeSegment(runId)}/${encodeSegment(instId)}/$encodedEntry"
     }
 
     fun resolveRelativePath(uri: Uri, runId: String, instId: String): String? {
@@ -73,6 +109,24 @@ object PreviewWebViewHelper {
     }
 
     /**
+     * Calcula o conteúdo do `<meta name="viewport">` para renderizar um viewport desktop de
+     * `targetWidthPx` (1280px, igual à miniatura do PC) escalado exatamente à largura real do WebView.
+     */
+    fun buildDesktopViewportContent(
+        viewWidthPx: Int,
+        density: Float,
+        targetWidthPx: Int = DEFAULT_DESKTOP_WIDTH_PX,
+    ): String {
+        if (viewWidthPx <= 0 || density <= 0f || targetWidthPx <= 0) {
+            return "width=$targetWidthPx"
+        }
+        val viewWidthDp = viewWidthPx / density
+        val scale = (viewWidthDp / targetWidthPx.toFloat()).coerceIn(0.15f, 2.0f)
+        val formattedScale = String.format(Locale.US, "%.4f", scale)
+        return "width=$targetWidthPx, initial-scale=$formattedScale"
+    }
+
+    /**
      * Reescreve ou injeta `<meta name="viewport">` ANTES do WebView interpretar o HTML,
      * garantindo que jogos Canvas/WebGL que leem `window.innerWidth/innerHeight` no carregamento
      * inicializem já na resolução desejada (ex.: 1280px em miniaturas ou modo Desktop).
@@ -80,8 +134,22 @@ object PreviewWebViewHelper {
     fun rewriteHtmlViewport(html: String, viewportContent: String): String {
         val tag = """<meta name="viewport" content="$viewportContent">"""
         if (META_VIEWPORT_REGEX.containsMatchIn(html)) {
-            return META_VIEWPORT_REGEX.replaceFirst(html, Regex.escapeReplacement(tag))
+            return META_VIEWPORT_REGEX.replace(html, Regex.escapeReplacement(tag))
         }
+        return injectMetaTag(html, tag)
+    }
+
+    /**
+     * Garante que páginas sem `<meta name="viewport">` recebam um viewport padrão mobile
+     * em vez de cair no fallback de 980px do Chromium (que corta jogos centralizados fora da tela).
+     */
+    fun ensureHtmlViewport(html: String, defaultViewportContent: String = DEFAULT_MOBILE_VIEWPORT): String {
+        if (META_VIEWPORT_REGEX.containsMatchIn(html)) return html
+        val tag = """<meta name="viewport" content="$defaultViewportContent">"""
+        return injectMetaTag(html, tag)
+    }
+
+    private fun injectMetaTag(html: String, tag: String): String {
         val headMatch = HEAD_OPEN_REGEX.find(html)
         if (headMatch != null) {
             val insertAt = headMatch.range.last + 1
@@ -93,6 +161,28 @@ object PreviewWebViewHelper {
             return html.substring(0, insertAt) + "\n<head>$tag</head>\n" + html.substring(insertAt)
         }
         return "$tag\n$html"
+    }
+
+    /**
+     * Envolve o WebView em um FrameLayout com `MATCH_PARENT` e clipping nativo.
+     * Evita o bug conhecido do `AndroidView(WebView)` direto no Jetpack Compose onde o WebView
+     * recebe `WRAP_CONTENT` / bounds sem clip e deixa páginas/Canvas em branco ou sem altura.
+     */
+    fun createHostContainer(context: Context, webView: WebView): FrameLayout {
+        val container = FrameLayout(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            clipChildren = true
+            clipToPadding = true
+        }
+        webView.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        container.addView(webView)
+        return container
     }
 
     /**
@@ -108,6 +198,7 @@ object PreviewWebViewHelper {
             allowContentAccess = false
             useWideViewPort = true
             loadWithOverviewMode = overviewScale
+            textZoom = 100
             setSupportZoom(false)
             builtInZoomControls = false
             displayZoomControls = false
@@ -115,6 +206,7 @@ object PreviewWebViewHelper {
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             cacheMode = WebSettings.LOAD_DEFAULT
         }
+        webView.setInitialScale(0)
         webView.isVerticalScrollBarEnabled = interactive
         webView.isHorizontalScrollBarEnabled = interactive
         webView.isClickable = interactive
@@ -123,8 +215,114 @@ object PreviewWebViewHelper {
     }
 
     /**
+     * Adia `loadUrl` até o WebView ter largura e altura reais (> 0 px) no layout do Compose.
+     * Sem isso, na LAN (resposta em ~2ms) o JS do jogo executa com `window.innerHeight === 0`
+     * e dimensiona o Canvas/container para 0x0 (mostrando apenas o fundo CSS do `body`).
+     */
+    fun loadWhenLaidOut(webView: WebView, state: PreviewWebViewState, url: String, density: Float) {
+        if (state.destroyed) return
+        state.density = if (density > 0f) density else webView.resources.displayMetrics.density
+        state.pendingLayoutListener?.let {
+            webView.removeOnLayoutChangeListener(it)
+            state.pendingLayoutListener = null
+        }
+
+        fun startLoad(widthPx: Int) {
+            if (state.destroyed) return
+            state.viewWidthPx = widthPx
+            state.mainFrameFailed = false
+            webView.setInitialScale(0)
+            webView.onResume()
+            webView.loadUrl(url)
+        }
+
+        if (webView.width > 0 && webView.height > 0) {
+            startLoad(webView.width)
+            return
+        }
+
+        val listener = object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                v: View,
+                left: Int,
+                top: Int,
+                right: Int,
+                bottom: Int,
+                oldLeft: Int,
+                oldTop: Int,
+                oldRight: Int,
+                oldBottom: Int,
+            ) {
+                val w = right - left
+                val h = bottom - top
+                if (w > 0 && h > 0) {
+                    v.removeOnLayoutChangeListener(this)
+                    if (state.pendingLayoutListener === this) state.pendingLayoutListener = null
+                    v.post {
+                        if (!state.destroyed && v.width > 0 && v.height > 0) {
+                            startLoad(v.width)
+                        }
+                    }
+                }
+            }
+        }
+        state.pendingLayoutListener = listener
+        webView.addOnLayoutChangeListener(listener)
+    }
+
+    /**
+     * Dispara um evento `resize` padrão do navegador após o carregamento/redimensionamento
+     * para garantir que jogos Canvas/WebGL recalculem suas dimensões reais no WebView.
+     */
+    fun dispatchResizeNudge(webView: WebView, state: PreviewWebViewState? = null) {
+        if (state?.destroyed == true) return
+        val js = """
+            (function(){
+              try {
+                window.dispatchEvent(new Event('resize'));
+                requestAnimationFrame(function(){
+                  try { window.dispatchEvent(new Event('resize')); } catch(e) {}
+                });
+              } catch(e) {}
+            })();
+        """.trimIndent()
+        runCatching { webView.evaluateJavascript(js, null) }
+        webView.invalidate()
+
+        state?.pendingResizeRunnable?.let { webView.removeCallbacks(it) }
+        val delayed = Runnable {
+            if (state?.destroyed == true) return@Runnable
+            runCatching { webView.evaluateJavascript(js, null) }
+            webView.invalidate()
+        }
+        if (state != null) state.pendingResizeRunnable = delayed
+        webView.postDelayed(delayed, 180L)
+    }
+
+    /**
+     * Limpa corretamente o WebView e seu FrameLayout hospedeiro para evitar vazamentos.
+     */
+    fun destroyHost(container: FrameLayout, webView: WebView, state: PreviewWebViewState? = null) {
+        if (state != null) state.destroyed = true
+        state?.pendingLayoutListener?.let {
+            webView.removeOnLayoutChangeListener(it)
+            state.pendingLayoutListener = null
+        }
+        state?.pendingResizeRunnable?.let {
+            webView.removeCallbacks(it)
+            state.pendingResizeRunnable = null
+        }
+        webView.stopLoading()
+        webView.onPause()
+        webView.loadUrl("about:blank")
+        container.removeAllViews()
+        webView.destroy()
+    }
+
+    /**
      * Intercepta requisições para `preview.crucible.local` e entrega o asset via LAN ou Relay E2E.
-     * Quando `forcedViewportContent` é informado, reescreve a meta viewport do documento HTML principal.
+     * Quando `forcedViewportContent` é informado, reescreve a meta viewport do documento HTML principal;
+     * caso contrário, garante ao menos um viewport mobile padrão se a página não declarar nenhum.
      */
     fun interceptRequest(
         repo: CrucibleRepository,
@@ -132,10 +330,11 @@ object PreviewWebViewHelper {
         instId: String,
         request: WebResourceRequest?,
         forcedViewportContent: String? = null,
-        onLoadError: ((String) -> Unit)? = null,
+        onMainFrameError: ((String) -> Unit)? = null,
     ): WebResourceResponse? {
         val uri = request?.url ?: return null
         if (uri.host != PREVIEW_HOST) return null
+        val isMainFrame = request.isForMainFrame
         val rel = resolveRelativePath(uri, runId, instId)
             ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
@@ -143,19 +342,25 @@ object PreviewWebViewHelper {
             val resp = runBlocking(Dispatchers.IO) { repo.fetchPreviewAsset(runId, instId, rel) }
             val rawCt = resp.contentType()
             val mime = resolveMime(rawCt, rel)
-            val charset = rawCt.substringAfter("charset=", "").substringBefore(';').trim().ifBlank { "utf-8" }
+            val charsetMatch = Regex("""charset\s*=\s*([^;\s]+)""", RegexOption.IGNORE_CASE).find(rawCt)
+            val charset = charsetMatch?.groupValues?.getOrNull(1)?.trim('"')?.ifBlank { null } ?: "utf-8"
             val bodyBytes = if (
-                forcedViewportContent != null &&
                 resp.status in 200..299 &&
+                isMainFrame &&
                 mime.equals("text/html", ignoreCase = true)
             ) {
                 val html = String(resp.body, Charsets.UTF_8)
-                rewriteHtmlViewport(html, forcedViewportContent).toByteArray(Charsets.UTF_8)
+                val adjusted = if (forcedViewportContent != null) {
+                    rewriteHtmlViewport(html, forcedViewportContent)
+                } else {
+                    ensureHtmlViewport(html)
+                }
+                adjusted.toByteArray(Charsets.UTF_8)
             } else {
                 resp.body
             }
-            if (resp.status !in 200..299) {
-                onLoadError?.invoke("HTTP ${resp.status}")
+            if (isMainFrame && resp.status !in 200..299) {
+                onMainFrameError?.invoke("HTTP ${resp.status}")
             }
             WebResourceResponse(
                 mime,
@@ -169,7 +374,9 @@ object PreviewWebViewHelper {
                 ByteArrayInputStream(bodyBytes),
             )
         } catch (e: Exception) {
-            onLoadError?.invoke(e.message ?: "Falha ao carregar preview")
+            if (isMainFrame) {
+                onMainFrameError?.invoke(e.message ?: "Falha ao carregar preview")
+            }
             val msg = "Erro ao carregar preview: ${e.message}".toByteArray(Charsets.UTF_8)
             WebResourceResponse(
                 "text/plain",

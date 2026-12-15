@@ -12,7 +12,15 @@ const { loadPricing, estimateCost, refreshRemotePricing, configurePricing } = re
 const { PARSERS, parseClaudeRateLimit, computeClaudeLeaks: computeClaudeLeaksBase } = require('./lib/parsers');
 const { makeTimeline: makeTimelineFile, readTimeline: readTimelineFile, summarizeTimeline } = require('./lib/timeline');
 const { estimateRun } = require('./lib/estimate');
-const { collapseSuffixedModels, normalizeModelEffort, resolveModelForCli } = require('./lib/models');
+const {
+  collapseSuffixedModels,
+  formatOpenCodeModelLabel,
+  parseOpenCodeModelsOutput,
+  normalizeOpenCodeModels,
+  normalizeModelEffort,
+  resolveModelForCli,
+  resolveModelLabel,
+} = require('./lib/models');
 const { openDb, integrityCheck } = require('./lib/db');
 const { createStore, FOLDER_ID, FOLDER_NAME_MAX, FOLDERS_MAX, validId, itemIdOk } = require('./lib/store');
 const { migrateLegacyDir } = require('./lib/migrate-legacy');
@@ -189,9 +197,12 @@ function createServer(options = {}) {
   const dynamicModels = {};
   const dynamicEfforts = {};
   const providerStats = {};
-  function cleanChildEnv() {
+  function cleanChildEnv(provider = '') {
     const env = { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' };
-    for (const k of Object.keys(env)) if (k.startsWith('ANTIGRAVITY_')) delete env[k];
+    for (const k of Object.keys(env)) {
+      if (k.startsWith('ANTIGRAVITY_')) delete env[k];
+      if (provider === 'opencode' && (k === 'OPENCODE_SERVER_PASSWORD' || k === 'OPENCODE_SERVER_USERNAME')) delete env[k];
+    }
     return env;
   }
   const loadProviders = () => {
@@ -219,8 +230,21 @@ function createServer(options = {}) {
         ...(dynamicEfforts.codex?.length ? { efforts: dynamicEfforts.codex } : {}),
       };
     }
-    if (ps.opencode && !ps.opencode.models?.length && dynamicModels.opencode?.length) {
-      ps.opencode = { ...ps.opencode, models: dynamicModels.opencode };
+    if (ps.opencode) {
+      if (!ps.opencode.models?.length && dynamicModels.opencode?.length) {
+        ps.opencode = {
+          ...ps.opencode,
+          models: dynamicModels.opencode,
+          ...(dynamicEfforts.opencode?.length ? { efforts: dynamicEfforts.opencode } : {}),
+        };
+      } else if (ps.opencode.models?.length) {
+        const norm = normalizeOpenCodeModels(ps.opencode.models);
+        ps.opencode = {
+          ...ps.opencode,
+          models: norm.models,
+          ...(norm.efforts.length ? { efforts: norm.efforts } : {}),
+        };
+      }
     }
     return ps;
   };
@@ -291,25 +315,27 @@ function createServer(options = {}) {
   }
 
   function refreshOpenCodeCache() {
-    exec('opencode stats --days 7 --json', { timeout: 5000, windowsHide: true }, (err, stdout) => {
+    const ocEnv = cleanChildEnv('opencode');
+    exec('opencode stats --days 7 --json', { timeout: 5000, windowsHide: true, env: ocEnv }, (err, stdout) => {
       if (err || !stdout) return;
       try { providerStats.opencode = JSON.parse(stdout); } catch {}
     });
-    exec('opencode models', { timeout: 8000, windowsHide: true }, (err, stdout) => {
-      if (err || !stdout) return;
-      const seen = new Set();
-      const list = [];
-      for (const raw of stdout.split(/\r?\n/)) {
-        const id = raw.trim();
-        if (!/^[a-z0-9._-]+\/[a-z0-9._:@#-]+$/i.test(id) || seen.has(id)) continue;
-        seen.add(id);
-        list.push({ id, label: id });
-        if (list.length >= 60) break;
-      }
-      if (list.length) {
-        dynamicModels.opencode = list;
-        broadcast({ type: 'models', provider: 'opencode', models: list });
-      }
+    const applyModels = (stdout) => {
+      const parsed = parseOpenCodeModelsOutput(stdout).slice(0, 250);
+      if (!parsed.length) return false;
+      const { models: list, efforts } = normalizeOpenCodeModels(parsed);
+      if (!list.length) return false;
+      dynamicModels.opencode = list;
+      if (efforts.length) dynamicEfforts.opencode = efforts;
+      broadcast({ type: 'models', provider: 'opencode', models: list, ...(efforts.length ? { efforts } : {}) });
+      return true;
+    };
+    exec('opencode models --verbose', { timeout: 10000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, env: ocEnv }, (err, stdout) => {
+      if (!err && stdout && applyModels(stdout)) return;
+      exec('opencode models', { timeout: 8000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, env: ocEnv }, (err2, stdout2) => {
+        if (err2 || !stdout2) return;
+        applyModels(stdout2);
+      });
     });
   }
 
@@ -340,8 +366,10 @@ function createServer(options = {}) {
 
   function buildArgs(p, inst, prompt, permissions, { turn = 0, sessionId = '', promptFile = '', runDir = '', instDir: wsDir = '' } = {}) {
     const cont = turn > 0 ? p.continue || {} : null;
+    const modelEntry = (p.models || []).find((m) => m.id === (inst.model || ''));
+    const useEffortInModel = modelEntry ? modelEntry.effortInModel === true : !!p.effortInModel;
     const cliModel = resolveModelForCli(p, inst.model || '', inst.effort || '');
-    const cliEffort = p.effortInModel ? '' : (inst.effort || '');
+    const cliEffort = useEffortInModel ? '' : (inst.effort || '');
     let cliPrompt = prompt;
     const opts = inst.options || {};
     const extra = [];
@@ -398,12 +426,18 @@ function createServer(options = {}) {
     const out = [];
     let placedExtra = false;
     const hasExplicitPlugins = inst.provider === 'claude' && Array.isArray(inst.plugins) && inst.plugins.length > 0;
+    const ocVerMatch = inst.provider === 'opencode'
+      ? String(inst.cliVersion || installedVersions.opencode || '').match(/(?:^|\s|v)(\d+)\.\d+/i)
+      : null;
+    const isOpenCodeV2 = !!(ocVerMatch && Number(ocVerMatch[1]) >= 2);
     for (const a of template) {
       if (a === '{modelArgs}') { if (cliModel) out.push(...(p.modelArgs || []).map(fill)); }
       else if (a === '{effortArgs}') { if (cliEffort) out.push(...(p.effortArgs || []).map(fill)); }
       else if (a === '{permissionArgs}') out.push(...permArgs.map(fill));
       else if (a === '{modeArgs}') {
-        const mArgs = (p.modeArgs?.[inst.mode] || []).filter((x) => !(hasExplicitPlugins && inst.mode === 'pure' && x === '--disable-slash-commands'));
+        const mArgs = (p.modeArgs?.[inst.mode] || []).filter((x) =>
+          !(hasExplicitPlugins && inst.mode === 'pure' && x === '--disable-slash-commands')
+          && !(isOpenCodeV2 && x === '--pure'));
         out.push(...mArgs.map(fill));
       }
       else if (a === '{continueArgs}') { if (cont) out.push(...(cont.extra || []).map(fill)); }
@@ -605,6 +639,10 @@ function createServer(options = {}) {
       if (inst.provider === 'claude' && inst.loadedContext && inst.isolationVerified) {
         inst.leaks = computeClaudeLeaks(inst, inst.loadedContext);
         inst.isolation = inst.mode === 'full' ? 'none' : inst.leaks.length ? 'partial' : 'strict';
+      }
+      if (inst.provider === 'opencode' && inst.model && (!inst.modelLabel || inst.modelLabel === inst.model || /^[a-z0-9._-]+\/[a-z0-9._:@#/-]+$/i.test(inst.modelLabel))) {
+        const known = dynamicModels.opencode?.find((m) => m.id === inst.model)?.label;
+        inst.modelLabel = known || formatOpenCodeModelLabel(inst.model) || inst.model;
       }
     }
     return r;
@@ -997,7 +1035,7 @@ function createServer(options = {}) {
       if (!groupById.has(i.gi)) { let g = base; for (let n = 2; usedGroups.has(g); n++) g = `${base}-${n}`; usedGroups.add(g); groupById.set(i.gi, g); }
       const group = groupById.get(i.gi);
       iid = s.repeats > 1 ? `${group}-r${i.rep}` : group;
-      const modelLabel = p.models?.find((m) => m.id === instModel)?.label || instModel || 'default';
+      const modelLabel = resolveModelLabel(p, i.provider, instModel);
       const baseIso = mode === 'full' ? (mcpConfig ? (p.isolation?.pure || 'partial') : 'none') : (p.isolation?.[mode] || 'partial');
       const isolation = (mcpConfig?.mode === 'custom' && i.provider !== 'claude') ? 'partial' : baseIso;
       return {
@@ -1124,8 +1162,11 @@ function createServer(options = {}) {
     for (let n = 2; run.instances.some((i) => i.id === id); n++) id = `${group}-r${rep}-${n}`;
     const blindOrder = Math.max(...run.instances.map((i) => i.blindOrder ?? 0)) + 1;
     const baseIso = src.mode === 'full' ? (src.mcpConfig ? (p.isolation?.pure || 'partial') : 'none') : (p.isolation?.[src.mode] || 'partial');
+    const repLabel = src.provider === 'opencode'
+      ? resolveModelLabel(p, src.provider, src.model)
+      : (src.modelLabel || resolveModelLabel(p, src.provider, src.model));
     const inst = {
-      id, group, slot: src.slot, rep, repTotal: same.length + 1, provider: src.provider, providerLabel: p.label, model: src.model, modelLabel: src.modelLabel,
+      id, group, slot: src.slot, rep, repTotal: same.length + 1, provider: src.provider, providerLabel: p.label, model: src.model, modelLabel: repLabel,
       effort: src.effort, mode: src.mode, skills: [...(src.skills || [])],
       ...(src.options ? { options: { ...src.options } } : {}),
       ...(Array.isArray(src.plugins) ? { plugins: [...src.plugins] } : {}),
@@ -1419,7 +1460,7 @@ function createServer(options = {}) {
       let child;
       try {
         const spawnArgs = p.shell ? args.map((a) => (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a)) : args;
-        const childEnv = inst.provider === 'antigravity' ? cleanChildEnv() : { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' };
+        const childEnv = (inst.provider === 'antigravity' || inst.provider === 'opencode') ? cleanChildEnv(inst.provider) : { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' };
         child = spawn(p.command, spawnArgs, { cwd: dir, shell: !!p.shell, windowsHide: true, detached: !IS_WIN, env: childEnv });
       } catch (e) {
         writeLog(`Falha ao iniciar: ${e.message}`);

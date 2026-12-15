@@ -141,8 +141,8 @@
     "label": "OpenCode",
     "command": "opencode",
     "shell": true,
-    "promptVia": "file-or-arg",
-    "args": ["run", "{continueArgs}", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{modeArgs}", "{extraArgs}", "--format", "json", "{prompt}"],
+    "promptVia": "stdin",
+    "args": ["run", "{continueArgs}", "{modelArgs}", "{effortArgs}", "{permissionArgs}", "{modeArgs}", "{extraArgs}", "--format", "json"],
     "modelArgs": ["--model", "{model}"],
     "effortArgs": ["--variant", "{effort}"],
     "continue": { "extra": ["--session", "{sessionId}"], "needsSession": true, "verified": false },
@@ -161,7 +161,7 @@
       { "path": "~/.config/opencode", "kind": "config / skills globais", "blockedIn": [] }
     ],
     "parser": "opencode-json",
-    "note": "No OpenCode, use provider/modelo (ex.: anthropic/claude-sonnet-4-5). No modo 'Só o modelo' usa --pure (sem plugins externos), mas ~/.config/opencode segue acessível: isolamento parcial.",
+    "note": "No OpenCode, use provider/modelo (ex.: anthropic/claude-sonnet-5-5). Envia o prompt via stdin (como Claude/Codex). No modo 'Só o modelo' usa --pure na v1 (sem plugins externos), mas ~/.config/opencode segue acessível: isolamento parcial.",
     "models": [],
     "efforts": []
   },
