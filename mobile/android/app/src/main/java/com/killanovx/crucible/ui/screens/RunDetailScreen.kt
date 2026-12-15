@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -70,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,6 +97,7 @@ import com.killanovx.crucible.ui.components.DnaTextField
 import com.killanovx.crucible.ui.components.DockAction
 import com.killanovx.crucible.ui.components.FloatingActionDock
 import com.killanovx.crucible.ui.components.MetallicPillButton
+import com.killanovx.crucible.ui.components.PreviewWebViewHelper
 import com.killanovx.crucible.ui.components.ProviderIcon
 import com.killanovx.crucible.ui.components.RunningPixelGrid
 import com.killanovx.crucible.ui.theme.CrucibleDimens
@@ -107,11 +110,9 @@ import com.killanovx.crucible.util.ReportCardOptions
 import com.killanovx.crucible.util.ReportCardRenderer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.io.ByteArrayInputStream
 import java.time.Instant
 import kotlin.math.roundToInt
 
@@ -1643,68 +1644,59 @@ private fun InlinePreviewThumbnail(
     entryPath: String,
     modifier: Modifier = Modifier,
 ) {
-    val cleanEntry = entryPath.trimStart('/')
-    val startUrl = "https://preview.crucible.local/runs/$runId/$instId/$cleanEntry"
+    val c = LocalCrucibleColors.current
+    val connState by repo.connectionState.collectAsState()
+    val isConnected = connState.isConnected
+    val startUrl = PreviewWebViewHelper.buildPreviewUrl(runId, instId, entryPath)
+    val bgArgb = c.bg.toArgb()
+    var hadError by remember(runId, instId, entryPath) { mutableStateOf(false) }
+
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
             WebView(ctx).apply {
-                isClickable = false
-                isFocusable = false
-                isVerticalScrollBarEnabled = false
-                isHorizontalScrollBarEnabled = false
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.useWideViewPort = true
-                settings.loadWithOverviewMode = true
-                settings.builtInZoomControls = false
-                settings.displayZoomControls = false
-
+                setBackgroundColor(bgArgb)
+                PreviewWebViewHelper.configureSettings(this, interactive = false, overviewScale = true)
+                webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                        val uri = request?.url ?: return super.shouldInterceptRequest(view, request)
-                        if (uri.host != "preview.crucible.local") return super.shouldInterceptRequest(view, request)
-                        val path = uri.path ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-                        val prefix = "/runs/$runId/$instId/"
-                        val rel = if (path.startsWith(prefix)) path.removePrefix(prefix) else path.trimStart('/')
-                        return try {
-                            val resp = runBlocking { repo.fetchPreviewAsset(runId, instId, rel) }
-                            val rawCt = resp.contentType()
-                            val mime = rawCt.substringBefore(';').trim().ifBlank { guessThumbMime(rel) }
-                            val charset = rawCt.substringAfter("charset=", "").trim().ifBlank { "utf-8" }
-                            WebResourceResponse(
-                                mime,
-                                charset,
-                                resp.status,
-                                if (resp.status in 200..299) "OK" else "Error",
-                                mapOf("Cache-Control" to "no-store"),
-                                ByteArrayInputStream(resp.body),
-                            )
-                        } catch (_: Exception) {
-                            WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-                        }
+                        return PreviewWebViewHelper.interceptRequest(
+                            repo = repo,
+                            runId = runId,
+                            instId = instId,
+                            request = request,
+                            forcedViewportContent = "width=1280",
+                            onLoadError = { hadError = true },
+                        ) ?: super.shouldInterceptRequest(view, request)
                     }
                 }
+                tag = "$startUrl|$isConnected"
+                onResume()
                 loadUrl(startUrl)
             }
         },
+        update = { webView ->
+            webView.setBackgroundColor(bgArgb)
+            val desiredTag = "$startUrl|$isConnected"
+            val prevTag = webView.tag?.toString()
+            if (prevTag != desiredTag) {
+                val prevUrl = prevTag?.substringBefore('|')
+                val shouldReload = prevUrl != startUrl || (isConnected && hadError)
+                webView.tag = desiredTag
+                if (shouldReload) {
+                    hadError = false
+                    webView.onResume()
+                    webView.loadUrl(startUrl)
+                }
+            }
+        },
+        onRelease = { webView ->
+            webView.stopLoading()
+            webView.onPause()
+            webView.loadUrl("about:blank")
+            webView.destroy()
+        },
     )
-}
-
-private fun guessThumbMime(path: String): String = when (path.substringAfterLast('.', "").lowercase()) {
-    "html", "htm" -> "text/html"
-    "js", "mjs" -> "text/javascript"
-    "css" -> "text/css"
-    "json" -> "application/json"
-    "svg" -> "image/svg+xml"
-    "png" -> "image/png"
-    "jpg", "jpeg" -> "image/jpeg"
-    "webp" -> "image/webp"
-    "gif" -> "image/gif"
-    else -> "text/plain"
 }
 
 @Composable

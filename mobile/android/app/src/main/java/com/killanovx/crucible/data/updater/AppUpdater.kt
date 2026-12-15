@@ -90,6 +90,7 @@ class AppUpdater(context: Context) {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
@@ -255,7 +256,7 @@ class AppUpdater(context: Context) {
 
     companion object {
         const val REPO_SLUG = "KillanovX/crucible"
-        const val RELEASES_API_URL = "https://api.github.com/repos/$REPO_SLUG/releases?per_page=25"
+        const val RELEASES_API_URL = "https://api.github.com/repos/$REPO_SLUG/releases?per_page=100"
         const val ANDROID_TAG_PREFIX = "android-v"
 
         /**

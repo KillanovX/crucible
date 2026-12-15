@@ -2,6 +2,7 @@ package com.killanovx.crucible.ui.screens
 
 import android.annotation.SuppressLint
 import android.content.res.Configuration
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -58,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -79,14 +81,13 @@ import com.killanovx.crucible.ui.components.DnaStatusText
 import com.killanovx.crucible.ui.components.DnaSwitchRow
 import com.killanovx.crucible.ui.components.DnaTextButton
 import com.killanovx.crucible.ui.components.DnaTextField
+import com.killanovx.crucible.ui.components.PreviewWebViewHelper
 import com.killanovx.crucible.ui.components.ProviderIcon
 import com.killanovx.crucible.ui.theme.CrucibleDimens
 import com.killanovx.crucible.ui.theme.CrucibleType
 import com.killanovx.crucible.ui.theme.LocalCrucibleColors
 import com.killanovx.crucible.util.Formatters
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import java.io.ByteArrayInputStream
 import kotlin.math.roundToInt
 
 @Composable
@@ -804,76 +805,60 @@ private fun EmbeddedInstancePreview(
         return
     }
 
-    val startUrl = "https://preview.crucible.local/runs/$runId/${inst.id}/$entryPath"
+    val startUrl = PreviewWebViewHelper.buildPreviewUrl(runId, inst.id, entryPath)
+    val bgArgb = c.surface.toArgb()
+    val connState by repo.connectionState.collectAsState()
+    val isConnected = connState.isConnected
+    var hadError by remember(runId, inst.id, entryPath) { mutableStateOf(false) }
+
     AndroidView(
         modifier = modifier.background(c.surface),
         factory = { ctx ->
             WebView(ctx).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.useWideViewPort = true
-                settings.loadWithOverviewMode = true
-                settings.builtInZoomControls = true
-                settings.displayZoomControls = false
-
+                setBackgroundColor(bgArgb)
+                PreviewWebViewHelper.configureSettings(this, interactive = true, overviewScale = desktopViewport)
+                webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                        val uri = request?.url ?: return super.shouldInterceptRequest(view, request)
-                        if (uri.host != "preview.crucible.local") return super.shouldInterceptRequest(view, request)
-                        val p = uri.path ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-                        val prefix = "/runs/$runId/${inst.id}/"
-                        val rel = if (p.startsWith(prefix)) p.removePrefix(prefix) else p.trimStart('/')
-                        return try {
-                            val resp = runBlocking { repo.fetchPreviewAsset(runId, inst.id, rel) }
-                            val rawCt = resp.contentType()
-                            val mime = rawCt.substringBefore(';').trim().ifBlank { "text/html" }
-                            val charset = rawCt.substringAfter("charset=", "").trim().ifBlank { "utf-8" }
-                            WebResourceResponse(
-                                mime,
-                                charset,
-                                resp.status,
-                                if (resp.status in 200..299) "OK" else "Error",
-                                mapOf("Cache-Control" to "no-store"),
-                                ByteArrayInputStream(resp.body),
-                            )
-                        } catch (_: Exception) {
-                            WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-                        }
-                    }
-
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        super.onPageFinished(view, url)
-                        val widthSpec = if (view?.tag?.toString()?.endsWith("|true") == true) "width=1280" else "width=390"
-                        view?.evaluateJavascript(
-                            "(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.content='$widthSpec';})();",
-                            null,
-                        )
+                        val isDesktop = view?.tag?.toString()?.split('|')?.getOrNull(1) == "true"
+                        val currentInstId = view?.tag?.toString()?.split('|')?.getOrNull(0) ?: inst.id
+                        return PreviewWebViewHelper.interceptRequest(
+                            repo = repo,
+                            runId = runId,
+                            instId = currentInstId,
+                            request = request,
+                            forcedViewportContent = if (isDesktop) "width=1280" else null,
+                            onLoadError = { hadError = true },
+                        ) ?: super.shouldInterceptRequest(view, request)
                     }
                 }
-                tag = "${inst.id}|$desktopViewport"
+                tag = "${inst.id}|$desktopViewport|$isConnected"
+                onResume()
                 loadUrl(startUrl)
             }
         },
         update = { webView ->
-            val desiredTag = "${inst.id}|$desktopViewport"
+            webView.setBackgroundColor(bgArgb)
+            val desiredTag = "${inst.id}|$desktopViewport|$isConnected"
             val prevTag = webView.tag?.toString()
             if (prevTag != desiredTag) {
-                val prevInst = prevTag?.substringBefore('|')
+                val prevParts = prevTag?.split('|').orEmpty()
+                val prevInst = prevParts.getOrNull(0)
+                val prevDesktop = prevParts.getOrNull(1) == "true"
                 webView.tag = desiredTag
-                webView.settings.useWideViewPort = true
                 webView.settings.loadWithOverviewMode = desktopViewport
-                if (prevInst != inst.id) {
+                if (prevInst != inst.id || prevDesktop != desktopViewport || (isConnected && hadError)) {
+                    hadError = false
+                    webView.onResume()
                     webView.loadUrl(startUrl)
-                } else {
-                    val widthSpec = if (desktopViewport) "width=1280" else "width=390"
-                    webView.evaluateJavascript(
-                        "(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}m.content='$widthSpec';})();",
-                        null,
-                    )
                 }
             }
+        },
+        onRelease = { webView ->
+            webView.stopLoading()
+            webView.onPause()
+            webView.loadUrl("about:blank")
+            webView.destroy()
         },
     )
 }

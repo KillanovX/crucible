@@ -279,6 +279,7 @@ fun LiquidMetalShell(
                 },
             ),
         contentAlignment = Alignment.Center,
+        propagateMinConstraints = true,
     ) {
         // Camada 1: Aro Liquid Metal animado
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -288,9 +289,9 @@ fun LiquidMetalShell(
         }
 
         // Camada 2: Face escura recuada (revela o aro cromado de 2.5dp)
+        // Sem matchParentSize(): participa da medição intrínseca para botões wrap-content (ex.: FlowRow)
         Box(
             modifier = Modifier
-                .matchParentSize()
                 .padding(rimWidth)
                 .clip(shape)
                 .background(darkFace)

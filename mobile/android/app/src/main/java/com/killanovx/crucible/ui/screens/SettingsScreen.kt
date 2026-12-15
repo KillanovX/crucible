@@ -86,8 +86,40 @@ fun SettingsScreen(
     var notesDialogRelease by remember { mutableStateOf<AndroidReleaseInfo?>(null) }
     var showReleaseHistoryDialog by remember { mutableStateOf(false) }
 
+    fun triggerInstall(apkPath: String) {
+        installNotice = null
+        when (val res = repo.installAppUpdate(apkPath)) {
+            is InstallLaunchResult.Launched -> {
+                installNotice = "Instalador do Android aberto."
+            }
+            is InstallLaunchResult.NeedsUnknownSourcesPermission -> {
+                installNotice = "Permita a instalação de apps desconhecidos para o Crucible e toque em Instalar atualização novamente."
+                runCatching { ctx.startActivity(res.settingsIntent) }
+            }
+            is InstallLaunchResult.Failed -> {
+                installNotice = res.message
+            }
+        }
+    }
+
+    fun startDownloadAndInstall(release: AndroidReleaseInfo) {
+        installNotice = null
+        scope.launch {
+            val result = repo.downloadAppUpdate(release)
+            if (result is UpdateState.ReadyToInstall) {
+                triggerInstall(result.apkPath)
+            }
+        }
+    }
+
     LaunchedEffect(connState.isConnected) {
         if (connState.isConnected) repo.refreshSettingsData()
+    }
+
+    LaunchedEffect(Unit) {
+        if (updateState is UpdateState.Idle) {
+            repo.checkAppUpdates()
+        }
     }
 
     LazyColumn(
@@ -261,31 +293,14 @@ fun SettingsScreen(
                         when (val st = updateState) {
                             is UpdateState.Available -> {
                                 MetallicPillButton(
-                                    text = "Baixar v${st.release.version}",
-                                    onClick = {
-                                        installNotice = null
-                                        scope.launch { repo.downloadAppUpdate(st.release) }
-                                    },
+                                    text = "Baixar e instalar v${st.release.version}",
+                                    onClick = { startDownloadAndInstall(st.release) },
                                 )
                             }
                             is UpdateState.ReadyToInstall -> {
                                 MetallicPillButton(
                                     text = "Instalar atualização",
-                                    onClick = {
-                                        installNotice = null
-                                        when (val res = repo.installAppUpdate(st.apkPath)) {
-                                            is InstallLaunchResult.Launched -> {
-                                                installNotice = "Instalador do Android aberto."
-                                            }
-                                            is InstallLaunchResult.NeedsUnknownSourcesPermission -> {
-                                                installNotice = "Permita a instalação de apps desconhecidos para o Crucible e toque em Instalar atualização novamente."
-                                                runCatching { ctx.startActivity(res.settingsIntent) }
-                                            }
-                                            is InstallLaunchResult.Failed -> {
-                                                installNotice = res.message
-                                            }
-                                        }
-                                    },
+                                    onClick = { triggerInstall(st.apkPath) },
                                 )
                             }
                             else -> Unit
@@ -552,7 +567,21 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                DnaTextButton("Fechar", onClick = { notesDialogRelease = null })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val isNewer = AppUpdater.compareSemver(rel.version, BuildConfig.VERSION_NAME) > 0
+                    if (isNewer && rel.apkUrl.isNotBlank()) {
+                        DnaPrimaryButton("Instalar v${rel.version}", onClick = {
+                            notesDialogRelease = null
+                            val cur = updateState
+                            if (cur is UpdateState.ReadyToInstall && cur.release.tagName == rel.tagName) {
+                                triggerInstall(cur.apkPath)
+                            } else {
+                                startDownloadAndInstall(rel)
+                            }
+                        })
+                    }
+                    DnaTextButton("Fechar", onClick = { notesDialogRelease = null })
+                }
             },
         )
     }
@@ -597,8 +626,15 @@ fun SettingsScreen(
                                         color = c.text,
                                         modifier = Modifier.weight(1f),
                                     )
+                                    val isNewer = AppUpdater.compareSemver(rel.version, BuildConfig.VERSION_NAME) > 0
+                                    if (isNewer && rel.apkUrl.isNotBlank()) {
+                                        DnaTextButton("Instalar", onClick = {
+                                            showReleaseHistoryDialog = false
+                                            startDownloadAndInstall(rel)
+                                        })
+                                    }
                                     if (rel.htmlUrl.isNotBlank()) {
-                                        DnaTextButton("Ver no GitHub", onClick = {
+                                        DnaTextButton("GitHub", onClick = {
                                             runCatching {
                                                 ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rel.htmlUrl)))
                                             }
