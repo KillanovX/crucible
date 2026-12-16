@@ -153,4 +153,32 @@ object NotificationHelper {
         } catch (_: SecurityException) {
         }
     }
+
+    fun notifyUpdateInstalled(context: Context, versionName: String) {
+        if (!canPostNotifications(context)) return
+        ensureChannels(context)
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            UPDATE_INSTALLED_NOTIFICATION_ID,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(context, CHANNEL_EVENTS)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("Crucible atualizado")
+            .setContentText("Versão v$versionName instalada com sucesso. Toque para abrir.")
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(pi)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(UPDATE_INSTALLED_NOTIFICATION_ID, n)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    private const val UPDATE_INSTALLED_NOTIFICATION_ID = 1002
 }

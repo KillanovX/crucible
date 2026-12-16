@@ -8,6 +8,7 @@ class MockAutoUpdater extends EventEmitter {
     super();
     this.checkCalls = 0;
     this.installCalls = 0;
+    this.lastInstallArgs = null;
     this.autoDownload = false;
     this.autoInstallOnAppQuit = false;
   }
@@ -16,8 +17,9 @@ class MockAutoUpdater extends EventEmitter {
     this.emit('checking-for-update');
   }
   async downloadUpdate() {}
-  quitAndInstall() {
+  quitAndInstall(isSilent, isForceRunAfter) {
     this.installCalls++;
+    this.lastInstallArgs = { isSilent, isForceRunAfter };
   }
 }
 
@@ -47,6 +49,7 @@ class MockAutoUpdater extends EventEmitter {
 
   await up.checkNow();
   t.ok('checkNow dispara checking-for-update no mock', mock.checkCalls === 1 && up.getState().status === 'checking');
+  t.ok('bindEvents ativa autoDownload e autoInstallOnAppQuit', mock.autoDownload === true && mock.autoInstallOnAppQuit === true);
 
   mock.emit('update-available', { version: '0.2.42', releaseDate: '2026-11-29T00:00:00.000Z' });
   t.ok('update-available muda status para available com versão', up.getState().status === 'available' && up.getState().version === '0.2.42');
@@ -68,6 +71,11 @@ class MockAutoUpdater extends EventEmitter {
   up.notifyRunsIdle();
   await sleep(80);
   t.ok('notifyRunsIdle dispara onBeforeInstall e quitAndInstall quando fica ocioso', beforeInstallCalled === 1 && mock.installCalls === 1, `before=${beforeInstallCalled} install=${mock.installCalls}`);
+  t.ok(
+    'quitAndInstall é chamado em modo silencioso com reabertura automática (true, true)',
+    mock.lastInstallArgs?.isSilent === true && mock.lastInstallArgs?.isForceRunAfter === true,
+    mock.lastInstallArgs,
+  );
 
   // 5. Tratamento de erro não quebra estado e sanitiza dump 404/headers
   mock.emit('error', new Error('sem rede'));

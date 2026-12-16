@@ -109,18 +109,20 @@ fun SettingsScreen(
         activeSection = null
     }
 
-    fun triggerInstall(apkPath: String) {
+    fun triggerInstall(apkPath: String, release: AndroidReleaseInfo? = null) {
         installNotice = null
-        when (val res = repo.installAppUpdate(apkPath)) {
-            is InstallLaunchResult.Launched -> {
-                installNotice = "Instalador do Android aberto."
-            }
-            is InstallLaunchResult.NeedsUnknownSourcesPermission -> {
-                installNotice = "Permita a instalação de apps desconhecidos para o Crucible e toque em Instalar atualização novamente."
-                runCatching { ctx.startActivity(res.settingsIntent) }
-            }
-            is InstallLaunchResult.Failed -> {
-                installNotice = res.message
+        scope.launch {
+            when (val res = repo.installAppUpdate(apkPath, release)) {
+                is InstallLaunchResult.Launched -> {
+                    // Estado UpdateState.Installing e UpdateInstallReceiver conduzem o feedback
+                }
+                is InstallLaunchResult.NeedsUnknownSourcesPermission -> {
+                    installNotice = "Permita a instalação de apps desconhecidos para o Crucible e toque em Instalar atualização novamente."
+                    runCatching { ctx.startActivity(res.settingsIntent) }
+                }
+                is InstallLaunchResult.Failed -> {
+                    installNotice = res.message
+                }
             }
         }
     }
@@ -130,7 +132,7 @@ fun SettingsScreen(
         scope.launch {
             val result = repo.downloadAppUpdate(release)
             if (result is UpdateState.ReadyToInstall) {
-                triggerInstall(result.apkPath)
+                triggerInstall(result.apkPath, result.release)
             }
         }
     }
@@ -186,6 +188,10 @@ fun SettingsScreen(
                                 is UpdateState.Available -> "Nova versão v${st.release.version} disponível" to true
                                 is UpdateState.ReadyToInstall -> "Versão v${st.release.version} pronta para instalar" to true
                                 is UpdateState.Downloading -> "Baixando atualização (${st.progressPercent}%)" to true
+                                is UpdateState.Installing -> (
+                                    if (st.awaitingUserConfirmation) "Aguardando confirmação para instalar v${st.release.version}"
+                                    else "Instalando atualização v${st.release.version}…"
+                                ) to true
                                 else -> section.defaultSubtitle to false
                             }
                             else -> section.defaultSubtitle to false
@@ -570,11 +576,16 @@ fun SettingsScreen(
                                             "Baixando Crucible Mobile v${st.release.version} ($progressTxt)…"
                                         }
                                         is UpdateState.ReadyToInstall -> "Atualização v${st.release.version} baixada e pronta para instalar."
+                                        is UpdateState.Installing -> if (st.awaitingUserConfirmation) {
+                                            "Aguardando confirmação do sistema para instalar v${st.release.version}…"
+                                        } else {
+                                            "Preparando instalação da v${st.release.version}…"
+                                        }
                                         is UpdateState.Error -> st.message
                                     }
                                     val statusColor = when (updateState) {
                                         is UpdateState.Error -> c.danger
-                                        is UpdateState.Available, is UpdateState.ReadyToInstall -> c.text
+                                        is UpdateState.Available, is UpdateState.ReadyToInstall, is UpdateState.Installing -> c.text
                                         else -> c.textSecondary
                                     }
                                     Text(statusLine, style = CrucibleType.small, color = statusColor)
@@ -588,6 +599,7 @@ fun SettingsScreen(
                                         is UpdateState.Available -> st.release
                                         is UpdateState.Downloading -> st.release
                                         is UpdateState.ReadyToInstall -> st.release
+                                        is UpdateState.Installing -> st.release
                                         is UpdateState.UpToDate -> st.currentRelease
                                         else -> null
                                     }
@@ -623,15 +635,18 @@ fun SettingsScreen(
                                         }
                                     }
 
-                                    if (!installNotice.isNullOrBlank()) {
-                                        Text(installNotice!!, style = CrucibleType.small, color = c.warning)
+                                    val effectiveNotice = installNotice ?: (updateState as? UpdateState.ReadyToInstall)?.notice
+                                    if (!effectiveNotice.isNullOrBlank()) {
+                                        Text(effectiveNotice, style = CrucibleType.small, color = c.warning)
                                     }
 
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(CrucibleDimens.s2),
                                         verticalArrangement = Arrangement.spacedBy(CrucibleDimens.s2),
                                     ) {
-                                        val busy = updateState is UpdateState.Checking || updateState is UpdateState.Downloading
+                                        val busy = updateState is UpdateState.Checking ||
+                                            updateState is UpdateState.Downloading ||
+                                            updateState is UpdateState.Installing
                                         DnaSecondaryButton(
                                             text = if (updateState is UpdateState.Checking) "Verificando…" else "Verificar agora",
                                             enabled = !busy,
@@ -651,7 +666,14 @@ fun SettingsScreen(
                                             is UpdateState.ReadyToInstall -> {
                                                 MetallicPillButton(
                                                     text = "Instalar atualização",
-                                                    onClick = { triggerInstall(st.apkPath) },
+                                                    onClick = { triggerInstall(st.apkPath, st.release) },
+                                                )
+                                            }
+                                            is UpdateState.Installing -> {
+                                                DnaSecondaryButton(
+                                                    text = if (st.awaitingUserConfirmation) "Aguardando confirmação…" else "Preparando instalação…",
+                                                    enabled = false,
+                                                    onClick = {},
                                                 )
                                             }
                                             else -> Unit
@@ -722,7 +744,7 @@ fun SettingsScreen(
                             notesDialogRelease = null
                             val cur = updateState
                             if (cur is UpdateState.ReadyToInstall && cur.release.tagName == rel.tagName) {
-                                triggerInstall(cur.apkPath)
+                                triggerInstall(cur.apkPath, cur.release)
                             } else {
                                 startDownloadAndInstall(rel)
                             }
