@@ -102,6 +102,7 @@ import com.killanovx.crucible.ui.components.FloatingActionDock
 import com.killanovx.crucible.ui.components.MetallicPillButton
 import com.killanovx.crucible.ui.components.PreviewWebViewHelper
 import com.killanovx.crucible.ui.components.PreviewWebViewState
+import com.killanovx.crucible.ui.components.GlyphCloudBackground
 import com.killanovx.crucible.ui.components.ProviderIcon
 import com.killanovx.crucible.ui.components.RunningPixelGrid
 import com.killanovx.crucible.ui.theme.CrucibleDimens
@@ -1392,7 +1393,11 @@ private fun DesktopInstanceCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (inst.status == "running") {
-                        RunningPixelGrid(cellSize = 3.5.dp, gap = 1.5.dp)
+                        RunningPixelGrid(
+                            cellSize = 3.5.dp,
+                            gap = 1.5.dp,
+                            seed = "${run.id}:${inst.id}",
+                        )
                     }
                     DnaStatusText(
                         status = inst.status,
@@ -1422,29 +1427,38 @@ private fun DesktopInstanceCard(
             ) {
                 when {
                     inst.isActive() -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(14.dp),
-                        ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
                             if (uiPrefs.runningGlyphAnim) {
-                                Column(
-                                    modifier = Modifier.align(Alignment.Center),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    RunningPixelGrid(cellSize = 6.dp, gap = 3.dp)
-                                    Text(
-                                        text = if (inst.status == "queued") "Aguardando vaga na fila…" else "Gerando resposta no PC…",
-                                        style = CrucibleType.caption,
-                                        color = c.textMuted,
+                                GlyphCloudBackground(
+                                    seed = "${run.id}:${inst.id}",
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (uiPrefs.runningGlyphAnim) {
+                                    RunningPixelGrid(
+                                        cellSize = 6.dp,
+                                        gap = 3.dp,
+                                        seed = "${run.id}:${inst.id}",
                                     )
                                 }
+                                Text(
+                                    text = if (inst.status == "queued") "Aguardando vaga na fila…" else "Gerando resposta no PC…",
+                                    style = CrucibleType.caption,
+                                    color = c.textMuted,
+                                )
                             }
                             if (!hideInspect && logTail.isNotEmpty()) {
                                 Column(
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
+                                        .padding(10.dp)
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(CrucibleDimens.rSm))
                                         .background(c.surface.copy(alpha = 0.86f))
