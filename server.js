@@ -8,8 +8,8 @@ const { spawn, spawnSync, execFile, exec } = require('child_process');
 const crypto = require('crypto');
 const { expandHome, short, readJson, slug, shuffle } = require('./lib/util');
 const { untestedVersionNote } = require('./lib/versions');
-const { loadPricing, estimateCost, refreshRemotePricing, configurePricing } = require('./lib/pricing');
-const { PARSERS, parseClaudeRateLimit, computeClaudeLeaks: computeClaudeLeaksBase } = require('./lib/parsers');
+const { loadPricing, estimateCost, refreshRemotePricing, configurePricing, setProviderPricing } = require('./lib/pricing');
+const { PARSERS, parseClaudeRateLimit, computeClaudeLeaks: computeClaudeLeaksBase, parseOpenCodeExportUsage } = require('./lib/parsers');
 const { makeTimeline: makeTimelineFile, readTimeline: readTimelineFile, summarizeTimeline } = require('./lib/timeline');
 const { estimateRun } = require('./lib/estimate');
 const {
@@ -315,14 +315,19 @@ function createServer(options = {}) {
   }
 
   function refreshOpenCodeCache() {
+    const oc = loadProviders().opencode;
+    const ocCmd = oc?.command || 'opencode';
+    const ocShell = !!oc?.shell;
     const ocEnv = cleanChildEnv('opencode');
-    exec('opencode stats --days 7 --json', { timeout: 5000, windowsHide: true, env: ocEnv }, (err, stdout) => {
+    execFile(ocCmd, ['stats', '--days', '7', '--json'], { timeout: 5000, windowsHide: true, env: ocEnv, shell: ocShell }, (err, stdout) => {
       if (err || !stdout) return;
       try { providerStats.opencode = JSON.parse(stdout); } catch {}
     });
     const applyModels = (stdout) => {
-      const parsed = parseOpenCodeModelsOutput(stdout).slice(0, 250);
-      if (!parsed.length) return false;
+      const allParsed = parseOpenCodeModelsOutput(stdout);
+      if (!allParsed.length) return false;
+      setProviderPricing('opencode', allParsed);
+      const parsed = allParsed.slice(0, 250);
       const { models: list, efforts } = normalizeOpenCodeModels(parsed);
       if (!list.length) return false;
       dynamicModels.opencode = list;
@@ -330,11 +335,29 @@ function createServer(options = {}) {
       broadcast({ type: 'models', provider: 'opencode', models: list, ...(efforts.length ? { efforts } : {}) });
       return true;
     };
-    exec('opencode models --verbose', { timeout: 10000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, env: ocEnv }, (err, stdout) => {
+    execFile(ocCmd, ['models', '--verbose'], { timeout: 10000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, env: ocEnv, shell: ocShell }, (err, stdout) => {
       if (!err && stdout && applyModels(stdout)) return;
-      exec('opencode models', { timeout: 8000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, env: ocEnv }, (err2, stdout2) => {
+      execFile(ocCmd, ['models'], { timeout: 8000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, env: ocEnv, shell: ocShell }, (err2, stdout2) => {
         if (err2 || !stdout2) return;
         applyModels(stdout2);
+      });
+    });
+  }
+
+  function readOpenCodeExportUsage(p, sessionId, cwd) {
+    return new Promise((resolve) => {
+      if (!p?.command || !sessionId) return resolve(null);
+      const ocEnv = cleanChildEnv('opencode');
+      execFile(p.command, ['export', String(sessionId)], {
+        cwd: cwd && fs.existsSync(cwd) ? cwd : undefined,
+        timeout: 6000,
+        maxBuffer: 16 * 1024 * 1024,
+        windowsHide: true,
+        env: ocEnv,
+        shell: !!p.shell,
+      }, (err, stdout) => {
+        if (err || !stdout) return resolve(null);
+        resolve(parseOpenCodeExportUsage(stdout));
       });
     });
   }
@@ -1418,6 +1441,7 @@ function createServer(options = {}) {
     const parts = [];
     let lastText = '';
     let asked = false;
+    let opencodeMissingStepFinish = false;
     if (!p) {
       writeLog(`Falha ao iniciar: a ferramenta "${inst.provider}" não está mais em providers.json.`);
       return finalize('error', null);
@@ -1513,6 +1537,7 @@ function createServer(options = {}) {
         clearTimeout(timer);
         out.flush(); err.flush();
         if (parse.end) parse.end();
+        if (typeof parse.hasMissingStepFinish === 'function' && parse.hasMissingStepFinish()) opencodeMissingStepFinish = true;
         tracker.flush();
         procs.delete(key);
         if (promptFile) fs.rmSync(promptFile, { force: true });
@@ -1531,6 +1556,31 @@ function createServer(options = {}) {
       if (finalized) return;
       finalized = true;
       procs.delete(key);
+      if (inst.provider === 'opencode' && inst.sessionId && p?.command && (opencodeMissingStepFinish || (inst.costUsd == null && !inst.tokensOut))) {
+        try {
+          const exported = await readOpenCodeExportUsage(p, inst.sessionId, dir);
+          if (exported) {
+            const u = exported.usage;
+            const tokensIn = (u.input || 0) + (u.cacheRead || 0) + (u.cacheWrite5m || 0) + (u.cacheWrite1h || 0);
+            const tokensOut = (u.output || 0) + (u.thinking || 0);
+            const costEst = estimateCost(inst.model, u, inst.startedAt);
+            const isFree = /(?:^|[-/:])free(?:$|:|#)/i.test(String(inst.model || ''));
+            const reportExact = (exported.anyCost && exported.costUsd > 0) || isFree;
+            const patch = {
+              usage: { ...u, calls: exported.calls },
+              tokensIn,
+              tokensOut,
+              ...(costEst != null ? { costEstimate: costEst } : {}),
+              ...(exported.turns > (inst.turns || 0) ? { turns: exported.turns } : {}),
+              ...(reportExact ? { costUsd: exported.costUsd || 0 } : {}),
+            };
+            updateInst(run, inst, patch);
+            enforceGuardrails(run);
+            const costShown = patch.costUsd != null ? `$${patch.costUsd.toFixed(4)}` : costEst != null ? `~$${costEst.toFixed(4)}` : '';
+            writeLog(`uso recuperado via opencode export · ${exported.turns} passos${costShown ? ` · ${costShown}` : ''}`);
+          }
+        } catch {}
+      }
       const endedAt = new Date().toISOString();
       const durationMs = new Date(endedAt) - new Date(inst.startedAt);
       const endsWithQuestion = /\?["'”)\]*_\s]*$/.test(lastText.trim());

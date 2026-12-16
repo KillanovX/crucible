@@ -67,7 +67,8 @@ function fmtCost(i) {
   const c = costOf(i);
   if (!c) return i.tokensOut ? '<span title="Modelo sem preço em pricing.json">sem preço</span>' : '—';
   const models = config?.pricing?.models || {};
-  const entry = models[i.model] ?? models[(i.model || '').replace(/-(minimal|low|medium|high|xhigh|max)$/, '')];
+  const bare = (i.model || '').replace(/^[^/]+\//, '');
+  const entry = models[i.model] ?? models[bare] ?? models[bare.replace(/-(minimal|low|medium|high|xhigh|max)$/, '')];
   const unofficial = !c.exact && /não oficial/.test(entry?._fonte || '');
   const title = (c.exact ? 'Valor informado pelo CLI' : 'Estimativa pela tabela pricing.json') + (unofficial ? ', com preço não oficial' : '') +
     (i.billing === 'subscription' ? '. Assinatura: equivalente em API, não cobrado' : '');

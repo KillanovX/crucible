@@ -11,7 +11,8 @@ const {
   resolveModelForCli,
   resolveModelLabel,
 } = require('../../lib/models');
-const { PARSERS } = require('../../lib/parsers');
+const { PARSERS, parseOpenCodeExportUsage } = require('../../lib/parsers');
+const { loadPricing, priceFor, estimateCost, setProviderPricing } = require('../../lib/pricing');
 
 (async () => {
   const t = checker('FT-33: OpenCode (stdin, normalização de modelos/variantes, env e parser)');
@@ -135,6 +136,66 @@ const { PARSERS } = require('../../lib/parsers');
     && reports.some((r) => r.costUsd === 0),
     JSON.stringify({ logs, reports }));
 
+  // 2b. Testes unitários de custo/pricing do OpenCode (catálogo --verbose, priceFor, parseOpenCodeExportUsage).
+  const verboseWithCost = [
+    'opencode-go/glm-5',
+    JSON.stringify({ id: 'glm-5', name: 'GLM-5', cost: { input: 1.0, output: 3.2, cache: { read: 0.2, write: 1.5 } } }, null, 2),
+    'openai/gpt-5',
+    JSON.stringify({ id: 'gpt-5', name: 'GPT-5', cost: { input: 1.25, output: 10, cache_read: 0.125 } }, null, 2),
+    'github-copilot/claude-sonnet-5-5',
+    JSON.stringify({ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', cost: { input: 0, output: 0 } }, null, 2),
+  ].join('\n');
+  const parsedCost = parseOpenCodeModelsOutput(verboseWithCost);
+  t.ok('parseOpenCodeModelsOutput extrai cost (input, output, cacheRead, cacheWrite) do --verbose',
+    parsedCost[0]?.cost?.input === 1 && parsedCost[0]?.cost?.output === 3.2
+    && parsedCost[0]?.cost?.cacheRead === 0.2 && parsedCost[0]?.cost?.cacheWrite === 1.5
+    && parsedCost[1]?.cost?.cacheRead === 0.125,
+    JSON.stringify(parsedCost));
+
+  setProviderPricing('opencode', parsedCost);
+  const pricingNow = loadPricing();
+  t.ok('priceFor resolve modelo do catálogo OpenCode (opencode-go/glm-5) e não é sobrescrito por null de pricing.json (openai/gpt-5)',
+    priceFor(pricingNow, 'opencode-go/glm-5')?.input === 1
+    && priceFor(pricingNow, 'openai/gpt-5')?.input === 1.25,
+    JSON.stringify([priceFor(pricingNow, 'opencode-go/glm-5'), priceFor(pricingNow, 'openai/gpt-5')]));
+  t.ok('custo 0/0 de provedor OAuth/assinatura não sobrescreve tarifa real do modelo (github-copilot/claude-sonnet-5-5)',
+    priceFor(pricingNow, 'github-copilot/claude-sonnet-5-5')?.input === 2,
+    JSON.stringify(priceFor(pricingNow, 'github-copilot/claude-sonnet-5-5')));
+  t.ok('priceFor resolve prefixos aninhados, #variant, ponto/hífen, data/@versão e modelos :free',
+    priceFor(pricingNow, 'openrouter/anthropic/claude-sonnet-5.5')?.input === 2
+    && priceFor(pricingNow, 'anthropic/claude-sonnet-5-5#high')?.input === 2
+    && priceFor(pricingNow, 'anthropic/claude-sonnet-5-5-20260101')?.input === 2
+    && priceFor(pricingNow, 'google-vertex-anthropic/claude-sonnet-5-5@20260101')?.input === 2
+    && priceFor(pricingNow, 'openrouter/qwen/qwen3:free')?.input === 0,
+    JSON.stringify([
+      priceFor(pricingNow, 'openrouter/anthropic/claude-sonnet-5.5'),
+      priceFor(pricingNow, 'openrouter/qwen/qwen3:free'),
+    ]));
+  const estGlm = estimateCost('opencode-go/glm-5', { input: 1_000_000, cacheRead: 1_000_000, cacheWrite5m: 1_000_000, cacheWrite1h: 0, output: 1_000_000, thinking: 0 });
+  t.ok('estimateCost usa cacheWrite explícito do catálogo OpenCode (1 + 0.2 + 1.5 + 3.2 = 5.9)',
+    Math.abs(estGlm - 5.9) < 1e-9,
+    String(estGlm));
+
+  const expParsed = parseOpenCodeExportUsage(JSON.stringify({
+    info: { id: 'ses_exp_1' },
+    messages: [
+      { info: { role: 'user' }, parts: [{ type: 'text', text: 'oi' }] },
+      {
+        info: { role: 'assistant' },
+        parts: [
+          { type: 'step-finish', cost: 0.015, tokens: { input: 1000, output: 200, reasoning: 50, cache: { read: 500, write: 100 } } },
+          { type: 'step-finish', cost: 0.005, tokens: { input: 400, output: 100, reasoning: 0, cache: { read: 0, write: 0 } } },
+        ],
+      },
+    ],
+  }));
+  t.ok('parseOpenCodeExportUsage soma passos step-finish do opencode export sem contar mensagem user',
+    expParsed?.calls === 2 && expParsed?.usage?.input === 1400 && expParsed?.usage?.output === 300
+    && expParsed?.usage?.thinking === 50 && expParsed?.usage?.cacheRead === 500 && expParsed?.usage?.cacheWrite5m === 100
+    && Math.abs(expParsed.costUsd - 0.02) < 1e-9,
+    JSON.stringify(expParsed));
+  setProviderPricing('opencode', []);
+
   // 3. Teste ponta a ponta (v1.18.17 com --pure e v2.0.1 sem --pure) via POST /api/runs.
   const app = makeCopy();
   let s;
@@ -157,6 +218,24 @@ if (args[0] === 'stats') { process.exit(0); }
 if (args[0] === 'models') {
   console.log('opencode/deepseek-v4.1-flash-free');
   console.log(JSON.stringify({ id: 'deepseek-v4.1-flash-free', name: 'DeepSeek V4.1 Flash Free', variants: { low: {}, high: {} } }, null, 2));
+  console.log('opencode-go/glm-5');
+  console.log(JSON.stringify({ id: 'glm-5', name: 'GLM-5', cost: { input: 2, output: 8, cache: { read: 0.2, write: 2.5 } } }, null, 2));
+  process.exit(0);
+}
+if (args[0] === 'export') {
+  const sid = args[1] || 'ses_oc_v2';
+  console.log(JSON.stringify({
+    info: { id: sid },
+    messages: [
+      { info: { role: 'user' }, parts: [{ type: 'text', text: 'Teste OpenCode v2' }] },
+      {
+        info: { role: 'assistant' },
+        parts: [
+          { type: 'step-finish', reason: 'stop', cost: 0.042, tokens: { input: 10000, output: 2000, reasoning: 500, cache: { read: 5000, write: 1000 } } },
+        ],
+      },
+    ],
+  }));
   process.exit(0);
 }
 const stdinText = fs.readFileSync(0, 'utf8');
@@ -176,10 +255,17 @@ if (!stdinText.trim()) {
   console.error('Prompt vazio no stdin');
   process.exit(1);
 }
+const modelArg = args.includes('--model') ? args[args.indexOf('--model') + 1] : '';
 const turnIdx = args.includes('--session') ? 2 : 1;
-console.log(JSON.stringify({ type: 'step_start', sessionID: 'ses_oc_1' }));
-console.log(JSON.stringify({ type: 'text', sessionID: 'ses_oc_1', part: { text: 'ok turno ' + turnIdx } }));
-console.log(JSON.stringify({ type: 'step_finish', sessionID: 'ses_oc_1', part: { reason: 'stop', cost: 0, tokens: { input: 50, output: 10, cache: { read: 0, write: 0 } } } }));
+const sid = ver.startsWith('2.') ? 'ses_oc_v2' : 'ses_oc_1';
+console.log(JSON.stringify({ type: 'step_start', sessionID: sid }));
+console.log(JSON.stringify({ type: 'text', sessionID: sid, part: { text: 'ok turno ' + turnIdx } }));
+if (!ver.startsWith('2.')) {
+  const tok = modelArg === 'opencode-go/glm-5'
+    ? { input: 100000, output: 25000, reasoning: 0, cache: { read: 50000, write: 10000 } }
+    : { input: 50, output: 10, cache: { read: 0, write: 0 } };
+  console.log(JSON.stringify({ type: 'step_finish', sessionID: sid, part: { reason: 'stop', cost: 0, tokens: tok } }));
+}
 process.exit(0);
 `);
 
@@ -199,6 +285,12 @@ process.exit(0);
     fs.writeFileSync(pf, JSON.stringify(provs, null, 2));
 
     s = await startServer(app);
+    // Aguarda o cache de modelos/preços do OpenCode carregar do fakeBin.
+    await waitFor(async () => {
+      const cfg = (await api('GET', '/api/config')).data;
+      return cfg?.pricing?.models?.['opencode-go/glm-5']?.input === 2;
+    }, 10000);
+
     const cr = await api('POST', '/api/runs', {
       prompt: 'Crie um jogo Block Breakers em HTML',
       followUps: ['Adicione placar de recorde'],
@@ -244,12 +336,32 @@ process.exit(0);
       && !t2.args.includes('-f') && t2.stdin.includes('Adicione placar de recorde'),
       JSON.stringify(t2));
 
-    // Testa compatibilidade com OpenCode v2.x (sem flag --pure)
+    // Testa modelo pago do OpenCode que retorna cost: 0 no step_finish (ex.: assinatura/Go) -> estima via catálogo --verbose.
+    const crPaid = await api('POST', '/api/runs', {
+      prompt: 'Teste custo estimado OpenCode',
+      instances: [
+        { provider: 'opencode', model: 'opencode-go/glm-5', effort: '', mode: 'pure', skills: [] },
+      ],
+      settings: { permissions: 'full', timeoutMin: 2, schedule: 'parallel', maxParallel: 2, repeats: 1, measureQuota: false },
+    });
+    const runPaid = await waitFor(async () => {
+      const r = (await api('GET', `/api/runs/${crPaid.data.id}`)).data;
+      return r?.finishedAt && r;
+    }, 20000);
+    const paidInst = runPaid?.instances?.[0];
+    // (100k * 2 + 50k * 0.2 + 10k * 2.5 + 25k * 8) / 1e6 = (0.2 + 0.01 + 0.025 + 0.2) = 0.435
+    t.ok('modelo pago OpenCode com step_finish cost: 0 calcula costEstimate pelo catálogo --verbose ($0.435)',
+      paidInst?.status === 'done'
+      && paidInst?.costUsd == null
+      && Math.abs((paidInst?.costEstimate || 0) - 0.435) < 1e-6,
+      JSON.stringify({ status: paidInst?.status, costUsd: paidInst?.costUsd, costEstimate: paidInst?.costEstimate, tokensIn: paidInst?.tokensIn, tokensOut: paidInst?.tokensOut }));
+
+    // Testa compatibilidade com OpenCode v2.x (sem flag --pure e sem step_finish no stdout -> fallback via opencode export)
     fs.writeFileSync(verFile, '2.0.1');
     const cr2 = await api('POST', '/api/runs', {
       prompt: 'Teste OpenCode v2',
       instances: [
-        { provider: 'opencode', model: 'opencode/deepseek-v4.1-flash-free', effort: '', mode: 'pure', skills: [] },
+        { provider: 'opencode', model: 'opencode-go/glm-5', effort: '', mode: 'pure', skills: [] },
       ],
       settings: { permissions: 'full', timeoutMin: 2, schedule: 'parallel', maxParallel: 2, repeats: 1, measureQuota: false },
     });
@@ -259,9 +371,16 @@ process.exit(0);
     }, 20000);
     const allCalls = fs.readFileSync(argvLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     const v2Call = allCalls[allCalls.length - 1];
-    t.ok('OpenCode v2.x omite --pure mantendo execução bem-sucedida',
-      run2?.instances?.[0]?.status === 'done' && v2Call?.ver === '2.0.1' && !v2Call.args.includes('--pure'),
-      JSON.stringify(v2Call));
+    const v2Inst = run2?.instances?.[0];
+    t.ok('OpenCode v2.x omite --pure e recupera tokens e custo via opencode export quando step_finish não chega no stdout',
+      v2Inst?.status === 'done'
+      && v2Call?.ver === '2.0.1'
+      && !v2Call.args.includes('--pure')
+      && v2Inst?.tokensIn === 16000
+      && v2Inst?.tokensOut === 2500
+      && Math.abs((v2Inst?.costUsd || 0) - 0.042) < 1e-9
+      && (v2Inst?.costEstimate || 0) > 0,
+      JSON.stringify({ v2Call, status: v2Inst?.status, tokensIn: v2Inst?.tokensIn, tokensOut: v2Inst?.tokensOut, costUsd: v2Inst?.costUsd, costEstimate: v2Inst?.costEstimate }));
   } finally {
     if (prevPass === undefined) delete process.env.OPENCODE_SERVER_PASSWORD; else process.env.OPENCODE_SERVER_PASSWORD = prevPass;
     if (prevUser === undefined) delete process.env.OPENCODE_SERVER_USERNAME; else process.env.OPENCODE_SERVER_USERNAME = prevUser;
