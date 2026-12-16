@@ -30,6 +30,7 @@ import com.killanovx.crucible.data.model.QuickRunPresetResponse
 import com.killanovx.crucible.data.model.RateRequest
 import com.killanovx.crucible.data.model.RealtimeEvent
 import com.killanovx.crucible.data.model.RunDetail
+import com.killanovx.crucible.data.model.RunListInstance
 import com.killanovx.crucible.data.model.RunSummary
 import com.killanovx.crucible.data.model.ScheduledJob
 import com.killanovx.crucible.data.model.ShareInfo
@@ -342,18 +343,37 @@ class CrucibleRepository(context: Context) {
         }
     }
 
+    private val monitorSyncLock = Any()
+
     private fun syncMonitorService(explicitActiveCount: Int? = null) {
-        val activeRuns = _runs.value.filter { it.isRunning }
-        val activeCount = explicitActiveCount ?: activeRuns.sumOf { r -> r.instances.count { it.status == "running" || it.status == "queued" } }
-        if (_bgMonitor.value && activeCount > 0 && connectionState.value.isConnected) {
-            val first = activeRuns.firstOrNull()?.displayName() ?: "Benchmarks no PC"
-            CrucibleMonitorService.startOrUpdate(
-                appContext,
-                title = "Crucible · $activeCount em execução",
-                subtitle = "$first · ${connectionState.value.summaryText()}",
-            )
-        } else {
-            CrucibleMonitorService.stop(appContext)
+        synchronized(monitorSyncLock) {
+            val activeFromRuns = _runs.value
+                .filter { it.isRunning }
+                .associate { r ->
+                    r.id to r.instances.count { it.status == "running" || it.status == "queued" }
+                }
+            val activeFromDetails = _runDetails.value.values
+                .filter { it.isRunning }
+                .associate { d ->
+                    d.id to d.instances.count { it.isActive() }
+                }
+            val mergedIds = activeFromRuns.keys + activeFromDetails.keys
+            val computedActiveCount = mergedIds.sumOf { id ->
+                maxOf(activeFromRuns[id] ?: 0, activeFromDetails[id] ?: 0)
+            }
+            val activeCount = explicitActiveCount ?: computedActiveCount
+            if (_bgMonitor.value && activeCount > 0 && connectionState.value.isConnected) {
+                val first = _runs.value.firstOrNull { it.isRunning }?.displayName()
+                    ?: _runDetails.value.values.firstOrNull { it.isRunning }?.displayName()
+                    ?: "Benchmarks no PC"
+                CrucibleMonitorService.startOrUpdate(
+                    appContext,
+                    title = "Crucible · $activeCount em execução",
+                    subtitle = "$first · ${connectionState.value.summaryText()}",
+                )
+            } else {
+                CrucibleMonitorService.stop(appContext)
+            }
         }
     }
 
@@ -558,6 +578,19 @@ class CrucibleRepository(context: Context) {
     suspend fun createRun(req: CreateRunRequest): RunDetail {
         val run = api.createRun(req)
         _runDetails.update { it + (run.id to run) }
+        val summary = RunSummary(
+            id = run.id,
+            name = run.name,
+            title = run.title,
+            prompt = run.prompt,
+            createdAt = run.createdAt,
+            suiteId = run.suiteId,
+            held = run.held,
+            workspacePurged = run.workspacePurged,
+            instances = run.instances.map { RunListInstance(id = it.id, status = it.status) },
+            tags = run.tags,
+        )
+        _runs.update { list -> listOf(summary) + list.filterNot { it.id == run.id } }
         runCatching { refreshRunsAndSuites() }
         return run
     }

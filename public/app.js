@@ -342,7 +342,7 @@ function normalizeUiModelEffort(p, rawModel, rawEffort) {
   return { model: mVal, effort: eVal };
 }
 
-function addInstanceRow(inst = {}) {
+function addInstanceRow(inst = {}, { prepend = false } = {}) {
   const node = $('#instRowTpl').content.firstElementChild.cloneNode(true);
   const prov = $('.f-provider', node), model = $('.f-model', node), effort = $('.f-effort', node), mode = $('.f-mode', node);
   prov.innerHTML = providerOptions(inst.provider || Object.keys(config.providers).find((k) => !config.providers[k].experimental));
@@ -354,7 +354,8 @@ function addInstanceRow(inst = {}) {
   node._rulesOverride = inst.rulesOverride ?? null;
   node._mcpConfig = inst.mcpConfig ? JSON.parse(JSON.stringify(inst.mcpConfig)) : null;
   node._openPanel = null;
-  $('#instances').appendChild(node);
+  if (prepend) $('#instances').prepend(node);
+  else $('#instances').appendChild(node);
   [prov, effort, mode].forEach(enhanceSelect);
   enhanceCombobox(model, () => (config.providers[prov.value].models || []).map((m) => ({ value: m.id, label: m.label })));
 
@@ -6641,21 +6642,24 @@ function bindWave3ArenaControls() {
   $('#rules').value = config.rules;
   $('#resetRules').onclick = () => { $('#rules').value = config.rules; };
   $('#addInstBtn').onclick = () => {
-    const last = readInstances().at(-1);
-    addInstanceRow(last ? { provider: last.provider, model: last.model, effort: last.effort, mode: last.mode === 'full' ? 'full' : 'pure', skills: [], plugins: [] } : {});
+    const first = readInstances()[0];
+    addInstanceRow(
+      first ? { provider: first.provider, model: first.model, effort: first.effort, mode: first.mode === 'full' ? 'full' : 'pure', skills: [], plugins: [] } : {},
+      { prepend: true },
+    );
   };
   $('#tripleBtn').onclick = () => {
-    const last = readInstances().at(-1);
-    if (!last) return;
-    $$('#instances .inst-row').at(-1).remove();
-    const defaultSkills = last.skills?.length ? last.skills : (config.skills?.length ? [config.skills[0].id] : []);
-    ['pure', 'skills', 'full'].forEach((mode) => addInstanceRow({
-      ...last,
+    const first = readInstances()[0];
+    if (!first) return;
+    $$('#instances .inst-row')[0].remove();
+    const defaultSkills = first.skills?.length ? first.skills : (config.skills?.length ? [config.skills[0].id] : []);
+    ['full', 'skills', 'pure'].forEach((mode) => addInstanceRow({
+      ...first,
       mode,
       skills: mode === 'skills' ? defaultSkills : [],
-      plugins: last.plugins || [],
-      ...(mode === 'skills' && !last.skills?.length ? { _openSkills: true } : {}),
-    }));
+      plugins: first.plugins || [],
+      ...(mode === 'skills' && !first.skills?.length ? { _openSkills: true } : {}),
+    }, { prepend: true }));
   };
   $('#runBtn').onclick = submitRun;
   ['permissions', 'timeoutMin', 'schedule'].forEach((id) => $('#' + id).addEventListener('change', renderNeutrality));

@@ -277,7 +277,7 @@ fun NewBenchmarkScreen(
                     )
                 }.onSuccess { suite ->
                     submitting = false
-                    onSuiteCreated(suite.id)
+                    if (suite.id.isNotBlank()) onSuiteCreated(suite.id)
                 }.onFailure { err ->
                     submitting = false
                     errorMsg = err.message ?: "Não foi possível criar a suíte."
@@ -296,7 +296,7 @@ fun NewBenchmarkScreen(
                     )
                 }.onSuccess { run ->
                     submitting = false
-                    onRunCreated(run.id)
+                    if (run.id.isNotBlank()) onRunCreated(run.id)
                 }.onFailure { err ->
                     submitting = false
                     errorMsg = err.message ?: "Não foi possível iniciar o benchmark."
@@ -535,29 +535,29 @@ fun NewBenchmarkScreen(
                         text = "Variar modos",
                         enabled = instances.isNotEmpty(),
                         onClick = {
-                            val base = instances.lastOrNull() ?: return@DnaTextButton
-                            for (m in listOf("pure", "skills", "full")) {
-                                if (m != base.mode) {
-                                    instances.add(base.copy(uid = nextUid++, mode = m))
-                                }
-                            }
+                            val base = instances.firstOrNull() ?: return@DnaTextButton
+                            val extras = listOf("pure", "skills", "full")
+                                .filter { it != base.mode }
+                                .map { m -> base.copy(uid = nextUid++, mode = m) }
+                            instances.addAll(1, extras)
                         },
                     )
                     DnaSecondaryButton(
                         text = "Adicionar",
                         onClick = {
-                            val last = instances.lastOrNull()
-                            if (last != null) {
-                                instances.add(last.copy(uid = nextUid++))
+                            val first = instances.firstOrNull()
+                            if (first != null) {
+                                instances.add(0, first.copy(uid = nextUid++))
                             } else if (availableProviders.isNotEmpty()) {
-                                val first = availableProviders.first()
-                                val firstModel = first.value.models.firstOrNull()?.id.orEmpty()
+                                val firstProv = availableProviders.first()
+                                val firstModel = firstProv.value.models.firstOrNull()?.id.orEmpty()
                                 instances.add(
+                                    0,
                                     DraftInstance(
                                         nextUid++,
-                                        first.key,
+                                        firstProv.key,
                                         firstModel,
-                                        first.value.effortsFor(firstModel).firstOrNull().orEmpty(),
+                                        firstProv.value.effortsFor(firstModel).firstOrNull().orEmpty(),
                                         "pure",
                                     )
                                 )
