@@ -95,4 +95,58 @@ class AppUpdaterTest {
         assertEquals("0.2.7", listed[0].version)
         assertEquals("0.2.6", listed[1].version)
     }
+
+    @Test
+    fun `mapInstallStatus handles pending user action, success, abort and failure codes`() {
+        assertEquals(
+            com.killanovx.crucible.data.updater.PackageInstallOutcome.PendingUserAction,
+            AppUpdater.mapInstallStatus(android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION),
+        )
+        assertEquals(
+            com.killanovx.crucible.data.updater.PackageInstallOutcome.Success,
+            AppUpdater.mapInstallStatus(android.content.pm.PackageInstaller.STATUS_SUCCESS),
+        )
+
+        val aborted = AppUpdater.mapInstallStatus(android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED)
+        assertTrue(aborted is com.killanovx.crucible.data.updater.PackageInstallOutcome.Aborted)
+        assertEquals(
+            "Instalação cancelada.",
+            (aborted as com.killanovx.crucible.data.updater.PackageInstallOutcome.Aborted).message,
+        )
+
+        val conflict = AppUpdater.mapInstallStatus(android.content.pm.PackageInstaller.STATUS_FAILURE_CONFLICT)
+        assertTrue(conflict is com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure)
+        assertTrue((conflict as com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure).message.contains("assinatura", ignoreCase = true))
+
+        val storage = AppUpdater.mapInstallStatus(android.content.pm.PackageInstaller.STATUS_FAILURE_STORAGE)
+        assertTrue(storage is com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure)
+        assertTrue((storage as com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure).message.contains("Espaço insuficiente", ignoreCase = true))
+
+        val invalid = AppUpdater.mapInstallStatus(android.content.pm.PackageInstaller.STATUS_FAILURE_INVALID)
+        assertTrue(invalid is com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure)
+        assertTrue((invalid as com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure).message.contains("APK inválido", ignoreCase = true))
+
+        val incompatible = AppUpdater.mapInstallStatus(android.content.pm.PackageInstaller.STATUS_FAILURE_INCOMPATIBLE)
+        assertTrue(incompatible is com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure)
+        assertTrue((incompatible as com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure).message.contains("compatível", ignoreCase = true))
+
+        val blocked = AppUpdater.mapInstallStatus(android.content.pm.PackageInstaller.STATUS_FAILURE_BLOCKED)
+        assertTrue(blocked is com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure)
+        assertTrue((blocked as com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure).message.contains("bloqueada", ignoreCase = true))
+
+        val timeout = AppUpdater.mapInstallStatus(android.content.pm.PackageInstaller.STATUS_FAILURE_TIMEOUT)
+        assertTrue(timeout is com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure)
+        assertTrue((timeout as com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure).message.contains("Tempo limite", ignoreCase = true))
+
+        val genericWithDetail = AppUpdater.mapInstallStatus(
+            android.content.pm.PackageInstaller.STATUS_FAILURE,
+            "INSTALL_FAILED_VERIFICATION_FAILURE",
+        )
+        assertTrue(genericWithDetail is com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure)
+        assertTrue((genericWithDetail as com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure).message.contains("INSTALL_FAILED_VERIFICATION_FAILURE"))
+
+        val genericNoDetail = AppUpdater.mapInstallStatus(android.content.pm.PackageInstaller.STATUS_FAILURE, null)
+        assertTrue(genericNoDetail is com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure)
+        assertTrue((genericNoDetail as com.killanovx.crucible.data.updater.PackageInstallOutcome.Failure).message.contains("código"))
+    }
 }

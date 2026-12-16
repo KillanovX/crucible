@@ -298,7 +298,8 @@ function createUpdater({
     clearTimeout(idleTimer);
     try {
       await onBeforeInstall();
-      u.quitAndInstall(false, true);
+      // isSilent = true (NSIS /S sem wizard, reutilizando a pasta instalada), isForceRunAfter = true (reabre o app após atualizar)
+      u.quitAndInstall(true, true);
       return { ok: true };
     } catch (e) {
       installing = false;

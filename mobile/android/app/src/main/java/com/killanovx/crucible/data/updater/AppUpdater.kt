@@ -1,11 +1,12 @@
 package com.killanovx.crucible.data.updater
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.core.content.FileProvider
 import com.killanovx.crucible.BuildConfig
 import com.killanovx.crucible.data.crypto.E2eCrypto
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,7 @@ import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
@@ -69,7 +71,16 @@ sealed interface UpdateState {
         val bytesRead: Long,
         val totalBytes: Long,
     ) : UpdateState
-    data class ReadyToInstall(val release: AndroidReleaseInfo, val apkPath: String) : UpdateState
+    data class ReadyToInstall(
+        val release: AndroidReleaseInfo,
+        val apkPath: String,
+        val notice: String? = null,
+    ) : UpdateState
+    data class Installing(
+        val release: AndroidReleaseInfo,
+        val apkPath: String,
+        val awaitingUserConfirmation: Boolean = false,
+    ) : UpdateState
     data class Error(val message: String) : UpdateState
 }
 
@@ -79,8 +90,16 @@ sealed interface InstallLaunchResult {
     data class Failed(val message: String) : InstallLaunchResult
 }
 
+sealed interface PackageInstallOutcome {
+    data object PendingUserAction : PackageInstallOutcome
+    data object Success : PackageInstallOutcome
+    data class Aborted(val message: String) : PackageInstallOutcome
+    data class Failure(val message: String) : PackageInstallOutcome
+}
+
 /**
- * Verificador e instalador de atualizações do app Android diretamente das GitHub Releases (`android-v*`).
+ * Verificador e instalador de atualizações do app Android diretamente das GitHub Releases (`android-v*`)
+ * utilizando `PackageInstaller.Session` nativo.
  */
 class AppUpdater(context: Context) {
     private val appContext = context.applicationContext
@@ -98,6 +117,12 @@ class AppUpdater(context: Context) {
 
     private val _recentReleases = MutableStateFlow<List<AndroidReleaseInfo>>(emptyList())
     val recentReleases: StateFlow<List<AndroidReleaseInfo>> = _recentReleases.asStateFlow()
+
+    @Volatile
+    private var lastInstallRelease: AndroidReleaseInfo? = null
+
+    @Volatile
+    private var lastInstallApkPath: String? = null
 
     val currentVersion: String get() = BuildConfig.VERSION_NAME
 
@@ -220,37 +245,143 @@ class AppUpdater(context: Context) {
         }
     }
 
-    fun launchInstall(apkPath: String): InstallLaunchResult {
+    suspend fun launchInstall(
+        apkPath: String,
+        release: AndroidReleaseInfo? = null,
+    ): InstallLaunchResult = withContext(Dispatchers.IO) {
         val file = File(apkPath)
         if (!file.exists()) {
-            return InstallLaunchResult.Failed("Arquivo de atualização não encontrado. Baixe novamente.")
+            return@withContext InstallLaunchResult.Failed("Arquivo de atualização não encontrado. Baixe novamente.")
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !appContext.packageManager.canRequestPackageInstalls()) {
             val intent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${appContext.packageName}")
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            return InstallLaunchResult.NeedsUnknownSourcesPermission(intent)
+            return@withContext InstallLaunchResult.NeedsUnknownSourcesPermission(intent)
         }
-        return try {
-            val uri = FileProvider.getUriForFile(
-                appContext,
-                "${appContext.packageName}.fileprovider",
-                file,
+
+        val activeRelease = release ?: resolveCurrentRelease()
+        lastInstallRelease = activeRelease
+        lastInstallApkPath = apkPath
+        if (activeRelease != null) {
+            _state.value = UpdateState.Installing(
+                release = activeRelease,
+                apkPath = apkPath,
+                awaitingUserConfirmation = false,
             )
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        var session: PackageInstaller.Session? = null
+        try {
+            val installer = appContext.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(appContext.packageName)
+                val sizeBytes = file.length()
+                if (sizeBytes > 0L) setSize(sizeBytes)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                }
             }
-            appContext.startActivity(intent)
+
+            val sessionId = installer.createSession(params)
+            session = installer.openSession(sessionId)
+
+            FileInputStream(file).use { input ->
+                session.openWrite("crucible-update.apk", 0L, file.length()).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                    }
+                    session.fsync(output)
+                }
+            }
+
+            val callbackIntent = Intent(appContext, UpdateInstallReceiver::class.java).apply {
+                action = ACTION_INSTALL_RESULT
+                putExtra(EXTRA_APK_PATH, apkPath)
+            }
+            val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            val statusPendingIntent = PendingIntent.getBroadcast(
+                appContext,
+                sessionId,
+                callbackIntent,
+                pendingFlags,
+            )
+
+            session.commit(statusPendingIntent.intentSender)
             InstallLaunchResult.Launched
         } catch (e: Exception) {
-            InstallLaunchResult.Failed("Não foi possível abrir o instalador: ${e.message}")
+            runCatching { session?.abandon() }
+            val msg = "Não foi possível preparar a instalação: ${e.message ?: "erro desconhecido"}"
+            if (activeRelease != null && file.exists()) {
+                _state.value = UpdateState.ReadyToInstall(activeRelease, apkPath, notice = msg)
+            } else {
+                _state.value = UpdateState.Error(msg)
+            }
+            InstallLaunchResult.Failed(msg)
+        } finally {
+            runCatching { session?.close() }
         }
     }
 
-    private fun updatesDir(): File = File(appContext.cacheDir, "updates")
+    internal fun onInstallPendingUserAction() {
+        val current = _state.value
+        if (current is UpdateState.Installing) {
+            _state.value = current.copy(awaitingUserConfirmation = true)
+        }
+    }
+
+    internal fun onInstallSucceeded(apkPath: String? = null) {
+        if (!apkPath.isNullOrBlank()) {
+            runCatching { File(apkPath).delete() }
+        }
+        cleanupCachedApks(appContext)
+        _state.value = UpdateState.UpToDate(System.currentTimeMillis(), lastInstallRelease)
+    }
+
+    internal fun onInstallAborted(message: String = "Instalação cancelada.", apkPath: String? = null) {
+        val release = resolveCurrentRelease()
+        val path = apkPath ?: lastInstallApkPath
+        if (release != null && !path.isNullOrBlank() && File(path).exists()) {
+            _state.value = UpdateState.ReadyToInstall(release, path, notice = message)
+        } else {
+            _state.value = UpdateState.Error(message)
+        }
+    }
+
+    internal fun onInstallFailed(status: Int, rawMessage: String? = null, apkPath: String? = null) {
+        if (status == PackageInstaller.STATUS_FAILURE_INVALID) {
+            val path = apkPath ?: lastInstallApkPath
+            if (!path.isNullOrBlank()) runCatching { File(path).delete() }
+        }
+        val outcome = mapInstallStatus(status, rawMessage)
+        val msg = when (outcome) {
+            is PackageInstallOutcome.Failure -> outcome.message
+            is PackageInstallOutcome.Aborted -> outcome.message
+            else -> "Não foi possível concluir a instalação."
+        }
+        _state.value = UpdateState.Error(msg)
+    }
+
+    internal fun onInstallErrorMessage(message: String) {
+        _state.value = UpdateState.Error(message)
+    }
+
+    private fun resolveCurrentRelease(): AndroidReleaseInfo? {
+        return when (val st = _state.value) {
+            is UpdateState.ReadyToInstall -> st.release
+            is UpdateState.Installing -> st.release
+            is UpdateState.Available -> st.release
+            is UpdateState.Downloading -> st.release
+            else -> lastInstallRelease
+        }
+    }
+
+    private fun updatesDir(): File = updatesDirFor(appContext)
     private fun apkFileName(release: AndroidReleaseInfo): String = "Crucible-Android-v${release.version}.apk"
     private fun apkFileFor(release: AndroidReleaseInfo): File = File(updatesDir(), apkFileName(release))
 
@@ -258,6 +389,52 @@ class AppUpdater(context: Context) {
         const val REPO_SLUG = "KillanovX/crucible"
         const val RELEASES_API_URL = "https://api.github.com/repos/$REPO_SLUG/releases?per_page=100"
         const val ANDROID_TAG_PREFIX = "android-v"
+        const val ACTION_INSTALL_RESULT = "com.killanovx.crucible.ACTION_INSTALL_UPDATE_RESULT"
+        const val EXTRA_APK_PATH = "extra_apk_path"
+
+        fun updatesDirFor(context: Context): File = File(context.applicationContext.cacheDir, "updates")
+
+        fun cleanupCachedApks(context: Context) {
+            val dir = updatesDirFor(context)
+            if (!dir.exists()) return
+            dir.listFiles()?.forEach { f ->
+                runCatching { f.delete() }
+            }
+        }
+
+        /**
+         * Mapeia o código de status retornado pelo `PackageInstaller` em um resultado amigável em português.
+         */
+        fun mapInstallStatus(status: Int, rawMessage: String? = null): PackageInstallOutcome {
+            val detail = rawMessage?.trim()?.takeIf { it.isNotEmpty() }
+            return when (status) {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> PackageInstallOutcome.PendingUserAction
+                PackageInstaller.STATUS_SUCCESS -> PackageInstallOutcome.Success
+                PackageInstaller.STATUS_FAILURE_ABORTED -> PackageInstallOutcome.Aborted("Instalação cancelada.")
+                PackageInstaller.STATUS_FAILURE_CONFLICT -> PackageInstallOutcome.Failure(
+                    "Conflito de assinatura ou pacote incompatível com a versão instalada. Desinstale a versão anterior se veio de outra origem."
+                )
+                PackageInstaller.STATUS_FAILURE_STORAGE -> PackageInstallOutcome.Failure(
+                    "Espaço insuficiente no dispositivo para instalar a atualização."
+                )
+                PackageInstaller.STATUS_FAILURE_INVALID -> PackageInstallOutcome.Failure(
+                    "Arquivo APK inválido ou corrompido. Baixe a atualização novamente."
+                )
+                PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> PackageInstallOutcome.Failure(
+                    "Esta atualização não é compatível com este dispositivo ou versão do Android."
+                )
+                PackageInstaller.STATUS_FAILURE_BLOCKED -> PackageInstallOutcome.Failure(
+                    "Instalação bloqueada pelo sistema ou por política de segurança do dispositivo."
+                )
+                PackageInstaller.STATUS_FAILURE_TIMEOUT -> PackageInstallOutcome.Failure(
+                    "Tempo limite excedido aguardando a instalação. Tente novamente."
+                )
+                else -> PackageInstallOutcome.Failure(
+                    if (detail != null) "Falha na instalação: $detail"
+                    else "Não foi possível concluir a instalação (código $status)."
+                )
+            }
+        }
 
         /**
          * Extrai a versão numérica de uma tag (`android-v0.2.5` -> `0.2.5`, `v0.2.5` -> `0.2.5`).

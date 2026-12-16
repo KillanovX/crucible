@@ -432,7 +432,10 @@ class CrucibleRepository(context: Context) {
 
     suspend fun checkAppUpdates(): UpdateState = updater.checkForUpdates()
     suspend fun downloadAppUpdate(release: AndroidReleaseInfo): UpdateState = updater.downloadUpdate(release)
-    fun installAppUpdate(apkPath: String): InstallLaunchResult = updater.launchInstall(apkPath)
+    suspend fun installAppUpdate(
+        apkPath: String,
+        release: AndroidReleaseInfo? = null,
+    ): InstallLaunchResult = updater.launchInstall(apkPath, release)
 
     fun setReuseDraft(run: RunDetail?) {
         _reuseDraft.value = run
