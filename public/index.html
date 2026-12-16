@@ -537,407 +537,464 @@
         <h1>Configurações</h1>
         <button type="button" class="btn btn-secondary" id="reopenOnboardingBtn">Rever guia inicial</button>
       </header>
-      <section class="panel settings-panel" aria-labelledby="themeTitle">
-        <div class="panel-head"><h2 id="themeTitle">Aparência</h2></div>
-        <div class="stack form-narrow">
-          <p class="t-small c3">Escolha o tema da interface ou acompanhe a preferência do sistema.</p>
-          <div>
-            <div class="seg" id="themeSeg" role="group" aria-label="Tema da interface">
-              <button type="button" data-theme-opt="system" aria-pressed="false">Sistema</button>
-              <button type="button" data-theme-opt="light" aria-pressed="false">Claro</button>
-              <button type="button" data-theme-opt="dark" aria-pressed="true">Escuro</button>
-            </div>
-          </div>
-          <div class="stack-sm">
-            <span class="strong-text">Exibição nas bolhas de cota</span>
-            <div>
-              <div class="seg" id="prefQuotaModeSeg" role="group" aria-label="Exibição das bolhas de cota">
-                <button type="button" data-quota-mode="free" aria-pressed="true">% livre</button>
-                <button type="button" data-quota-mode="used" aria-pressed="false">% usada</button>
-              </div>
-            </div>
-            <p class="t-small c3">Escolhe se os anéis e detalhes de cota mostram quanto resta ou quanto já foi consumido.</p>
-          </div>
-        </div>
-      </section>
-      <section class="panel settings-panel" aria-labelledby="perfTitle">
-        <div class="panel-head"><h2 id="perfTitle">Desempenho e previews</h2></div>
-        <div class="stack form-narrow">
-          <p class="t-small c3">Miniaturas em tempo real carregam páginas e vídeos dentro dos cards. Em máquinas mais simples ou com muitos benchmarks, limitar esse carregamento reduz o uso de memória e CPU.</p>
-          <label class="pref-row">
-            <span><span class="strong-text">Preview em tempo real nos cards</span><br><span class="c3 t-small">Exibe as páginas e mídias geradas diretamente nas miniaturas da grade.</span></span>
-            <input type="checkbox" role="switch" class="switch" id="prefPreviewRealtime" checked>
-          </label>
-          <label class="pref-row pref-sub" id="prefPreviewHoverRow">
-            <span><span class="strong-text">Carregar preview apenas ao passar o mouse na miniatura</span><br><span class="c3 t-small">Mantém o card leve até o cursor passar sobre a área de preview.</span></span>
-            <input type="checkbox" role="switch" class="switch" id="prefPreviewHover">
-          </label>
-          <label class="pref-row">
-            <span><span class="strong-text">Animação de glifos nos cards em execução</span><br><span class="c3 t-small">Exibe o fundo animado de caracteres no preview do card enquanto a instância está rodando.</span></span>
-            <input type="checkbox" role="switch" class="switch" id="prefRunningGlyph" checked>
-          </label>
-          <label class="pref-row">
-            <span><span class="strong-text">Mostrar CLIs experimentais</span><br><span class="c3 t-small">Cursor e Aider aparecem na escolha de instâncias. A leitura da saída deles segue a documentação e não foi validada com o CLI real.</span></span>
-            <input type="checkbox" role="switch" class="switch" id="prefShowExperimental">
-          </label>
-        </div>
-      </section>
-      <section class="panel settings-panel" id="voiceSettingsPanel" aria-labelledby="voiceTitle">
-        <div class="panel-head"><h2 id="voiceTitle">Ditado por voz (Whisper local)</h2></div>
-        <div class="stack form-narrow">
-          <p class="t-small c3">Transcreve prompts por voz diretamente na sua máquina com <code>whisper.cpp</code>, sem custo e sem enviar áudio pela internet.</p>
-          <dl class="config-list" id="voiceSummary"></dl>
-          <div class="settings">
-            <label class="label" for="voiceModelSelect">Modelo</label>
-            <select id="voiceModelSelect">
-              <option value="tiny">Tiny (~74 MB) — mais rápido</option>
-              <option value="base">Base (~141 MB) — rápido e leve</option>
-              <option value="small" selected>Small (~465 MB) — recomendado para português</option>
-              <option value="large-v3-turbo-q5_0">Large v3 Turbo Q5 (~547 MB) — maior precisão</option>
-            </select>
-            <label class="label" for="voiceLangSelect">Idioma</label>
-            <select id="voiceLangSelect">
-              <option value="pt" selected>Português</option>
-              <option value="auto">Detectar automaticamente</option>
-              <option value="en">Inglês</option>
-              <option value="es">Espanhol</option>
-            </select>
-          </div>
-          <div class="row">
-            <button type="button" class="btn btn-secondary" id="voiceInstallBtn">Instalar Whisper local</button>
-            <button type="button" class="btn btn-text hidden" id="voiceCancelSetupBtn">Cancelar download</button>
-            <span class="t-small c3" id="voiceStatusMsg" role="status"></span>
-          </div>
-          <div id="voiceProgressWrap" class="voice-progress hidden">
-            <div class="voice-progress-bar"><i id="voiceProgressFill"></i></div>
-            <span id="voiceProgressText" class="t-caption c3 num"></span>
-          </div>
-          <div id="voiceModelsWrap" class="stack-sm hidden">
-            <span class="strong-text t-small">Modelos baixados</span>
-            <div id="voiceModelsList" class="stack-sm"></div>
-          </div>
-          <details class="cp-section">
-            <summary class="cp-summary">Avançado: caminho personalizado do whisper-cli</summary>
-            <div class="stack-sm" style="margin-top: var(--s3)">
-              <span class="hint">Opcional. Use se tiver compilado seu próprio <code>whisper-cli</code> (por exemplo com CUDA ou Vulkan).</span>
-              <div class="row">
-                <input type="text" id="voiceBinPath" class="mono" style="flex:1" placeholder="Detectar automaticamente">
-                <button type="button" class="btn btn-secondary" id="voiceSaveBinBtn">Salvar caminho</button>
-              </div>
-            </div>
-          </details>
-        </div>
-      </section>
-      <section class="panel settings-panel" aria-labelledby="blindPrefsTitle">
-        <div class="panel-head"><h2 id="blindPrefsTitle">Avaliação às cegas</h2></div>
-        <div class="stack form-narrow">
-          <p class="t-small c3">No modo às cegas, nomes, harnesses, custo, cota e cache já ficam ocultos por padrão. Ative as opções abaixo se quiser ocultar também elementos extras que podem dar pistas do modelo.</p>
-          <label class="pref-row">
-            <span><span class="strong-text">Ocultar tempo de execução</span><br><span class="c3 t-small">Esconde a duração nos cards, na tabela, na comparação lado a lado, na ordenação e no CSV.</span></span>
-            <input type="checkbox" role="switch" class="switch" id="prefBlindHideTime">
-          </label>
-          <label class="pref-row">
-            <span><span class="strong-text">Ocultar tokens de entrada e saída</span><br><span class="c3 t-small">Esconde a contagem de tokens nos cards, na tabela, na comparação lado a lado, na ordenação e no CSV.</span></span>
-            <input type="checkbox" role="switch" class="switch" id="prefBlindHideTokens">
-          </label>
-          <label class="pref-row">
-            <span><span class="strong-text">Ocultar turnos, ferramentas e arquivos</span><br><span class="c3 t-small">Esconde turnos, chamadas de ferramentas e arquivos alterados nos cards, na tabela e no CSV.</span></span>
-            <input type="checkbox" role="switch" class="switch" id="prefBlindHideActivity">
-          </label>
-          <label class="pref-row">
-            <span><span class="strong-text">Ocultar log, linha do tempo e pasta</span><br><span class="c3 t-small">Esconde os botões Ver log, Linha do tempo, Ver arquivos e Abrir pasta nos cards e evita exibir trechos do log na miniatura.</span></span>
-            <input type="checkbox" role="switch" class="switch" id="prefBlindHideInspect">
-          </label>
-        </div>
-      </section>
-      <section class="panel settings-panel" id="guardrailsPanel" aria-labelledby="guardrailsTitle">
-        <div class="panel-head"><h2 id="guardrailsTitle">Alertas de custo, cota e regressão</h2></div>
-        <div class="stack form-narrow">
-          <p class="t-small c3">Defina tetos para evitar gastos inesperados ou consumo excessivo da janela de cota. Valores vazios ou zero deixam o limite desligado.</p>
-          <div class="settings">
-            <label class="label" for="grMaxRunCostUsd">Teto por benchmark ($)</label>
-            <input id="grMaxRunCostUsd" type="number" min="0" max="10000" step="0.05" placeholder="Desligado">
-            <label class="label" for="grMaxSuiteCostUsd">Teto por suíte ($)</label>
-            <input id="grMaxSuiteCostUsd" type="number" min="0" max="50000" step="0.1" placeholder="Desligado">
-            <label class="label" for="grMaxClaudeQuota5hPct">Teto de cota Claude 5h (%)</label>
-            <input id="grMaxClaudeQuota5hPct" type="number" min="0" max="100" step="1" placeholder="Desligado">
-            <label class="label" for="grMaxRunQuotaDeltaPp">Consumo máx. no benchmark (pp)</label>
-            <input id="grMaxRunQuotaDeltaPp" type="number" min="0" max="100" step="1" placeholder="Desligado">
-            <label class="label" for="grWarnAtPct">Avisar antecipado (% do teto)</label>
-            <input id="grWarnAtPct" type="number" min="10" max="99" step="1" value="80">
-            <label class="label" for="grBudgetAction">Ação ao atingir teto</label>
-            <select id="grBudgetAction">
-              <option value="warn">Só avisar</option>
-              <option value="pause_queue">Pausar fila</option>
-              <option value="cancel_active">Pausar e cancelar ativas</option>
-            </select>
-          </div>
-          <label class="pref-row">
-            <span><span class="strong-text">Detectar regressões automaticamente</span><br><span class="c3 t-small">Compara cada execução concluída com a baseline fixada ou a mediana histórica do mesmo prompt e modelo.</span></span>
-            <input type="checkbox" role="switch" class="switch" id="grRegEnabled" checked>
-          </label>
-          <div class="settings" id="grRegThresholds">
-            <label class="label" for="grMinBaselineRuns">Mínimo de execuções baseline</label>
-            <input id="grMinBaselineRuns" type="number" min="1" max="10" value="2">
-            <label class="label" for="grTestDropPp">Queda máx. em testes (pp)</label>
-            <input id="grTestDropPp" type="number" min="1" max="100" value="10">
-            <label class="label" for="grCostJumpPct">Salto máx. de custo (%)</label>
-            <input id="grCostJumpPct" type="number" min="5" max="1000" value="35">
-            <label class="label" for="grTimeJumpPct">Salto máx. de tempo (%)</label>
-            <input id="grTimeJumpPct" type="number" min="5" max="1000" value="50">
-            <label class="label" for="grScoreDrop">Queda máx. na nota</label>
-            <input id="grScoreDrop" type="number" min="0.1" max="10" step="0.1" value="1.0">
-          </div>
-          <div class="row">
-            <button type="button" class="btn btn-secondary" id="grSaveBtn">Salvar limites</button>
-            <span class="t-small c3" id="grStatus" role="status"></span>
-          </div>
-          <div class="stack-sm">
-            <span class="strong-text t-small">Baselines fixadas</span>
-            <div id="grBaselinesList" class="stack-sm"></div>
-          </div>
-        </div>
-      </section>
-      <section class="panel settings-panel" aria-labelledby="pricingTitle">
-        <div class="panel-head"><h2 id="pricingTitle">Preços de modelos</h2></div>
-        <div class="stack form-narrow">
-          <p class="t-small c3">O arquivo local <code>pricing.json</code> tem prioridade. Modelos novos não listados lá são preenchidos automaticamente pelo catálogo público (atualizado a cada 24 horas).</p>
-          <p class="t-small c3" id="pricingSyncStatus">Carregando status…</p>
-          <div class="row">
-            <button type="button" class="btn btn-secondary" id="pricingSyncBtn">Atualizar preços agora</button>
-          </div>
-        </div>
-      </section>
-      <section class="panel settings-panel" aria-labelledby="storageTitle">
-        <div class="panel-head"><h2 id="storageTitle">Armazenamento e dados</h2></div>
-        <div class="stack form-narrow">
-          <p class="t-small c3">Benchmarks, notas, custos, histórico, pastas e preferências ficam em banco SQLite local. Workspaces e logs pesados podem ser limpos sem perder as métricas.</p>
-          <dl class="config-list" id="storageSummary"></dl>
-          <label class="check">
-            <input type="checkbox" id="storageBackupIncludeWs">
-            <span>Incluir arquivos dos workspaces no backup (.zip)</span>
-          </label>
-          <div class="row storage-actions">
-            <button type="button" class="btn btn-secondary hidden" id="storageOpenDirBtn">Abrir pasta</button>
-            <button type="button" class="btn btn-secondary hidden" id="storageChangeDirBtn">Alterar pasta…</button>
-            <button type="button" class="btn btn-secondary" id="storageBackupBtn">Exportar backup</button>
-            <button type="button" class="btn btn-secondary" id="storageRestoreBtn">Restaurar backup…</button>
-            <button type="button" class="btn btn-secondary" id="storageMigrateBtn">Importar pasta legada…</button>
-          </div>
-          <div id="storageRestoreBox" class="storage-inline hidden">
-            <div class="field">
-              <label for="storageRestorePath">Arquivo de backup (.db ou .zip)</label>
-              <input type="text" id="storageRestorePath" placeholder="C:\caminho\para\crucible-backup.db" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="row">
-              <button type="button" class="btn btn-primary" id="storageRestoreGo">Confirmar restauração</button>
-              <button type="button" class="btn btn-text" id="storageRestoreCancel">Cancelar</button>
-            </div>
-          </div>
-          <div id="storageMigrateBox" class="storage-inline hidden">
-            <div class="field">
-              <label for="storageMigratePath">Pasta do Crucible antigo (contendo runs/, suites/ ou data/)</label>
-              <input type="text" id="storageMigratePath" placeholder="C:\caminho\para\crucible-antigo" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="row">
-              <button type="button" class="btn btn-primary" id="storageMigrateGo">Importar agora</button>
-              <button type="button" class="btn btn-text" id="storageMigrateCancel">Cancelar</button>
-            </div>
-          </div>
-          <p class="t-small" id="storageResult" role="status"></p>
-          <hr class="sep">
-          <div class="stack-sm">
-            <div class="section-head">
-              <span class="strong-text">Repositórios Git autorizados</span>
-              <div class="row">
-                <button type="button" class="btn btn-secondary" id="gitAddAuthorizedBtn">Autorizar pasta…</button>
-                <button type="button" class="btn btn-secondary" id="gitPruneOrphansBtn">Limpar worktrees órfãos</button>
-              </div>
-            </div>
-            <p class="t-small c3">Pastas autorizadas ficam disponíveis também no app Android sem expor caminhos do sistema.</p>
-            <div id="gitAddInlineBox" class="storage-inline hidden">
-              <div class="row">
-                <input type="text" id="gitAddPathInput" placeholder="/caminho/para/repositorio" autocomplete="off" spellcheck="false" style="flex:1">
-                <button type="button" class="btn btn-primary" id="gitAddConfirmBtn">Adicionar</button>
-                <button type="button" class="btn btn-text" id="gitAddCancelBtn">Cancelar</button>
-              </div>
-            </div>
-            <div id="gitAuthorizedList" class="stack-sm"></div>
-            <p class="t-small c3" id="gitPruneStatus" role="status"></p>
-          </div>
-        </div>
-      </section>
-      <section class="panel settings-panel hidden" id="updatesPanel" aria-labelledby="updatesTitle">
-        <div class="panel-head"><h2 id="updatesTitle">Atualizações</h2><span class="t-caption c3 num" id="updateVersionBadge"></span></div>
-        <div class="stack form-narrow">
-          <label class="pref-row">
-            <span><span class="strong-text">Verificar atualizações automaticamente</span><br><span class="c3 t-small">Busca novas versões do aplicativo ao abrir e periodicamente em segundo plano.</span></span>
-            <input type="checkbox" role="switch" class="switch" id="prefAutoUpdate" checked>
-          </label>
-          <p class="t-small c3" id="updateStatusText">Carregando estado…</p>
-          <div class="update-progress hidden" id="updateProgressBar" aria-hidden="true"><i id="updateProgressFill"></i></div>
-          <p class="t-caption c3" id="updateBuildMeta"></p>
-          <div class="update-notes-box hidden" id="updateNotesBox">
-            <div class="update-notes-head">
-              <span class="strong-text t-small" id="updateNotesTitle"></span>
-              <button type="button" class="btn btn-text" id="updateNotesExpandBtn">Ver tudo</button>
-            </div>
-            <div class="update-notes-body" id="updateNotesPreview"></div>
-          </div>
-          <div class="row storage-actions">
-            <button type="button" class="btn btn-secondary" id="updateCheckBtn">Verificar agora</button>
-            <button type="button" class="btn btn-primary hidden" id="updateInstallBtn">Reiniciar e atualizar</button>
-            <button type="button" class="btn btn-text" id="updateHistoryBtn">Notas da versão</button>
-            <button type="button" class="btn btn-text hidden" id="updateCancelDeferBtn">Cancelar instalação automática</button>
-          </div>
-        </div>
-      </section>
-      <section class="panel settings-panel" id="remotePanel" aria-labelledby="remoteTitle">
-        <div class="panel-head"><h2 id="remoteTitle">Acesso remoto e app mobile</h2><span class="t-caption c3" id="remoteHeadStatus"></span></div>
-        <div class="stack form-narrow">
-          <p class="t-small c3">Conecte o app Android do Crucible a este computador para consultar resultados, enviar benchmarks e acompanhar execuções em tempo real no Wi-Fi ou no 5G. Todo tráfego pelo relay usa criptografia ponta a ponta (AES-256-GCM).</p>
-          <label class="pref-row">
-            <span><span class="strong-text">Ativar acesso remoto</span><br><span class="c3 t-small">Aceita conexões autenticadas na rede local e pelo relay configurado.</span></span>
-            <input type="checkbox" role="switch" class="switch" id="remoteEnabled">
-          </label>
+      <div class="settings-layout">
+        <nav class="settings-nav" id="settingsNav" aria-label="Seções de configurações">
+          <button type="button" class="settings-nav-item active" data-settings-section="interface" aria-current="page">
+            <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M6.5 2.5v11"/></svg>
+            <span>Interface</span>
+          </button>
+          <button type="button" class="settings-nav-item" data-settings-section="benchmarks">
+            <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 12.5V8.5M6.5 12.5V5.5M10.5 12.5V7M13.5 12.5V3.5"/></svg>
+            <span>Benchmarks</span>
+          </button>
+          <button type="button" class="settings-nav-item" data-settings-section="connections">
+            <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5l3-3M8.5 4.5l1.2-1.2a2.1 2.1 0 0 1 3 3L11.5 7.5M7.5 11.5l-1.2 1.2a2.1 2.1 0 0 1-3-3l1.2-1.2"/></svg>
+            <span>Conexões</span>
+          </button>
+          <button type="button" class="settings-nav-item" data-settings-section="data">
+            <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><ellipse cx="8" cy="4" rx="5" ry="2"/><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/></svg>
+            <span>Dados</span>
+          </button>
+          <button type="button" class="settings-nav-item" data-settings-section="system">
+            <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v2.5h-2.5"/></svg>
+            <span>Sistema</span>
+          </button>
+        </nav>
 
-          <div id="remoteBody" class="stack hidden">
-            <div class="field">
-              <label for="remoteMachineName">Nome deste computador</label>
-              <div class="row">
-                <input type="text" id="remoteMachineName" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Meu PC">
-                <button type="button" class="btn btn-secondary" id="remoteSaveNameBtn">Salvar nome</button>
-              </div>
-              <span class="hint">Exibido no app Android para identificar esta máquina.</span>
-            </div>
-
-            <div class="field hidden" id="remoteKeepAwakeField">
-              <label for="remoteKeepAwake">Manter computador acordado</label>
-              <select id="remoteKeepAwake">
-                <option value="always">Sempre com acesso remoto ativo</option>
-                <option value="when_active">Apenas durante benchmarks</option>
-                <option value="off">Desligado</option>
-              </select>
-              <span class="hint">Impede o sistema de suspender enquanto aguarda comandos do celular.</span>
-            </div>
-
-            <div class="field">
-              <label>Conexão fora de casa (5G)</label>
-              <div>
-                <div class="seg" id="remoteRelaySeg" role="group" aria-label="Modo de relay">
-                  <button type="button" data-relay-mode="none" aria-pressed="true">Só rede local</button>
-                  <button type="button" data-relay-mode="cloudflare" aria-pressed="false">Relay na Cloudflare</button>
-                  <button type="button" data-relay-mode="custom" aria-pressed="false">Relay personalizado</button>
+        <div class="settings-content">
+          <!-- 1. INTERFACE -->
+          <div class="settings-section" data-settings-panel="interface">
+            <section class="panel settings-panel" aria-labelledby="themeTitle">
+              <div class="panel-head"><h2 id="themeTitle">Aparência</h2></div>
+              <div class="stack form-narrow">
+                <p class="t-small c3">Escolha o tema da interface ou acompanhe a preferência do sistema.</p>
+                <div>
+                  <div class="seg" id="themeSeg" role="group" aria-label="Tema da interface">
+                    <button type="button" data-theme-opt="system" aria-pressed="false">Sistema</button>
+                    <button type="button" data-theme-opt="light" aria-pressed="false">Claro</button>
+                    <button type="button" data-theme-opt="dark" aria-pressed="true">Escuro</button>
+                  </div>
+                </div>
+                <div class="stack-sm">
+                  <span class="strong-text">Exibição nas bolhas de cota</span>
+                  <div>
+                    <div class="seg" id="prefQuotaModeSeg" role="group" aria-label="Exibição das bolhas de cota">
+                      <button type="button" data-quota-mode="free" aria-pressed="true">% livre</button>
+                      <button type="button" data-quota-mode="used" aria-pressed="false">% usada</button>
+                    </div>
+                  </div>
+                  <p class="t-small c3">Escolhe se os anéis e detalhes de cota mostram quanto resta ou quanto já foi consumido.</p>
                 </div>
               </div>
-              <span class="hint" id="remoteRelayModeHint">Funciona no Wi-Fi de casa e via Tailscale sem precisar de relay na nuvem.</span>
-            </div>
-
-            <div id="remoteCfBox" class="stack hidden">
-              <div id="remoteCfDeployed" class="stack-sm hidden">
-                <dl class="config-list" id="remoteCfSummary"></dl>
-                <div class="row">
-                  <button type="button" class="btn btn-secondary" id="remoteCfRedeployBtn">Reconfigurar relay</button>
-                  <button type="button" class="btn btn-text danger" id="remoteCfResetBtn">Remover relay</button>
-                </div>
+            </section>
+            <section class="panel settings-panel" aria-labelledby="perfTitle">
+              <div class="panel-head"><h2 id="perfTitle">Desempenho e previews</h2></div>
+              <div class="stack form-narrow">
+                <p class="t-small c3">Miniaturas em tempo real carregam páginas e vídeos dentro dos cards. Em máquinas mais simples ou com muitos benchmarks, limitar esse carregamento reduz o uso de memória e CPU.</p>
+                <label class="pref-row">
+                  <span><span class="strong-text">Preview em tempo real nos cards</span><br><span class="c3 t-small">Exibe as páginas e mídias geradas diretamente nas miniaturas da grade.</span></span>
+                  <input type="checkbox" role="switch" class="switch" id="prefPreviewRealtime" checked>
+                </label>
+                <label class="pref-row pref-sub" id="prefPreviewHoverRow">
+                  <span><span class="strong-text">Carregar preview apenas ao passar o mouse na miniatura</span><br><span class="c3 t-small">Mantém o card leve até o cursor passar sobre a área de preview.</span></span>
+                  <input type="checkbox" role="switch" class="switch" id="prefPreviewHover">
+                </label>
+                <label class="pref-row">
+                  <span><span class="strong-text">Animação de glifos nos cards em execução</span><br><span class="c3 t-small">Exibe o fundo animado de caracteres no preview do card enquanto a instância está rodando.</span></span>
+                  <input type="checkbox" role="switch" class="switch" id="prefRunningGlyph" checked>
+                </label>
               </div>
-              <div id="remoteCfForm" class="stack-sm hidden">
-                <ol class="steps t-small">
-                  <li>Crie ou reutilize um token da Cloudflare em <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener">dash.cloudflare.com/profile/api-tokens</a> com permissão <span class="strong-text">Workers Scripts: Edit</span>.</li>
-                  <li>O Crucible publica o Worker com Durable Object SQLite na sua própria conta gratuita da Cloudflare.</li>
-                </ol>
-                <div class="field">
-                  <label for="remoteCfToken">Token de API da Cloudflare</label>
-                  <input type="password" id="remoteCfToken" autocomplete="off" spellcheck="false" placeholder="Opcional se já conectou a Cloudflare abaixo">
-                </div>
-                <div class="field hidden" id="remoteCfAccountField">
-                  <label for="remoteCfAccount">Conta</label>
-                  <select id="remoteCfAccount"></select>
-                </div>
-                <div class="field">
-                  <label for="remoteCfWorker">Nome do Worker</label>
-                  <input type="text" id="remoteCfWorker" value="crucible-relay" autocomplete="off" spellcheck="false">
+            </section>
+          </div>
+
+          <!-- 2. BENCHMARKS -->
+          <div class="settings-section hidden" data-settings-panel="benchmarks">
+            <section class="panel settings-panel" aria-labelledby="blindPrefsTitle">
+              <div class="panel-head"><h2 id="blindPrefsTitle">Avaliação às cegas</h2></div>
+              <div class="stack form-narrow">
+                <p class="t-small c3">No modo às cegas, nomes, harnesses, custo, cota e cache já ficam ocultos por padrão. Ative as opções abaixo se quiser ocultar também elementos extras que podem dar pistas do modelo.</p>
+                <label class="pref-row">
+                  <span><span class="strong-text">Ocultar tempo de execução</span><br><span class="c3 t-small">Esconde a duração nos cards, na tabela, na comparação lado a lado, na ordenação e no CSV.</span></span>
+                  <input type="checkbox" role="switch" class="switch" id="prefBlindHideTime">
+                </label>
+                <label class="pref-row">
+                  <span><span class="strong-text">Ocultar tokens de entrada e saída</span><br><span class="c3 t-small">Esconde a contagem de tokens nos cards, na tabela, na comparação lado a lado, na ordenação e no CSV.</span></span>
+                  <input type="checkbox" role="switch" class="switch" id="prefBlindHideTokens">
+                </label>
+                <label class="pref-row">
+                  <span><span class="strong-text">Ocultar turnos, ferramentas e arquivos</span><br><span class="c3 t-small">Esconde turnos, chamadas de ferramentas e arquivos alterados nos cards, na tabela e no CSV.</span></span>
+                  <input type="checkbox" role="switch" class="switch" id="prefBlindHideActivity">
+                </label>
+                <label class="pref-row">
+                  <span><span class="strong-text">Ocultar log, linha do tempo e pasta</span><br><span class="c3 t-small">Esconde os botões Ver log, Linha do tempo, Ver arquivos e Abrir pasta nos cards e evita exibir trechos do log na miniatura.</span></span>
+                  <input type="checkbox" role="switch" class="switch" id="prefBlindHideInspect">
+                </label>
+              </div>
+            </section>
+            <section class="panel settings-panel" aria-labelledby="execModelsTitle">
+              <div class="panel-head"><h2 id="execModelsTitle">Execução e modelos</h2></div>
+              <div class="stack form-narrow">
+                <label class="pref-row">
+                  <span><span class="strong-text">Mostrar CLIs experimentais</span><br><span class="c3 t-small">Cursor e Aider aparecem na escolha de instâncias. A leitura da saída deles segue a documentação e não foi validada com o CLI real.</span></span>
+                  <input type="checkbox" role="switch" class="switch" id="prefShowExperimental">
+                </label>
+              </div>
+            </section>
+            <section class="panel settings-panel" id="voiceSettingsPanel" aria-labelledby="voiceTitle">
+              <div class="panel-head"><h2 id="voiceTitle">Ditado por voz (Whisper local)</h2></div>
+              <div class="stack form-narrow">
+                <p class="t-small c3">Transcreve prompts por voz diretamente na sua máquina com <code>whisper.cpp</code>, sem custo e sem enviar áudio pela internet.</p>
+                <dl class="config-list" id="voiceSummary"></dl>
+                <div class="settings">
+                  <label class="label" for="voiceModelSelect">Modelo</label>
+                  <select id="voiceModelSelect">
+                    <option value="tiny">Tiny (~74 MB) — mais rápido</option>
+                    <option value="base">Base (~141 MB) — rápido e leve</option>
+                    <option value="small" selected>Small (~465 MB) — recomendado para português</option>
+                    <option value="large-v3-turbo-q5_0">Large v3 Turbo Q5 (~547 MB) — maior precisão</option>
+                  </select>
+                  <label class="label" for="voiceLangSelect">Idioma</label>
+                  <select id="voiceLangSelect">
+                    <option value="pt" selected>Português</option>
+                    <option value="auto">Detectar automaticamente</option>
+                    <option value="en">Inglês</option>
+                    <option value="es">Espanhol</option>
+                  </select>
                 </div>
                 <div class="row">
-                  <button type="button" class="btn btn-primary" id="remoteCfDeployBtn">Publicar relay</button>
-                  <button type="button" class="btn btn-text hidden" id="remoteCfCancelBtn">Cancelar</button>
+                  <button type="button" class="btn btn-secondary" id="voiceInstallBtn">Instalar Whisper local</button>
+                  <button type="button" class="btn btn-text hidden" id="voiceCancelSetupBtn">Cancelar download</button>
+                  <span class="t-small c3" id="voiceStatusMsg" role="status"></span>
+                </div>
+                <div id="voiceProgressWrap" class="voice-progress hidden">
+                  <div class="voice-progress-bar"><i id="voiceProgressFill"></i></div>
+                  <span id="voiceProgressText" class="t-caption c3 num"></span>
+                </div>
+                <div id="voiceModelsWrap" class="stack-sm hidden">
+                  <span class="strong-text t-small">Modelos baixados</span>
+                  <div id="voiceModelsList" class="stack-sm"></div>
+                </div>
+                <details class="cp-section">
+                  <summary class="cp-summary">Avançado: caminho personalizado do whisper-cli</summary>
+                  <div class="stack-sm" style="margin-top: var(--s3)">
+                    <span class="hint">Opcional. Use se tiver compilado seu próprio <code>whisper-cli</code> (por exemplo com CUDA ou Vulkan).</span>
+                    <div class="row">
+                      <input type="text" id="voiceBinPath" class="mono" style="flex:1" placeholder="Detectar automaticamente">
+                      <button type="button" class="btn btn-secondary" id="voiceSaveBinBtn">Salvar caminho</button>
+                    </div>
+                  </div>
+                </details>
+              </div>
+            </section>
+            <section class="panel settings-panel" id="guardrailsPanel" aria-labelledby="guardrailsTitle">
+              <div class="panel-head"><h2 id="guardrailsTitle">Alertas de custo, cota e regressão</h2></div>
+              <div class="stack form-narrow">
+                <p class="t-small c3">Defina tetos para evitar gastos inesperados ou consumo excessivo da janela de cota. Valores vazios ou zero deixam o limite desligado.</p>
+                <div class="settings">
+                  <label class="label" for="grMaxRunCostUsd">Teto por benchmark ($)</label>
+                  <input id="grMaxRunCostUsd" type="number" min="0" max="10000" step="0.05" placeholder="Desligado">
+                  <label class="label" for="grMaxSuiteCostUsd">Teto por suíte ($)</label>
+                  <input id="grMaxSuiteCostUsd" type="number" min="0" max="50000" step="0.1" placeholder="Desligado">
+                  <label class="label" for="grMaxClaudeQuota5hPct">Teto de cota Claude 5h (%)</label>
+                  <input id="grMaxClaudeQuota5hPct" type="number" min="0" max="100" step="1" placeholder="Desligado">
+                  <label class="label" for="grMaxRunQuotaDeltaPp">Consumo máx. no benchmark (pp)</label>
+                  <input id="grMaxRunQuotaDeltaPp" type="number" min="0" max="100" step="1" placeholder="Desligado">
+                  <label class="label" for="grWarnAtPct">Avisar antecipado (% do teto)</label>
+                  <input id="grWarnAtPct" type="number" min="10" max="99" step="1" value="80">
+                  <label class="label" for="grBudgetAction">Ação ao atingir teto</label>
+                  <select id="grBudgetAction">
+                    <option value="warn">Só avisar</option>
+                    <option value="pause_queue">Pausar fila</option>
+                    <option value="cancel_active">Pausar e cancelar ativas</option>
+                  </select>
+                </div>
+                <label class="pref-row">
+                  <span><span class="strong-text">Detectar regressões automaticamente</span><br><span class="c3 t-small">Compara cada execução concluída com a baseline fixada ou a mediana histórica do mesmo prompt e modelo.</span></span>
+                  <input type="checkbox" role="switch" class="switch" id="grRegEnabled" checked>
+                </label>
+                <div class="settings" id="grRegThresholds">
+                  <label class="label" for="grMinBaselineRuns">Mínimo de execuções baseline</label>
+                  <input id="grMinBaselineRuns" type="number" min="1" max="10" value="2">
+                  <label class="label" for="grTestDropPp">Queda máx. em testes (pp)</label>
+                  <input id="grTestDropPp" type="number" min="1" max="100" value="10">
+                  <label class="label" for="grCostJumpPct">Salto máx. de custo (%)</label>
+                  <input id="grCostJumpPct" type="number" min="5" max="1000" value="35">
+                  <label class="label" for="grTimeJumpPct">Salto máx. de tempo (%)</label>
+                  <input id="grTimeJumpPct" type="number" min="5" max="1000" value="50">
+                  <label class="label" for="grScoreDrop">Queda máx. na nota</label>
+                  <input id="grScoreDrop" type="number" min="0.1" max="10" step="0.1" value="1.0">
+                </div>
+                <div class="row">
+                  <button type="button" class="btn btn-secondary" id="grSaveBtn">Salvar limites</button>
+                  <span class="t-small c3" id="grStatus" role="status"></span>
+                </div>
+                <div class="stack-sm">
+                  <span class="strong-text t-small">Baselines fixadas</span>
+                  <div id="grBaselinesList" class="stack-sm"></div>
                 </div>
               </div>
-            </div>
-
-            <div id="remoteCustomBox" class="stack-sm hidden">
-              <div class="field">
-                <label for="remoteCustomUrl">Endereço do servidor relay</label>
-                <input type="text" id="remoteCustomUrl" placeholder="https://crucible-relay.sua-conta.workers.dev" autocomplete="off" spellcheck="false">
-                <span class="hint">Qualquer instância de Crucible Relay (Cloudflare Worker ou node lib/relay-server.js). Os dados passam cifrados ponta a ponta.</span>
+            </section>
+            <section class="panel settings-panel" aria-labelledby="pricingTitle">
+              <div class="panel-head"><h2 id="pricingTitle">Preços de modelos</h2></div>
+              <div class="stack form-narrow">
+                <p class="t-small c3">O arquivo local <code>pricing.json</code> tem prioridade. Modelos novos não listados lá são preenchidos automaticamente pelo catálogo público (atualizado a cada 24 horas).</p>
+                <p class="t-small c3" id="pricingSyncStatus">Carregando status…</p>
+                <div class="row">
+                  <button type="button" class="btn btn-secondary" id="pricingSyncBtn">Atualizar preços agora</button>
+                </div>
               </div>
-              <div class="row">
-                <button type="button" class="btn btn-secondary" id="remoteCustomSaveBtn">Salvar e conectar</button>
-                <button type="button" class="btn btn-text" id="remoteCustomTestBtn">Testar relay</button>
+            </section>
+          </div>
+
+          <!-- 3. CONEXÕES -->
+          <div class="settings-section hidden" data-settings-panel="connections">
+            <section class="panel settings-panel" id="remotePanel" aria-labelledby="remoteTitle">
+              <div class="panel-head"><h2 id="remoteTitle">Acesso remoto e app mobile</h2><span class="t-caption c3" id="remoteHeadStatus"></span></div>
+              <div class="stack form-narrow">
+                <p class="t-small c3">Conecte o app Android do Crucible a este computador para consultar resultados, enviar benchmarks e acompanhar execuções em tempo real no Wi-Fi ou no 5G. Todo tráfego pelo relay usa criptografia ponta a ponta (AES-256-GCM).</p>
+                <label class="pref-row">
+                  <span><span class="strong-text">Ativar acesso remoto</span><br><span class="c3 t-small">Aceita conexões autenticadas na rede local e pelo relay configurado.</span></span>
+                  <input type="checkbox" role="switch" class="switch" id="remoteEnabled">
+                </label>
+
+                <div id="remoteBody" class="stack hidden">
+                  <div class="field">
+                    <label for="remoteMachineName">Nome deste computador</label>
+                    <div class="row">
+                      <input type="text" id="remoteMachineName" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Meu PC">
+                      <button type="button" class="btn btn-secondary" id="remoteSaveNameBtn">Salvar nome</button>
+                    </div>
+                    <span class="hint">Exibido no app Android para identificar esta máquina.</span>
+                  </div>
+
+                  <div class="field hidden" id="remoteKeepAwakeField">
+                    <label for="remoteKeepAwake">Manter computador acordado</label>
+                    <select id="remoteKeepAwake">
+                      <option value="always">Sempre com acesso remoto ativo</option>
+                      <option value="when_active">Apenas durante benchmarks</option>
+                      <option value="off">Desligado</option>
+                    </select>
+                    <span class="hint">Impede o sistema de suspender enquanto aguarda comandos do celular.</span>
+                  </div>
+
+                  <div class="field">
+                    <label>Conexão fora de casa (5G)</label>
+                    <div>
+                      <div class="seg" id="remoteRelaySeg" role="group" aria-label="Modo de relay">
+                        <button type="button" data-relay-mode="none" aria-pressed="true">Só rede local</button>
+                        <button type="button" data-relay-mode="cloudflare" aria-pressed="false">Relay na Cloudflare</button>
+                        <button type="button" data-relay-mode="custom" aria-pressed="false">Relay personalizado</button>
+                      </div>
+                    </div>
+                    <span class="hint" id="remoteRelayModeHint">Funciona no Wi-Fi de casa e via Tailscale sem precisar de relay na nuvem.</span>
+                  </div>
+
+                  <div id="remoteCfBox" class="stack hidden">
+                    <div id="remoteCfDeployed" class="stack-sm hidden">
+                      <dl class="config-list" id="remoteCfSummary"></dl>
+                      <div class="row">
+                        <button type="button" class="btn btn-secondary" id="remoteCfRedeployBtn">Reconfigurar relay</button>
+                        <button type="button" class="btn btn-text danger" id="remoteCfResetBtn">Remover relay</button>
+                      </div>
+                    </div>
+                    <div id="remoteCfForm" class="stack-sm hidden">
+                      <ol class="steps t-small">
+                        <li>Crie ou reutilize um token da Cloudflare em <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener">dash.cloudflare.com/profile/api-tokens</a> com permissão <span class="strong-text">Workers Scripts: Edit</span>.</li>
+                        <li>O Crucible publica o Worker com Durable Object SQLite na sua própria conta gratuita da Cloudflare.</li>
+                      </ol>
+                      <div class="field">
+                        <label for="remoteCfToken">Token de API da Cloudflare</label>
+                        <input type="password" id="remoteCfToken" autocomplete="off" spellcheck="false" placeholder="Opcional se já conectou a Cloudflare abaixo">
+                      </div>
+                      <div class="field hidden" id="remoteCfAccountField">
+                        <label for="remoteCfAccount">Conta</label>
+                        <select id="remoteCfAccount"></select>
+                      </div>
+                      <div class="field">
+                        <label for="remoteCfWorker">Nome do Worker</label>
+                        <input type="text" id="remoteCfWorker" value="crucible-relay" autocomplete="off" spellcheck="false">
+                      </div>
+                      <div class="row">
+                        <button type="button" class="btn btn-primary" id="remoteCfDeployBtn">Publicar relay</button>
+                        <button type="button" class="btn btn-text hidden" id="remoteCfCancelBtn">Cancelar</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div id="remoteCustomBox" class="stack-sm hidden">
+                    <div class="field">
+                      <label for="remoteCustomUrl">Endereço do servidor relay</label>
+                      <input type="text" id="remoteCustomUrl" placeholder="https://crucible-relay.sua-conta.workers.dev" autocomplete="off" spellcheck="false">
+                      <span class="hint">Qualquer instância de Crucible Relay (Cloudflare Worker ou node lib/relay-server.js). Os dados passam cifrados ponta a ponta.</span>
+                    </div>
+                    <div class="row">
+                      <button type="button" class="btn btn-secondary" id="remoteCustomSaveBtn">Salvar e conectar</button>
+                      <button type="button" class="btn btn-text" id="remoteCustomTestBtn">Testar relay</button>
+                    </div>
+                  </div>
+
+                  <dl class="config-list" id="remoteSummary"></dl>
+
+                  <div class="row">
+                    <button type="button" class="btn btn-primary" id="remotePairBtn">Parear celular</button>
+                  </div>
+
+                  <div class="stack-sm">
+                    <h3>Dispositivos pareados</h3>
+                    <ul id="remoteDevicesList" class="remote-device-list"></ul>
+                  </div>
+                </div>
+
+                <p class="t-small" id="remoteResult" role="status"></p>
               </div>
-            </div>
+            </section>
+            <section class="panel settings-panel" aria-labelledby="cfTitle">
+              <div class="panel-head"><h2 id="cfTitle">Links públicos na Cloudflare</h2></div>
+              <div class="stack form-narrow">
+                <p class="t-small c3">O botão Compartilhar pode publicar um benchmark como link, com validade e revogação. Os links ficam na
+                  sua própria conta da Cloudflare, e o plano gratuito basta. Cada instalação do Crucible usa a conta de quem a configurou.</p>
 
-            <dl class="config-list" id="remoteSummary"></dl>
+                <div id="cfConnected" class="stack hidden">
+                  <dl class="config-list" id="cfSummary"></dl>
+                  <div class="row">
+                    <button type="button" class="btn btn-secondary" id="cfChange">Trocar conta</button>
+                    <button type="button" class="btn btn-text danger" id="cfDisconnect">Desconectar</button>
+                  </div>
+                </div>
 
-            <div class="row">
-              <button type="button" class="btn btn-primary" id="remotePairBtn">Parear celular</button>
-            </div>
+                <div id="cfForm" class="stack hidden">
+                  <ol class="steps t-small">
+                    <li>Abra <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener">dash.cloudflare.com/profile/api-tokens</a>
+                      e crie um token personalizado (Create Token, Custom token). Se ainda não tiver conta, crie uma de graça.</li>
+                    <li>Em Permissions, adicione duas permissões de conta: <span class="strong-text">Cloudflare Pages: Edit</span> e
+                      <span class="strong-text">Workers KV Storage: Edit</span>.</li>
+                    <li>Crie o token, copie e cole abaixo. O app cria o projeto, o armazenamento e publica a página de visualização.</li>
+                  </ol>
+                  <div class="field">
+                    <label for="cfToken">Token de API</label>
+                    <input type="password" id="cfToken" autocomplete="off" spellcheck="false">
+                    <span class="hint">Fica só neste computador, em data/cloudflare.json.</span>
+                  </div>
+                  <div class="field hidden" id="cfAccountField">
+                    <label for="cfAccount">Conta</label>
+                    <select id="cfAccount"></select>
+                    <span class="hint">O token tem acesso a mais de uma conta. Escolha onde os links vão ficar.</span>
+                  </div>
+                  <div class="field">
+                    <label for="cfProject">Projeto no Cloudflare Pages</label>
+                    <input type="text" id="cfProject" value="crucible-shares" autocomplete="off" spellcheck="false">
+                    <span class="hint">Vira o endereço dos links, como nome.pages.dev. Se o nome já for de outra conta, a Cloudflare acrescenta um sufixo.</span>
+                  </div>
+                  <div class="row">
+                    <button type="button" class="btn btn-primary" id="cfConnect">Conectar Cloudflare</button>
+                    <button type="button" class="btn btn-text hidden" id="cfCancel">Cancelar</button>
+                  </div>
+                </div>
 
-            <div class="stack-sm">
-              <h3>Dispositivos pareados</h3>
-              <ul id="remoteDevicesList" class="remote-device-list"></ul>
-            </div>
+                <p class="t-small" id="cfResult" role="status"></p>
+              </div>
+            </section>
           </div>
 
-          <p class="t-small" id="remoteResult" role="status"></p>
+          <!-- 4. DADOS -->
+          <div class="settings-section hidden" data-settings-panel="data">
+            <section class="panel settings-panel" aria-labelledby="storageTitle">
+              <div class="panel-head"><h2 id="storageTitle">Armazenamento e dados</h2></div>
+              <div class="stack form-narrow">
+                <p class="t-small c3">Benchmarks, notas, custos, histórico, pastas e preferências ficam em banco SQLite local. Workspaces e logs pesados podem ser limpos sem perder as métricas.</p>
+                <dl class="config-list" id="storageSummary"></dl>
+                <label class="check">
+                  <input type="checkbox" id="storageBackupIncludeWs">
+                  <span>Incluir arquivos dos workspaces no backup (.zip)</span>
+                </label>
+                <div class="row storage-actions">
+                  <button type="button" class="btn btn-secondary hidden" id="storageOpenDirBtn">Abrir pasta</button>
+                  <button type="button" class="btn btn-secondary hidden" id="storageChangeDirBtn">Alterar pasta…</button>
+                  <button type="button" class="btn btn-secondary" id="storageBackupBtn">Exportar backup</button>
+                  <button type="button" class="btn btn-secondary" id="storageRestoreBtn">Restaurar backup…</button>
+                  <button type="button" class="btn btn-secondary" id="storageMigrateBtn">Importar pasta legada…</button>
+                </div>
+                <div id="storageRestoreBox" class="storage-inline hidden">
+                  <div class="field">
+                    <label for="storageRestorePath">Arquivo de backup (.db ou .zip)</label>
+                    <input type="text" id="storageRestorePath" placeholder="C:\caminho\para\crucible-backup.db" autocomplete="off" spellcheck="false">
+                  </div>
+                  <div class="row">
+                    <button type="button" class="btn btn-primary" id="storageRestoreGo">Confirmar restauração</button>
+                    <button type="button" class="btn btn-text" id="storageRestoreCancel">Cancelar</button>
+                  </div>
+                </div>
+                <div id="storageMigrateBox" class="storage-inline hidden">
+                  <div class="field">
+                    <label for="storageMigratePath">Pasta do Crucible antigo (contendo runs/, suites/ ou data/)</label>
+                    <input type="text" id="storageMigratePath" placeholder="C:\caminho\para\crucible-antigo" autocomplete="off" spellcheck="false">
+                  </div>
+                  <div class="row">
+                    <button type="button" class="btn btn-primary" id="storageMigrateGo">Importar agora</button>
+                    <button type="button" class="btn btn-text" id="storageMigrateCancel">Cancelar</button>
+                  </div>
+                </div>
+                <p class="t-small" id="storageResult" role="status"></p>
+                <hr class="sep">
+                <div class="stack-sm">
+                  <div class="section-head">
+                    <span class="strong-text">Repositórios Git autorizados</span>
+                    <div class="row">
+                      <button type="button" class="btn btn-secondary" id="gitAddAuthorizedBtn">Autorizar pasta…</button>
+                      <button type="button" class="btn btn-secondary" id="gitPruneOrphansBtn">Limpar worktrees órfãos</button>
+                    </div>
+                  </div>
+                  <p class="t-small c3">Pastas autorizadas ficam disponíveis também no app Android sem expor caminhos do sistema.</p>
+                  <div id="gitAddInlineBox" class="storage-inline hidden">
+                    <div class="row">
+                      <input type="text" id="gitAddPathInput" placeholder="/caminho/para/repositorio" autocomplete="off" spellcheck="false" style="flex:1">
+                      <button type="button" class="btn btn-primary" id="gitAddConfirmBtn">Adicionar</button>
+                      <button type="button" class="btn btn-text" id="gitAddCancelBtn">Cancelar</button>
+                    </div>
+                  </div>
+                  <div id="gitAuthorizedList" class="stack-sm"></div>
+                  <p class="t-small c3" id="gitPruneStatus" role="status"></p>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- 5. SISTEMA -->
+          <div class="settings-section hidden" data-settings-panel="system">
+            <section class="panel settings-panel hidden" id="updatesPanel" aria-labelledby="updatesTitle">
+              <div class="panel-head"><h2 id="updatesTitle">Atualizações</h2><span class="t-caption c3 num" id="updateVersionBadge"></span></div>
+              <div class="stack form-narrow">
+                <label class="pref-row">
+                  <span><span class="strong-text">Verificar atualizações automaticamente</span><br><span class="c3 t-small">Busca novas versões do aplicativo ao abrir e periodicamente em segundo plano.</span></span>
+                  <input type="checkbox" role="switch" class="switch" id="prefAutoUpdate" checked>
+                </label>
+                <p class="t-small c3" id="updateStatusText">Carregando estado…</p>
+                <div class="update-progress hidden" id="updateProgressBar" aria-hidden="true"><i id="updateProgressFill"></i></div>
+                <p class="t-caption c3" id="updateBuildMeta"></p>
+                <div class="update-notes-box hidden" id="updateNotesBox">
+                  <div class="update-notes-head">
+                    <span class="strong-text t-small" id="updateNotesTitle"></span>
+                    <button type="button" class="btn btn-text" id="updateNotesExpandBtn">Ver tudo</button>
+                  </div>
+                  <div class="update-notes-body" id="updateNotesPreview"></div>
+                </div>
+                <div class="row storage-actions">
+                  <button type="button" class="btn btn-secondary" id="updateCheckBtn">Verificar agora</button>
+                  <button type="button" class="btn btn-primary hidden" id="updateInstallBtn">Reiniciar e atualizar</button>
+                  <button type="button" class="btn btn-text" id="updateHistoryBtn">Notas da versão</button>
+                  <button type="button" class="btn btn-text hidden" id="updateCancelDeferBtn">Cancelar instalação automática</button>
+                </div>
+              </div>
+            </section>
+            <section class="panel settings-panel hidden" id="updatesWebPanel" aria-labelledby="updatesWebTitle">
+              <div class="panel-head"><h2 id="updatesWebTitle">Atualizações</h2><span class="t-caption c3 num" id="updatesWebVersion"></span></div>
+              <div class="stack form-narrow">
+                <p class="t-small c3">As atualizações automáticas ficam disponíveis no aplicativo Crucible Desktop. No modo Web, atualize o servidor pelo repositório local.</p>
+              </div>
+            </section>
+          </div>
         </div>
-      </section>
-      <section class="panel settings-panel" aria-labelledby="cfTitle">
-        <div class="panel-head"><h2 id="cfTitle">Links públicos na Cloudflare</h2></div>
-        <div class="stack form-narrow">
-          <p class="t-small c3">O botão Compartilhar pode publicar um benchmark como link, com validade e revogação. Os links ficam na
-            sua própria conta da Cloudflare, e o plano gratuito basta. Cada instalação do Crucible usa a conta de quem a configurou.</p>
-
-          <div id="cfConnected" class="stack hidden">
-            <dl class="config-list" id="cfSummary"></dl>
-            <div class="row">
-              <button type="button" class="btn btn-secondary" id="cfChange">Trocar conta</button>
-              <button type="button" class="btn btn-text danger" id="cfDisconnect">Desconectar</button>
-            </div>
-          </div>
-
-          <div id="cfForm" class="stack hidden">
-            <ol class="steps t-small">
-              <li>Abra <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener">dash.cloudflare.com/profile/api-tokens</a>
-                e crie um token personalizado (Create Token, Custom token). Se ainda não tiver conta, crie uma de graça.</li>
-              <li>Em Permissions, adicione duas permissões de conta: <span class="strong-text">Cloudflare Pages: Edit</span> e
-                <span class="strong-text">Workers KV Storage: Edit</span>.</li>
-              <li>Crie o token, copie e cole abaixo. O app cria o projeto, o armazenamento e publica a página de visualização.</li>
-            </ol>
-            <div class="field">
-              <label for="cfToken">Token de API</label>
-              <input type="password" id="cfToken" autocomplete="off" spellcheck="false">
-              <span class="hint">Fica só neste computador, em data/cloudflare.json.</span>
-            </div>
-            <div class="field hidden" id="cfAccountField">
-              <label for="cfAccount">Conta</label>
-              <select id="cfAccount"></select>
-              <span class="hint">O token tem acesso a mais de uma conta. Escolha onde os links vão ficar.</span>
-            </div>
-            <div class="field">
-              <label for="cfProject">Projeto no Cloudflare Pages</label>
-              <input type="text" id="cfProject" value="crucible-shares" autocomplete="off" spellcheck="false">
-              <span class="hint">Vira o endereço dos links, como nome.pages.dev. Se o nome já for de outra conta, a Cloudflare acrescenta um sufixo.</span>
-            </div>
-            <div class="row">
-              <button type="button" class="btn btn-primary" id="cfConnect">Conectar Cloudflare</button>
-              <button type="button" class="btn btn-text hidden" id="cfCancel">Cancelar</button>
-            </div>
-          </div>
-
-          <p class="t-small" id="cfResult" role="status"></p>
-        </div>
-      </section>
+      </div>
     </section>
 
     <!-- EDITOR DE PROMPTS PRÓPRIOS -->

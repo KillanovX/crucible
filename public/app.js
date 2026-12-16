@@ -3182,7 +3182,7 @@ $('#shareBtn').onclick = async () => {
 };
 $$('input[name="shareVia"]').forEach((r) => r.onchange = syncShareUi);
 // Configurar ou alterar a Cloudflare leva à tela de Configurações, lembrando de qual benchmark o usuário veio.
-const goCloudSettings = () => { settingsReturn = currentRun?.id || null; location.hash = '#/settings'; };
+const goCloudSettings = () => { settingsReturn = currentRun?.id || null; location.hash = '#/settings/connections'; };
 $('#cloudGoSettings').onclick = goCloudSettings;
 $('#cloudWhere').addEventListener('click', (e) => { if (e.target.closest('#cloudChangeBtn')) goCloudSettings(); });
 
@@ -3245,9 +3245,48 @@ for (const [id, key] of [
 ]) {
   $(id).onchange = (e) => { setPrefs({ [key]: e.target.checked }); renderPerfPrefs(); toast('Preferência salva'); };
 }
-async function showSettings() {
+const SETTINGS_SECTIONS = ['interface', 'benchmarks', 'connections', 'data', 'system'];
+let activeSettingsSection = 'interface';
+
+function setSettingsSection(section, { updateHash = true } = {}) {
+  const next = SETTINGS_SECTIONS.includes(section) ? section : 'interface';
+  activeSettingsSection = next;
+  $$('#settingsView [data-settings-panel]').forEach((el) => {
+    el.classList.toggle('hidden', el.dataset.settingsPanel !== next);
+  });
+  $$('#settingsNav [data-settings-section]').forEach((btn) => {
+    const on = btn.dataset.settingsSection === next;
+    btn.classList.toggle('active', on);
+    if (on) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
+  });
+  if (next === 'interface') {
+    requestAnimationFrame(() => {
+      renderThemeSeg(true);
+      $('#prefQuotaModeSeg')?._mm?.sync?.(true);
+    });
+  } else if (next === 'connections') {
+    requestAnimationFrame(() => $('#remoteRelaySeg')?._mm?.sync?.(true));
+  }
+  if (updateHash && location.hash !== `#/settings/${next}`) {
+    history.replaceState(null, '', `#/settings/${next}`);
+  }
+  $('#main').scrollTop = 0;
+}
+
+$('#settingsNav')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-settings-section]');
+  if (!btn) return;
+  setSettingsSection(btn.dataset.settingsSection, { updateHash: true });
+});
+
+async function showSettings(section) {
+  const target = section
+    ? (SETTINGS_SECTIONS.includes(section) ? section : 'interface')
+    : activeSettingsSection;
   showView('settings');
   currentRun = null; markHistory();
+  setSettingsSection(target, { updateHash: false });
   renderThemeSeg(true);
   renderPerfPrefs();
   requestAnimationFrame(() => $('#prefQuotaModeSeg')?._mm?.sync?.(true));
@@ -3595,13 +3634,21 @@ function renderUpdateState(st) {
   currentUpdateState = st || { status: 'idle' };
   const isDesk = !!window.crucibleDesktop?.isDesktop;
   const panel = $('#updatesPanel');
+  const webPanel = $('#updatesWebPanel');
   const banner = $('#updateBanner');
   if (!isDesk) {
     panel?.classList.add('hidden');
+    webPanel?.classList.remove('hidden');
     banner?.classList.add('hidden');
+    const verEl = $('#updatesWebVersion');
+    if (verEl) {
+      const bi = config?.buildInfo;
+      verEl.textContent = bi?.version ? `v${bi.version}` : 'Modo web';
+    }
     return;
   }
   panel?.classList.remove('hidden');
+  webPanel?.classList.add('hidden');
 
   const bi = config?.buildInfo;
   if ($('#updateVersionBadge')) {
@@ -3677,7 +3724,10 @@ function renderUpdateState(st) {
 }
 
 async function renderUpdatesCard() {
-  if (!window.crucibleDesktop?.isDesktop) return;
+  if (!window.crucibleDesktop?.isDesktop) {
+    renderUpdateState({ status: 'idle' });
+    return;
+  }
   try {
     const st = await window.crucibleDesktop.updates.getState();
     renderUpdateState(st);
@@ -3711,6 +3761,10 @@ $('#updateCheckBtn')?.addEventListener('click', async () => {
 });
 $('#updateInstallBtn')?.addEventListener('click', triggerUpdateInstall);
 $('#updateBannerBtn')?.addEventListener('click', triggerUpdateInstall);
+$('#updateBanner')?.addEventListener('click', (e) => {
+  if (e.target.closest('button')) return;
+  location.hash = '#/settings/system';
+});
 $('#updateNotesExpandBtn')?.addEventListener('click', () => openReleaseNotesModal({ history: false }));
 $('#updateBannerNotesBtn')?.addEventListener('click', () => openReleaseNotesModal({ history: false }));
 $('#updateHistoryBtn')?.addEventListener('click', () => openReleaseNotesModal({ history: true }));
@@ -6120,11 +6174,12 @@ function route() {
   closeModals();
   const m = location.hash.match(/^#\/run\/(.+)$/);
   const sm = location.hash.match(/^#\/suite\/(.+)$/);
+  const setm = location.hash.match(/^#\/settings(?:\/([a-z]+))?$/);
   if (m) showRun(decodeURIComponent(m[1]));
   else if (sm) showSuite(decodeURIComponent(sm[1]));
   else if (location.hash === '#/prompts') showPrompts();
   else if (location.hash === '#/history') showHistory();
-  else if (location.hash === '#/settings') showSettings();
+  else if (setm) showSettings(setm[1]);
   else {
     const prefill = _nextNewPrefill;
     _nextNewPrefill = null;
@@ -7334,8 +7389,8 @@ function initVoiceUi(initialStatus) {
           voiceInlinePromptVisible = true;
           renderVoiceUi();
         } else {
-          toast('Instale o Whisper local em Configurações > Ditado por voz para usar o ditado.');
-          location.hash = '#/settings';
+          toast('Instale o Whisper local em Configurações > Benchmarks > Ditado por voz para usar o ditado.');
+          location.hash = '#/settings/benchmarks';
           setTimeout(() => $('#voiceSettingsPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
         }
       },
@@ -7381,7 +7436,7 @@ function initVoiceUi(initialStatus) {
     } catch (e) { toast(e.message, 'error'); }
   });
   $('#promptVoiceSettingsBtn')?.addEventListener('click', () => {
-    location.hash = '#/settings';
+    location.hash = '#/settings/benchmarks';
     setTimeout(() => $('#voiceSettingsPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
   });
 

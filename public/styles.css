@@ -552,10 +552,34 @@ input[type="checkbox"].switch.switch-sm:checked:active:not(:disabled)::after { t
   background: var(--surface); border-radius: var(--r-lg); padding: var(--card-pad); min-width: 0;
   border: 1px solid var(--surface-border); box-shadow: var(--surface-shadow);
 }
-#settingsView { max-width: 760px; margin-inline: auto; }
+#settingsView { max-width: 960px; margin-inline: auto; }
 #settingsView .settings-panel { max-width: none; width: 100%; }
 #settingsView .form-narrow { max-width: none; }
+.settings-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--gap); align-items: start; }
+.settings-nav { position: sticky; top: var(--s4); display: flex; flex-direction: column; gap: var(--s1); }
+.settings-nav-item {
+  position: relative; display: flex; align-items: center; gap: var(--s2); min-height: 36px; width: 100%;
+  padding: var(--s2) var(--s3); border: 0; border-radius: var(--r-sm); background: transparent;
+  color: var(--text-secondary); font: inherit; font-size: var(--body-size); line-height: var(--body-lh); font-weight: 400;
+  text-align: left; cursor: pointer;
+  transition: background-color var(--transition) ease, color var(--transition) ease;
+}
+.settings-nav-item:hover { color: var(--text); background: var(--field); }
+.settings-nav-item.active,
+.settings-nav-item[aria-current="page"] { color: var(--text); font-weight: 500; background: var(--elevated); }
+.settings-nav-item[aria-current="page"]::before {
+  content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
+  border-radius: 1px; background: var(--text);
+}
+.settings-content { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.settings-section { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .settings-panel { max-width: 680px; }
+@media (max-width: 860px) {
+  .settings-layout { grid-template-columns: 1fr; gap: var(--s4); }
+  .settings-nav { position: static; flex-direction: row; overflow-x: auto; gap: var(--s1); padding-bottom: var(--s1); }
+  .settings-nav-item { width: auto; flex-shrink: 0; white-space: nowrap; padding: var(--s2) var(--s3); }
+  .settings-nav-item[aria-current="page"]::before { left: 8px; right: 8px; top: auto; bottom: 0; width: auto; height: 2px; }
+}
 .panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); margin-bottom: var(--s4); }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
 
